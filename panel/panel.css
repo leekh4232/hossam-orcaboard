@@ -287,15 +287,19 @@ dl dt,
   cursor: pointer;
 }
 .task.openable:hover {
+  border-color: var(--orca-muted-foreground);
+}
+.task.asking.openable:hover {
   border-color: var(--warn);
   background: color-mix(in srgb, var(--warn-line) 12%, var(--orca-card));
 }
-.task.openable:has(:focus-visible) {
-  outline: 2px solid var(--orca-ring);
-  outline-offset: 1px;
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
 .open-button {
-  margin-top: 8px;
   padding: 3px 10px;
   border: 1px solid var(--warn-line);
   border-radius: 6px;
@@ -303,8 +307,9 @@ dl dt,
   color: var(--warn);
   background: none;
 }
-.open-button:focus-visible {
-  outline: none;
+.open-button.timeline {
+  border-color: var(--orca-border);
+  color: var(--orca-foreground);
 }
 .open-button[aria-disabled] {
   cursor: default;

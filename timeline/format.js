@@ -1,0 +1,267 @@
+// 타임라인 화면에 쓸 글자와 위치를 계산한다. DOM을 쓰지 않아 Node에서 시험할 수 있다.
+// @ts-check
+import { clock, duration } from '../panel/format.js'
+/** @typedef {import('../src/protocol').TaskDetail} TaskDetail */
+/** @typedef {import('../src/protocol').Entry} Entry */
+/** @typedef {import('../src/protocol').Spending} Spending */
+/** @typedef {{ from: number, to: number, size: number, folded: boolean }} Piece */
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const OUTCOME = { succeeded: '완료', failed: '실패', stopped: '중단', running: '진행 중' }
+
+/** @param {import('../src/protocol').Outcome} outcome */
+export const outcomeText = (outcome) => OUTCOME[outcome]
+
+/**
+ * 지금부터의 예상. 막대 길이는 처음 예상 시간의 비율을 따르되, 끝은 예상 종료 범위의 가운데에 맞춘다.
+ * 언제 끝날지 모르거나 멈춰 있는 작업이면 null이다.
+ * @param {TaskDetail} detail
+ */
+export function forecast({ readAt, task, spans, left }) {
+  if (task.eta.kind !== 'range' || !['in_progress', 'waiting'].includes(task.status)) return null
+  const { low, high } = task.eta
+  const running = spans
+    .filter((span) => span.end === 'now')
+    .map((span) => Math.max(0, (span.estimate ?? 0) - span.minutes))
+  const nowRest = Math.max(0, ...running)
+  const total = nowRest + left.reduce((sum, { estimate }) => sum + (estimate ?? 0), 0)
+  const unit = total ? ((low + high) / 2 / total) * MINUTE : 0
+  let at = readAt + nowRest * unit
+  return {
+    from: readAt + low * MINUTE,
+    to: readAt + high * MINUTE,
+    /** 진행 중인 단계가 끝날 시각. spans의 진행 중인 단계와 같은 순서 */
+    running: running.map((rest) => readAt + rest * unit),
+    left: left.map(({ estimate }) => {
+      const from = at
+      at += (estimate ?? 0) * unit
+      return { from, to: at }
+    })
+  }
+}
+
+/**
+ * 가로 시간축. 한 시간 넘게 기록도 일하는 워커도 없는 구간은 접어서 나머지 막대가 보이게 한다.
+ * @param {TaskDetail} detail @param {number} end 축의 끝
+ */
+export function timeScale(detail, end) {
+  const { readAt, spans, waits, workers, timeline } = detail
+  const start = Math.min(
+    detail.startedAt ?? readAt,
+    ...spans.map(({ from }) => from),
+    ...workers.map(({ from }) => from),
+    ...timeline.slice(0, 1).map(({ at }) => at)
+  )
+  const last = Math.max(end, start + MINUTE)
+  const busy = [
+    ...workers.map(({ from, to }) => [from, to ?? readAt]),
+    ...[...timeline.map(({ at }) => at), ...waits.flatMap(({ from, to }) => [from, to ?? readAt])].map(
+      (at) => [at, at]
+    ),
+    [readAt, last]
+  ].sort((a, b) => a[0] - b[0])
+
+  /** @type {Piece[]} */
+  const pieces = []
+  let at = start
+  let seen = start
+  // 앞뒤로 조금 남겨 기록 점이 접힌 자리에 붙지 않게 한다.
+  const margin = 5 * MINUTE
+  for (const [from, to] of busy) {
+    if (from - seen > HOUR) {
+      pieces.push({ from: at, to: seen + margin, size: seen + margin - at, folded: false })
+      pieces.push({ from: seen + margin, to: from - margin, size: 0, folded: true })
+      at = from - margin
+    }
+    seen = Math.max(seen, to)
+  }
+  pieces.push({ from: at, to: last, size: last - at, folded: false })
+  const open = pieces.reduce((sum, { size }) => sum + size, 0)
+  for (const piece of pieces) if (piece.folded) piece.size = open * 0.05
+  const total = pieces.reduce((sum, { size }) => sum + size, 0)
+
+  /** 왼쪽 끝에서의 거리(%) @param {number} time */
+  const x = (time) => {
+    let before = 0
+    for (const { from, to, size } of pieces) {
+      if (time <= to) return ((before + (Math.max(0, time - from) / (to - from)) * size) / total) * 100
+      before += size
+    }
+    return 100
+  }
+  return { start, end: last, x, open, folds: pieces.filter(({ folded }) => folded) }
+}
+
+/**
+ * 눈금. 양 끝과 지금 시각을 먼저 놓고 글자가 겹치는 눈금은 뺀다.
+ * @param {ReturnType<typeof timeScale>} scale @param {number} now @param {number} most 눈금 글자가 들어갈 수
+ */
+export function ticks({ start, end, x, open, folds }, now, most) {
+  const gap = 70 / most
+  const future = end > now
+  /** @type {{ at: number, label: string, now: boolean }[]} */
+  const marks = []
+  /** @param {number} at @param {string} label @param {boolean} [isNow] */
+  const add = (at, label, isNow = false) => {
+    if (marks.every((mark) => Math.abs(x(mark.at) - x(at)) >= gap)) marks.push({ at, label, now: isNow })
+  }
+  if (future) add(now, '지금', true)
+  add(start, clock(start))
+  if (!future) add(end, clock(end))
+  const step =
+    [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440].find((size) => open / MINUTE / size <= most) ??
+    1440
+  // 정각에 맞추려고 그날 0시부터 센다.
+  const day = new Date(start).setHours(0, 0, 0, 0)
+  for (let at = day + Math.ceil((start - day) / (step * MINUTE)) * step * MINUTE; at < end; at += step * MINUTE) {
+    if (folds.every(({ from, to }) => at < from || at > to)) add(at, clock(at))
+  }
+  return marks.sort((a, b) => a.at - b.at)
+}
+
+/** 겹치지 않는 워커는 한 줄에 놓는다 @param {TaskDetail['workers']} workers */
+export function lanes(workers) {
+  /** @type {TaskDetail['workers'][]} */
+  const rows = []
+  for (const worker of workers) {
+    const row = rows.find((list) => (list[list.length - 1].to ?? Infinity) <= worker.from)
+    if (row) row.push(worker)
+    else rows.push([worker])
+  }
+  return rows
+}
+
+/** 묶음에서 앞에 세울 차례 @type {Entry['kind'][]} */
+const ORDER = ['question', 'answer', 'worker_end', 'step_done', 'worker_start', 'comment', 'step_start', 'made', 'status']
+
+/**
+ * 1분 안에 일어난 일을 묶고 가장 중요한 것을 앞에 세운다.
+ * @param {Entry[]} timeline
+ */
+export function groups(timeline) {
+  /** @type {{ at: number, list: Entry[], top: Entry }[]} */
+  const found = []
+  for (const entry of timeline) {
+    const last = found[found.length - 1]
+    if (last && entry.at - last.at < MINUTE) last.list.push(entry)
+    else found.push({ at: entry.at, list: [entry], top: entry })
+  }
+  for (const group of found) {
+    group.top = [...group.list].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))[0]
+  }
+  return found
+}
+
+/**
+ * 막대의 시각이 든 묶음의 자리. 워커 시각은 초 단위로 버린 값이라 1초까지는 앞서도 같은 때로 본다.
+ * @param {ReturnType<typeof groups>} list @param {number} at
+ */
+export function groupAt(list, at) {
+  return Math.max(0, list.filter((group) => group.at < at + 1000).length - 1)
+}
+
+/** @param {Entry} entry @returns {[what: string, title: string]} */
+export function entryText(entry) {
+  const { title } = entry
+  switch (entry.kind) {
+    case 'made':
+      return ['항목 생성', title]
+    case 'status':
+      return ['상태', title]
+    case 'comment':
+      return [`${entry.by} 댓글`, title]
+    case 'question':
+      return [entry.open ? '답을 기다리는 질문' : '주인에게 질문', title]
+    case 'answer':
+      return [`${entry.by}의 답`, title]
+    case 'step_start':
+      return ['단계 시작', entry.estimate ? `${title} (예상 ${duration(entry.estimate)})` : title]
+    case 'step_done':
+      return ['단계 끝남', entry.minutes === null ? title : `${title} (${duration(entry.minutes)})`]
+    case 'worker_start':
+      return ['워커 시작', title]
+    case 'worker_end': {
+      const took = entry.minutes === null ? '' : ` (${duration(entry.minutes)})`
+      return [`워커 ${OUTCOME[entry.outcome]}`, `${entry.result ?? title}${took}`]
+    }
+  }
+}
+
+/**
+ * 손볼 것만 센다. 답을 받은 질문은 문제가 아니다.
+ * @param {TaskDetail} detail
+ */
+export function verdict({ issues, workersUnread }) {
+  /** @param {(issue: TaskDetail['issues'][number]) => boolean} test */
+  const count = (test) => issues.filter(test).length
+  const parts = [
+    [count((issue) => issue.kind === 'question' && issue.open), '답할 질문', '개'],
+    [count((issue) => issue.kind === 'worker_failed'), '실패한 워커', '개'],
+    [count((issue) => issue.kind === 'step_late'), '예상 넘긴 단계', '개']
+  ].filter(([number]) => number)
+  if (parts.length) return { ok: false, text: parts.map(([number, name, unit]) => `${name} ${number}${unit}`).join(', ') }
+  return workersUnread ? { ok: false, text: '워커 기록을 읽지 못함' } : { ok: true, text: '실패·지연 없음' }
+}
+
+/** 「claude-opus-5-5」를 「Claude Opus 5.5」로. 모르는 모양이면 그대로 둔다 @param {string} name */
+export function modelText(name) {
+  return name.replace(/^claude-([a-z])([a-z]+)-(\d+)(?:-(\d{1,2}))?(?=$|\s)/, (_, first, rest, major, minor) =>
+    `Claude ${first.toUpperCase()}${rest} ${major}${minor ? `.${minor}` : ''}`
+  )
+}
+
+/** @param {number} value */
+export function dollars(value) {
+  if (!value) return '$0'
+  return value < 0.01 ? '$0.01 미만' : `$${value.toFixed(2)}`
+}
+
+/** @param {number} value */
+export function tokenText(value) {
+  return value < 10_000 ? value.toLocaleString('ko') : `${Math.round(value / 10_000).toLocaleString('ko')}만`
+}
+
+/**
+ * 요금을 아는 모델의 합계와 구성. 아는 모델이 없으면 total이 null이다.
+ * @param {Spending} spending
+ */
+export function costParts({ models }) {
+  const priced = models.flatMap(({ tokens, cost }) => (cost ? [{ tokens, cost }] : []))
+  /** @param {string} name @param {(keyof import('../src/protocol').Tokens)[]} kinds */
+  const part = (name, kinds) => {
+    let cost = 0
+    for (const model of priced) for (const kind of kinds) cost += model.cost[kind]
+    return { name, cost }
+  }
+  const parts = [
+    part('캐시 쓰기', ['write5m', 'write1h']),
+    part('캐시 읽기', ['read']),
+    part('출력', ['output']),
+    part('입력', ['input'])
+  ]
+  return {
+    total: priced.length ? parts.reduce((sum, { cost }) => sum + cost, 0) : null,
+    parts,
+    tokens: models.reduce(
+      (sum, { tokens }) => sum + Object.values(tokens).reduce((all, value) => all + value, 0),
+      0
+    )
+  }
+}
+
+/** 합계에서 빠졌거나 겹칠 수 있는 것. 조용히 넘기지 않는다 @param {Spending} spending */
+export function spendingNotes({ workers, missing, partial, shared, models }) {
+  /** @type {Map<string, number>} */
+  const reasons = new Map()
+  for (const { reason } of missing) reasons.set(reason, (reasons.get(reason) ?? 0) + 1)
+  const unpriced = models.filter(({ cost }) => !cost).map(({ name }) => modelText(name))
+  return [
+    missing.length
+      ? `워커 ${workers}개 중 ${missing.length}개는 사용량을 알 수 없어 합계에서 빠졌습니다. (${[...reasons].map(([reason, number]) => `${reason} ${number}개`).join(', ')})`
+      : '',
+    unpriced.length ? `${unpriced.join(', ')}의 요금은 알 수 없어 합계에서 빠졌습니다.` : '',
+    partial ? `워커 ${partial}개는 하위 에이전트 일부를 연결하지 못해 실제보다 적게 셌습니다.` : '',
+    shared ? `워커 ${shared}개는 다른 작업에도 연결돼 있어 두 작업에 모두 나옵니다.` : ''
+  ].filter(Boolean)
+}

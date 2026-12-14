@@ -1,4 +1,6 @@
 // worker와 패널이 주고받는 자료. 시각은 모두 ms, 길이는 모두 분이다.
+import type { Span } from './steps'
+
 export type Eta =
   | { kind: 'range'; low: number; high: number } // 지금부터 남은 분
   | { kind: 'overdue'; at: number } // 마지막 단계가 예상 시각을 넘김. at은 원래 예상한 시각
@@ -94,6 +96,80 @@ export type Usage = {
   extra: { spent: number | null; limit: number | null; currency: string } | null
 }
 
+export type Outcome = 'running' | 'succeeded' | 'failed' | 'stopped'
+
+/** 타임라인 한 줄. title은 한 줄짜리 글, text는 펼쳐야 보이는 전문(title과 같으면 null) */
+export type Entry = { at: number; title: string; text: string | null } & (
+  | { kind: 'made' | 'status' }
+  | { kind: 'comment' | 'answer'; by: string }
+  | { kind: 'question'; open: boolean }
+  | { kind: 'step_start'; estimate: number | null }
+  /** minutes는 답 대기를 뺀 시간. 시작 기록이 없으면 null */
+  | { kind: 'step_done'; estimate: number | null; minutes: number | null }
+  | { kind: 'worker_start'; model: string | null }
+  /** title은 맡은 일, result는 보고의 제목 */
+  | { kind: 'worker_end'; outcome: Outcome; minutes: number | null; result: string | null }
+)
+
+/** 자료로 판별되는 것만 담는다. 답을 받은 질문은 문제가 아니므로 open이 false다 */
+export type Issue = { at: number; title: string } & (
+  | { kind: 'worker_failed' }
+  | { kind: 'step_late'; estimate: number; minutes: number }
+  | { kind: 'question'; open: boolean; answer: string | null; minutes: number }
+)
+
+export type TaskDetail = {
+  /** 이 자료를 계산한 시각. 상자와 값이 같도록 마지막으로 읽은 현황의 시각을 쓴다 */
+  readAt: number
+  task: OpenTask
+  /** 끝난 작업이면 끝난 시각. 그때 readAt도 이 시각이다 */
+  closedAt: number | null
+  /** 시작 전이면 null */
+  startedAt: number | null
+  /** 주인의 답을 기다린 시간 */
+  waitedMinutes: number
+  /** 답을 기다린 구간. 지금도 기다리면 to가 null이다 */
+  waits: { from: number; to: number | null }[]
+  /** 단계가 진행 중이던 구간. minutes는 답 대기를 뺀 시간 */
+  spans: (Span & { minutes: number })[]
+  /** 아직 시작하지 않은 단계 */
+  left: { name: string; estimate: number | null }[]
+  workers: { title: string; from: number; to: number | null; outcome: Outcome }[]
+  issues: Issue[]
+  timeline: Entry[]
+  /** 워커 기록을 읽지 못했으면 true. 타임라인에서 워커가 빠질 수 있다 */
+  workersUnread: boolean
+}
+
+export type Tokens = {
+  input: number
+  write5m: number
+  write1h: number
+  read: number
+  output: number
+}
+
+export type ModelUsage = {
+  name: string
+  tokens: Tokens
+  /** 달러. 요금을 모르는 모델이면 null */
+  cost: Tokens | null
+}
+
+/** 워커가 쓴 양. 봇이 대화에서 쓴 양은 나눌 수 없어 넣지 않는다 */
+export type Spending = {
+  workers: number
+  /** 사용량을 알 수 없는 워커. 0으로 세지 않고 까닭을 적는다 */
+  missing: { title: string; reason: string }[]
+  /** 하위 에이전트 일부를 어느 일에 썼는지 몰라 덜 센 워커 수 */
+  partial: number
+  /** 다른 작업에도 연결된 워커 수 */
+  shared: number
+  models: ModelUsage[]
+  /** 요금표를 확인한 날 */
+  pricedOn: string
+}
+
 declare module 'orca' {
   interface PluginRequests {
     'board.read': { input: null; output: Board }
@@ -101,7 +177,20 @@ declare module 'orca' {
     'avatar.read': { input: { id: string }; output: Avatar | null }
     /** Claude를 쓰지 않는 컴퓨터면 null */
     'usage.read': { input: null; output: Usage | null }
+    /** 작업의 요약과 타임라인. 마지막으로 읽은 현황이 오래됐으면 현황부터 다시 읽는다 */
+    'task.read': { input: { id: string }; output: TaskDetail }
+    /** 대화 기록 파일을 훑으므로 탭을 열 때와 누를 때만 부른다 */
+    'task.usage': { input: { id: string }; output: Spending }
+    /** 작업의 타임라인을 가운데 탭에 연다. 실패하면 까닭을 던진다 */
+    'task.open': { input: { id: string }; output: null }
+    /** 탭에서 보기 전의 화면으로 돌아간다. 돌아갈 곳을 모르면 canReturn이 false다 */
+    'task.return': { input: null; output: null }
+    'task.canReturn': { input: null; output: boolean }
     /** 답을 기다리는 항목의 카드나 기다리는 대화를 Orca 화면에 연다. 실패하면 까닭을 던진다 */
     'asking.open': { input: { id: string }; output: null }
+  }
+  interface PluginPanelEvents {
+    /** 열려 있는 탭이 보여 줄 작업이 바뀜 */
+    'task.changed': { id: string }
   }
 }

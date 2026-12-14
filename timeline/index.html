@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>작업 타임라인</title>
+    <link rel="stylesheet" href="timeline.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1 id="title">작업 타임라인</h1>
+        <p id="meta" class="muted">읽는 중</p>
+      </div>
+      <button id="back" type="button" hidden>이전 화면으로 <kbd>Esc</kbd></button>
+    </header>
+    <p id="problem" class="warn" role="status"></p>
+    <main hidden>
+      <section id="summary" aria-label="요약"></section>
+      <section id="chart" aria-label="시간축"></section>
+      <div class="columns">
+        <div>
+          <section id="issues" hidden>
+            <h2>주요 이슈</h2>
+            <ul></ul>
+          </section>
+          <section id="log">
+            <h2>기록</h2>
+            <div id="groups"></div>
+            <button id="more" type="button"></button>
+          </section>
+        </div>
+        <section id="spending">
+          <h2>워커 사용량</h2>
+          <div id="spent"></div>
+        </section>
+      </div>
+    </main>
+    <div id="tip" role="presentation" hidden></div>
+    <script type="module" src="timeline.js"></script>
+  </body>
+</html>

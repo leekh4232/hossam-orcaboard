@@ -54,7 +54,8 @@ const EMPTY = { readAt: 0, open: [], waitingChats: [], chatsUnread: [], done: []
 let board = null
 let view = parseView(null)
 let wholeWeek = false
-/** 카드나 대화를 여는 중인 작업 @type {string | null} */
+/** @typedef {'answer' | 'timeline'} Action 답할 곳 열기, 타임라인 열기 */
+/** 여는 중인 작업 @type {{ id: string, action: Action } | null} */
 let opening = null
 /** @typedef {{ id: string, text: string, failed: boolean }} Opened */
 /** 마지막으로 누른 결과 @type {Opened | null} */
@@ -170,6 +171,7 @@ function drawAsking(task, now) {
     task.title,
     '카드 열고 답하기',
     waited,
+    true,
     task.question ? el('p', 'question', task.question) : null,
     el('ul', 'facts', fact(...etaText(task, now)))
   )
@@ -178,14 +180,14 @@ function drawAsking(task, now) {
 /** 질문인지 권한 승인인지, 언제부터인지는 Orca가 알려 주지 않아 적지 않는다 @param {WaitingChat} chat */
 function drawWaitingChat(chat) {
   const title = `대화: ${chat.title || '제목 없음'}`
-  return askingBox(chat, title, '대화 열기', '', el('p', 'question', '대화에서 확인이 필요합니다'))
+  return askingBox(chat, title, '대화 열기', '', false, el('p', 'question', '대화에서 확인이 필요합니다'))
 }
 
 /**
  * @param {OpenTask | WaitingChat} task @param {string} title @param {string} action
- * @param {string} waited @param {...(HTMLElement | null)} body
+ * @param {string} waited @param {boolean} timeline @param {...(HTMLElement | null)} body
  */
-function askingBox(task, title, action, waited, ...body) {
+function askingBox(task, title, action, waited, timeline, ...body) {
   const canOpen = task.answerAt?.kind === 'item' || task.answerAt?.kind === 'chat'
   const elsewhere = answerText(task.answerAt)
   const box = el(
@@ -195,48 +197,83 @@ function askingBox(task, title, action, waited, ...body) {
     el('div', 'labels', ...drawLabels(task.labels)),
     ...body,
     elsewhere ? el('p', 'elsewhere', elsewhere) : null,
-    canOpen ? openButton(task.id, title, action) : null,
-    opened?.id === task.id
-      ? el('p', opened.failed ? 'warn open-result' : 'open-result', opened.text)
-      : null
+    canOpen || timeline
+      ? el(
+          'div',
+          'actions',
+          canOpen ? openButton(task.id, title, 'answer', action) : null,
+          timeline ? openButton(task.id, title, 'timeline', '타임라인') : null
+        )
+      : null,
+    drawOpened(task.id)
   )
-  if (canOpen) {
-    box.addEventListener('click', () => {
-      // 글자를 끌어 선택한 것은 누른 것으로 치지 않는다.
-      if (getSelection()?.isCollapsed !== false) void openAsking(task)
-    })
-  }
-  return box
+  return onPress(box, (timelineButton) => {
+    if (timelineButton) void open(task.id, 'timeline', '타임라인을 열었습니다')
+    else if (canOpen) {
+      const text = task.answerAt?.kind === 'chat' ? '대화를 열었습니다' : '카드를 열었습니다'
+      void open(task.id, 'answer', text)
+    }
+  })
 }
 
 /**
- * 키보드와 화면 읽기가 쓰는 단추. 누르면 상자까지 전해져 상자를 누른 것과 같다
- * @param {string} id @param {string} title @param {string} action
+ * 상자 어디를 눌러도 움직이게 한다. 단추를 눌러도 상자까지 전해진다.
+ * @param {HTMLElement} box @param {(timelineButton: boolean) => void} press
  */
-function openButton(id, title, action) {
-  const busy = opening === id
-  const button = el('button', 'open-button', busy ? '여는 중' : action)
+function onPress(box, press) {
+  box.addEventListener('click', ({ target }) => {
+    const button = target instanceof Element ? target.closest('button') : null
+    // 글자를 끌어 선택한 것은 누른 것으로 치지 않는다.
+    if (!button && getSelection()?.isCollapsed === false) return
+    press(button?.dataset.action === 'timeline')
+  })
+  return box
+}
+
+/** @param {string} id */
+function drawOpened(id) {
+  if (opened?.id !== id) return null
+  return el('p', opened.failed ? 'warn open-result' : 'open-result', opened.text)
+}
+
+/**
+ * 키보드와 화면 읽기도 쓰는 단추. 누른 것은 상자가 받는다
+ * @param {string} id @param {string} title @param {Action} action @param {string} label
+ */
+function openButton(id, title, action, label) {
+  const busy = opening?.id === id && opening.action === action
+  const button = el('button', `open-button ${action}`, busy ? '여는 중' : label)
   button.setAttribute('type', 'button')
-  button.setAttribute('aria-label', `${busy ? '여는 중' : action}: ${title}`)
+  button.setAttribute('aria-label', `${busy ? '여는 중' : label}: ${title}`)
   if (busy) button.setAttribute('aria-disabled', 'true')
   button.dataset.task = id
+  button.dataset.action = action
   return button
+}
+
+/**
+ * 다시 그리면 단추가 새로 생기므로 키보드 초점을 돌려놓는다.
+ * @param {HTMLElement} list @param {Node[]} children
+ */
+function redraw(list, children) {
+  const focused = document.activeElement
+  const held = focused instanceof HTMLElement && list.contains(focused) ? { ...focused.dataset } : {}
+  list.replaceChildren(...children)
+  if (!held.task) return
+  list.querySelectorAll('button').forEach((button) => {
+    if (button.dataset.task === held.task && button.dataset.action === held.action) {
+      button.focus({ preventScroll: true })
+    }
+  })
 }
 
 /** @param {OpenTask[]} tasks @param {WaitingChat[]} chats @param {number} now */
 function drawAskingList(tasks, chats, now) {
-  const focused = document.activeElement
-  const id = focused instanceof HTMLElement ? focused.dataset.task : undefined
-  askingList.replaceChildren(
+  redraw(askingList, [
     ...(tasks.length || chats.length ? [el('h2', '', '내 답을 기다리는 일')] : []),
     ...chats.map(drawWaitingChat),
     ...tasks.map((task) => drawAsking(task, now))
-  )
-  // 다시 그리면 단추가 새로 생기므로 키보드 초점을 돌려놓는다.
-  if (!id) return
-  askingList.querySelectorAll('button').forEach((button) => {
-    if (button.dataset.task === id) button.focus({ preventScroll: true })
-  })
+  ])
 }
 
 /** @param {OpenTask} task @param {number} now */
@@ -245,9 +282,9 @@ function drawTask(task, now) {
   const done = steps.filter((step) => step.state === 'done').length
   const current = steps.filter((step) => step.state === 'now').map((step) => step.name)
   const next = steps.find((step) => step.state === 'left')
-  return el(
+  const box = el(
     'article',
-    'task',
+    'task openable',
     el(
       'div',
       'head',
@@ -268,8 +305,11 @@ function drawTask(task, now) {
       fact(...etaText(task, now)),
       task.lateMinutes ? fact('', `예상보다 ${duration(task.lateMinutes)} 늦음`, 'warn') : null,
       task.minutes === null ? null : fact('', `${duration(task.minutes)}째`)
-    )
+    ),
+    el('div', 'actions', openButton(task.id, task.title, 'timeline', '타임라인')),
+    drawOpened(task.id)
   )
+  return onPress(box, () => void open(task.id, 'timeline', '타임라인을 열었습니다'))
 }
 
 /** @param {Board} data */
@@ -331,12 +371,12 @@ function draw() {
 
   get('summary', HTMLElement).replaceChildren(...drawSummary(shown))
   drawAskingList(asking, shown.waitingChats, now)
-  get('rest', HTMLElement).replaceChildren(
+  redraw(get('rest', HTMLElement), [
     el('h2', '', '남은 작업'),
     ...(rest.length
       ? rest.map((task) => drawTask(task, now))
       : [el('p', 'muted', '남은 작업이 없습니다')])
-  )
+  ])
   drawDone(shown)
   get('board', HTMLElement).hidden = false
 }
@@ -448,29 +488,29 @@ async function refresh() {
   schedule()
 }
 
-// ---------- 카드와 대화 열기 ----------
+// ---------- 카드, 대화, 타임라인 열기 ----------
 
-/** @param {OpenTask | WaitingChat} task */
-async function openAsking({ id, answerAt }) {
+/** @param {string} id @param {Action} action @param {string} text 열었을 때 보일 글 */
+async function open(id, action, text) {
   if (opening) return
-  opening = id
+  opening = { id, action }
   opened = null
   openStatus.textContent = ''
   draw()
   /** @type {Opened} */
   let result
   try {
-    await orca.plugin.request('asking.open', { id })
+    await orca.plugin.request(action === 'timeline' ? 'task.open' : 'asking.open', { id })
     // 이미 보고 있던 화면이면 달라지는 것이 없으므로 눌린 것을 글로 알린다.
-    result = { id, text: answerAt?.kind === 'chat' ? '대화를 열었습니다' : '카드를 열었습니다', failed: false }
+    result = { id, text, failed: false }
     setTimeout(() => {
       if (opened !== result) return
       opened = null
       draw()
     }, 5000)
   } catch (error) {
-    const text = `화면에 띄우지 못했습니다. (${/** @type {Error} */ (error).message})`
-    result = { id, text, failed: true }
+    const reason = /** @type {Error} */ (error).message
+    result = { id, text: `화면에 띄우지 못했습니다. (${reason})`, failed: true }
   }
   opened = result
   openStatus.textContent = result.text

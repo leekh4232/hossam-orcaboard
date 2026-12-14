@@ -1,0 +1,99 @@
+// @ts-check
+import { assert, test } from 'orca/testing'
+import { costParts, dollars, forecast, groupAt, groups, lanes, modelText, spendingNotes, ticks, timeScale, tokenText, verdict } from './format.js'
+
+const MIN = 60_000
+const T0 = new Date(2026, 11, 14, 9, 0).getTime()
+const at = (/** @type {number} */ minute) => T0 + minute * MIN
+/** @param {Record<string, unknown>} more @returns {any} */
+const detail = (more = {}) => ({
+  readAt: at(20),
+  task: { status: 'in_progress', eta: { kind: 'range', low: 40, high: 60 } },
+  closedAt: null,
+  startedAt: T0,
+  waits: [],
+  spans: [{ name: '구현', estimate: 40, from: T0, to: null, end: 'now', minutes: 20 }],
+  left: [{ name: '시험', estimate: 20 }],
+  workers: [],
+  issues: [],
+  timeline: [{ kind: 'made', at: T0, title: '제목', text: null }],
+  workersUnread: false,
+  ...more
+})
+
+test('남은 단계를 예상 종료 범위의 가운데에서 끝나게 놓는다', () => {
+  const ahead = forecast(detail())
+  assert.deepEqual(ahead, {
+    from: at(60),
+    to: at(80),
+    running: [at(45)],
+    left: [{ from: at(45), to: at(70) }]
+  })
+  assert.equal(forecast(detail({ task: { status: 'needs_you', eta: { kind: 'range', low: 1, high: 2 } } })), null)
+  assert.equal(forecast(detail({ task: { status: 'in_progress', eta: { kind: 'unknown' } } })), null)
+})
+
+test('한 시간 넘는 공백만 접고, 일하는 워커가 있으면 접지 않는다', () => {
+  const timeline = [T0, at(10), at(500)].map((time) => ({ kind: 'comment', at: time, title: '', text: null, by: '봇' }))
+  const quiet = detail({ readAt: at(510), spans: [], timeline })
+  const scale = timeScale(quiet, at(510))
+  assert.deepEqual(scale.folds.map(({ from, to }) => [from, to]), [[at(15), at(495)]])
+  assert.equal(scale.x(T0), 0)
+  assert.equal(scale.x(at(510)), 100)
+  // 접힌 구간은 남은 폭의 5%만 쓴다.
+  assert.ok(scale.x(at(495)) - scale.x(at(15)) < 5)
+  const busy = { ...quiet, workers: [{ title: '', from: at(10), to: at(499), outcome: 'succeeded' }] }
+  assert.deepEqual(timeScale(busy, at(510)).folds, [])
+})
+
+test('눈금은 지금과 시작을 먼저 놓고 겹치는 것을 뺀다', () => {
+  const scale = timeScale(detail(), at(80))
+  const marks = ticks(scale, at(20), 8)
+  assert.deepEqual(marks.map(({ label }) => label), ['09:00', '09:10', '지금', '09:30', '09:40', '09:50', '10:00', '10:10'])
+  const closed = ticks(timeScale(detail({ readAt: at(73) }), at(73)), at(73), 8)
+  assert.equal(closed[closed.length - 1].label, '10:13')
+})
+
+test('겹치는 워커만 다른 줄에 놓는다', () => {
+  /** @type {any[]} */
+  const workers = [[0, 5], [5, 9], [7, null]].map(([from, to]) => ({ from, to }))
+  assert.deepEqual(lanes(workers).map((row) => row.length), [2, 1])
+})
+
+test('1분 안의 기록을 묶고 중요한 것을 앞에 세운다', () => {
+  /** @type {any[]} */
+  const timeline = [
+    { kind: 'status', at: T0 }, { kind: 'worker_end', at: T0 + 30_000 }, { kind: 'comment', at: at(2) }
+  ]
+  assert.deepEqual([T0 - 900, at(1), at(5)].map((time) => groupAt(groups(timeline), time)), [0, 0, 1])
+  assert.deepEqual(groups(timeline).map(({ top, list }) => [top.kind, list.length]), [['worker_end', 2], ['comment', 1]])
+})
+
+test('답을 받은 질문은 확인할 것으로 세지 않는다', () => {
+  const answered = { kind: 'question', open: false }
+  assert.deepEqual(verdict(detail({ issues: [answered] })), { ok: true, text: '실패·지연 없음' })
+  const found = verdict(detail({ issues: [answered, { kind: 'question', open: true }, { kind: 'worker_failed' }, { kind: 'step_late' }] }))
+  assert.deepEqual(found, { ok: false, text: '답할 질문 1개, 실패한 워커 1개, 예상 넘긴 단계 1개' })
+  assert.equal(verdict(detail({ workersUnread: true })).ok, false)
+})
+
+test('요금을 모르는 모델은 0으로 세지 않고 빠졌다고 알린다', () => {
+  const tokens = { input: 1, write5m: 2, write1h: 3, read: 4, output: 5 }
+  const known = { name: 'A', tokens, cost: { input: 0.1, write5m: 0.2, write1h: 0.3, read: 0.4, output: 1 } }
+  const unknown = { name: 'B', tokens, cost: null }
+  const base = { workers: 3, missing: [], partial: 0, shared: 0, pricedOn: '' }
+  const both = costParts({ ...base, models: [known, unknown] })
+  assert.equal(both.tokens, 30)
+  assert.equal(both.total?.toFixed(2), '2.00')
+  assert.equal(costParts({ ...base, models: [unknown] }).total, null)
+  assert.deepEqual(spendingNotes({ ...base, models: [known] }), [])
+  const notes = spendingNotes({ ...base, missing: [{ title: '', reason: '다른 컴퓨터의 워커' }], partial: 1, shared: 1, models: [unknown] })
+  assert.equal(notes.length, 4)
+  assert.match(notes[0], /3개 중 1개.*다른 컴퓨터의 워커 1개/)
+})
+
+test('아주 적은 요금과 큰 토큰 수를 짧게 적는다', () => {
+  assert.deepEqual([0, 0.004, 4.537].map(dollars), ['$0', '$0.01 미만', '$4.54'])
+  assert.deepEqual(['claude-opus-5-5', 'claude-fable-5', 'gpt-x'].map(modelText), ['Claude Opus 5.5', 'Claude Fable 5', 'gpt-x'])
+  assert.deepEqual([9999, 7_259_335].map(tokenText), ['9,999', '726만'])
+})

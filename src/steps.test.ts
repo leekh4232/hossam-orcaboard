@@ -55,8 +55,12 @@ describe('기록', () => {
       edited(5, plan('[x] 가 (5분)', '[ ] 나 (5분, 진행 중)')),
       edited(9, plan('[x] 가 (5분)', '[x] 나 (5분)'))
     ])
-    assert.deepEqual(times.get('가#0'), { startedAt: null, endedAt: null })
-    assert.deepEqual(times.get('나#0'), { startedAt: T0 + 5 * MIN, endedAt: T0 + 9 * MIN })
+    assert.deepEqual(times.get('가#0'), { startedAt: null, endedAt: null, doneAt: null })
+    assert.deepEqual(times.get('나#0'), {
+      startedAt: T0 + 5 * MIN,
+      endedAt: T0 + 9 * MIN,
+      doneAt: T0 + 9 * MIN
+    })
   })
   test('답을 기다린 시간은 빼고 센다', () => {
     const events = [made(0, ''), status(10, 'needs_you'), status(40, 'in_progress')]

@@ -19,6 +19,14 @@ declare module 'node:fs' {
 declare module 'node:fs/promises' {
   export function readdir(path: string): Promise<string[]>
   export function readFile(path: string): Promise<Uint8Array>
+  export function mkdir(path: string, options: { recursive: boolean }): Promise<unknown>
+  export function readFile(path: string, encoding: 'utf8'): Promise<string>
+  export function readdir(
+    path: string,
+    options: { withFileTypes: true }
+  ): Promise<{ name: string; isDirectory(): boolean }[]>
+  export function stat(path: string): Promise<{ mtimeMs: number }>
+  export function writeFile(path: string, data: string): Promise<void>
 }
 declare module 'node:os' {
   export function homedir(): string
