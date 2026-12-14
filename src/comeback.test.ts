@@ -5,7 +5,7 @@ const START = 1_000_000
 const FOLDER = '/Users/me/.orca/hossam-work-board'
 const CARD = { botId: 'b1', item: 7 }
 const CHAT = { botId: 'b1', chatId: 'c1' }
-type World = { status: string; events: unknown[]; chat: string | null; at: string; broken: boolean }
+type World = { status: string; events: unknown[]; chat: string | null; at: string; broken: boolean; lost: boolean; stuck: boolean }
 
 const answer = (at: number, kind = 'owner') => ({
   id: `e${at}`,
@@ -17,7 +17,7 @@ const answer = (at: number, kind = 'owner') => ({
 
 /** 기다리는 대신 시계를 돌린다. script는 지난 초를 받아 세상을 바꾼다 */
 function setup(script: (seconds: number, world: World, comeback: ReturnType<typeof createComeback>) => void) {
-  const world: World = { status: 'needs_you', events: [], chat: 'blocked', at: 'b1', broken: false }
+  const world: World = { status: 'needs_you', events: [], chat: 'blocked', at: 'b1', broken: false, lost: false, stuck: false }
   const calls: string[] = []
   const opened: number[] = []
   let now = START
@@ -30,13 +30,17 @@ function setup(script: (seconds: number, world: World, comeback: ReturnType<type
         return { agents: world.chat ? [{ orcaSessionId: 'c1', state: world.chat }] : [] }
       }
       if (args[0] === 'worktree') {
+        if (world.lost) throw new Error('timeout')
         return { worktrees: [{ worktreeId: 'r::/b', path: '/b', isActive: true, botHome: true, bot: world.at }] }
       }
       if (args[1] === 'list') return { bots: [{ id: 'b1', name: 'b1' }, { id: 'b2', name: 'b2' }] }
       return { item: { status: world.status }, events: world.events }
     },
     tabFolder: FOLDER,
-    openBoard: async () => void opened.push((now - START) / 1000),
+    openBoard: async () => {
+      if (world.stuck) throw new Error('열지 못함')
+      opened.push((now - START) / 1000)
+    },
     stayAwake: async () => void awake++,
     now: () => now,
     wait: async (ms) => {
@@ -98,34 +102,96 @@ test('다른 곳으로 갔으면 나중에 답해도 화면을 바꾸지 않는�
   assert.deepEqual(answered.opened, [])
 })
 
-test('오래 답하지 않거나 답한 지 오래됐으면 그만둔다', async () => {
-  const silent = setup(() => undefined)
-  await silent.comeback.watch(CARD, 'p1')
-  assert.deepEqual(silent.opened, [])
-  assert.equal(silent.calls.filter((call) => call.startsWith('bot item')).length, 200) // 10분
-  // Orca는 요청이 5분 없으면 worker를 멈추므로 그 안에 여러 번 알린다.
-  assert.ok(silent.awake() >= 40)
+const replied = (world: World, at: number) =>
+  Object.assign(world, { status: 'in_progress', events: [answer(at)] })
+
+test('그 봇 화면에 머무는 동안에는 몇 시간 뒤에 답해도 돌아온다', async () => {
+  const answered = 5 * 3600 + 1
+  const { comeback, opened, awake, calls } = setup((seconds, world) => {
+    if (seconds >= answered) replied(world, START + answered * 1000)
+  })
+  await comeback.watch(CARD, 'p1')
+  assert.equal(opened.length, 1)
+  assert.ok(opened[0] - answered <= 6)
+  // Orca는 5분 동안 요청이 없으면 worker를 멈춘다.
+  assert.ok(answered / awake() < 60)
+  // 10분이 지나면 읽는 간격을 늘린다.
+  const reads = calls.filter((call) => call.startsWith('bot item')).length
+  assert.ok(reads < answered / 5.5)
+  const left = setup((seconds, world) => {
+    if (seconds > 7200) world.at = 'b2'
+    if (seconds > 7300) throw new Error('그만두지 않음')
+  })
+  await left.comeback.watch(CARD, 'p1')
+  assert.deepEqual(left.opened, [])
+})
+
+test('잠들었다 깨어난 뒤에 답하면 돌아오고, 잠들기 전의 답에는 뒤늦게 돌아오지 않는다', async () => {
+  const HOUR = 3_600_000
+  const sleeper = (target: typeof CARD | typeof CHAT, after: (seconds: number, world: World) => void) => {
+    const made = setup((seconds, world) => {
+      if (seconds === 3) made.jump(HOUR)
+      else if (seconds > 3600) after(seconds - 3600, world)
+    })
+    return made.comeback.watch(target, 'p1').then(() => made.opened.length)
+  }
+  assert.equal(
+    await sleeper(CARD, (seconds, world) => {
+      if (seconds >= 60) replied(world, START + HOUR + 59_000)
+    }),
+    1
+  )
+  assert.equal(await sleeper(CARD, (_seconds, world) => replied(world, START + 3_500)), 0)
+  assert.equal(
+    await sleeper(CHAT, (seconds, world) => {
+      if (seconds >= 60) world.chat = 'working'
+    }),
+    1
+  )
+  // 첫 읽기도 깨어난 뒤라 언제 풀렸는지 알 수 없다.
+  const before = setup((seconds, world) => {
+    if (seconds === 6) before.jump(HOUR)
+    if (seconds >= 6) world.chat = 'working'
+  })
+  await before.comeback.watch(CHAT, 'p1')
+  assert.deepEqual(before.opened, [])
+})
+
+test('읽기나 화면 바꾸기가 잠깐 실패해도 이어서 돌아온다', async () => {
+  const reading = setup((seconds, world) => {
+    world.broken = seconds < 900
+    if (seconds >= 900) replied(world, START + 890_000)
+  })
+  await reading.comeback.watch(CARD, 'p1')
+  assert.equal(reading.opened.length, 1)
+  // 답한 직후 보던 곳을 읽지 못한 때
+  const place = setup((seconds, world) => {
+    world.lost = seconds < 15
+    if (seconds >= 9) replied(world, START + 8_000)
+  })
+  await place.comeback.watch(CARD, 'p1')
+  assert.deepEqual(place.opened, [15])
+  const opening = setup((seconds, world) => {
+    world.stuck = seconds < 15
+    if (seconds >= 9) replied(world, START + 8_000)
+  })
+  await opening.comeback.watch(CARD, 'p1')
+  assert.deepEqual(opening.opened, [15])
+})
+
+test('답한 지 30초가 넘도록 돌아오지 못하면 그만둔다', async () => {
   const late = setup((seconds, world) => {
     world.broken = seconds < 60
-    if (seconds === 60) Object.assign(world, { status: 'in_progress', events: [answer(START + 10_000)] })
+    if (seconds === 60) replied(world, START + 29_000)
   })
   await late.comeback.watch(CARD, 'p1')
   assert.deepEqual(late.opened, [])
-  const slept = setup((seconds, world) => {
-    if (seconds === 3) slept.jump(3_600_000)
-    else Object.assign(world, { status: 'in_progress', events: [answer(START + 3_700_000)] })
+  const stuck = setup((seconds, world) => {
+    world.stuck = true
+    if (seconds >= 9) replied(world, START + 8_000)
   })
-  await slept.comeback.watch(CARD, 'p1')
-  assert.deepEqual(slept.opened, [])
-})
-
-test('잠깐 읽지 못한 것은 넘기고 계속 지켜본다', async () => {
-  const { comeback, opened } = setup((seconds, world) => {
-    world.broken = seconds < 20
-    if (seconds === 30) Object.assign(world, { status: 'in_progress', events: [answer(START + 29_000)] })
-  })
-  await comeback.watch(CARD, 'p1')
-  assert.deepEqual(opened, [30])
+  await assert.rejects(stuck.comeback.watch(CARD, 'p1'), /열지 못함/)
+  assert.deepEqual(stuck.opened, [])
 })
 
 test('작업 현황으로 이미 돌아왔거나 다른 카드를 열면 앞의 것은 그만둔다', async () => {

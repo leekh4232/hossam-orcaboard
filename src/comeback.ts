@@ -17,11 +17,16 @@ type Tools = {
 }
 
 const EVERY = 3000
+/** 읽을 때마다 CLI를 띄우므로, 카드를 오래 열어 두면 간격을 늘린다 */
+const LONG = 10 * 60_000
+const EVERY_LONG = 6000
 /** 보던 곳은 네 번에 한 번만 확인한다. 카드가 열리는 시간도 벌어 준다 */
 const PLACE_EVERY = 4
-const LIMIT = 10 * 60_000
-/** 답한 지 이보다 지났으면 이미 다른 일을 하고 있을 수 있다 */
-const LATE = 15_000
+/**
+ * 답한 지 이보다 지났으면 이미 다른 일을 하고 있을 수 있다(잠들기 전에 답한 때 등).
+ * 늘린 간격에서 읽기 한 번이 시간 초과(15초)로 실패해도 넘지 않는다: 6 + 15 + 6초
+ */
+const LATE = 30_000
 /** 카드를 여는 동안 화면이 옮겨 가며 패널이 잠깐 열릴 수 있다 */
 const SETTLE = 5000
 
@@ -65,10 +70,12 @@ export function createComeback({ run, tabFolder, openBoard, stayAwake, now = Dat
       const mine = { panel, since }
       current = mine
       let free = 0
+      /** 대화가 기다리는 것을 마지막으로 본 시각 */
+      let blockedAt = since
+      let failure: unknown = null
       for (let turn = 1; ; turn++) {
-        await wait(EVERY)
+        await wait(free || now() - since < LONG ? EVERY : EVERY_LONG)
         if (current !== mine) return
-        if (now() - since > LIMIT) break
         let answered: boolean | null = false
         try {
           if ('item' in target) answered = await itemAnswered(target.item, since)
@@ -76,22 +83,29 @@ export function createComeback({ run, tabFolder, openBoard, stayAwake, now = Dat
             answered = await chatFree(target.chatId)
             // 승인이 잇달아 뜨는 틈에 돌아오지 않도록 두 번 이어 풀려 있어야 한다.
             free = answered ? free + 1 : 0
-            if (free === 1) answered = false
+            if (!free) blockedAt = now()
+            else if (now() - blockedAt > LATE) answered = null
+            else if (free === 1) answered = false
           }
         } catch {} // 잠깐 읽지 못한 것은 다음에 다시 본다.
         if (answered === null) break
         if (turn % PLACE_EVERY === 0) await stayAwake().catch(() => undefined)
-        if (answered || turn % PLACE_EVERY === 0) {
-          // 답한 뒤에는 어디를 보고 있는지 확실할 때만 화면을 바꾼다.
-          if (!(await atBot(target.botId).catch(() => !answered))) break
-        }
+        if (!answered && turn % PLACE_EVERY) continue
+        // 어디를 보고 있는지 모르면 화면을 바꾸지 않고 다음에 다시 본다.
+        const there = await atBot(target.botId).catch(() => null)
+        if (there === false) break
         if (current !== mine) return
-        if (answered) {
-          current = null
-          return openBoard()
+        if (!answered || !there) continue
+        try {
+          await openBoard()
+          failure = null
+          break
+        } catch (error) {
+          failure = error
         }
       }
       if (current === mine) current = null
+      if (failure) throw failure
     },
     /** 작업 현황이 다시 열려 자료를 읽었다 */
     boardSeen(panel: string): void {

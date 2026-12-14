@@ -1,5 +1,5 @@
 // 패널과 탭이 물을 때만 자료를 읽는다. 화면을 닫으면 읽기도 멈춘다.
-// 예외는 작업 현황에서 연 카드의 답을 기다리는 comeback뿐이고, 10분 안에 스스로 멈춘다.
+// 예외는 작업 현황에서 연 카드의 답을 기다리는 comeback뿐이고, 그 봇 화면을 떠나면 멈춘다.
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
