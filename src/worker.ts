@@ -10,7 +10,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.commands.register('open', async () => {
     // 플러그인 키 앞부분은 설치한 방법에 따라 다르다(폴더는 local, GitHub는 저장소 주인).
     const { plugins } = (await runOrca(['plugin', 'list'])) as { plugins: { pluginKey: string }[] }
-    const key = plugins.find(({ pluginKey }) => pluginKey.endsWith('.work-board'))?.pluginKey
+    const key = plugins.find(({ pluginKey }) => pluginKey.endsWith('.hossam-work-board'))?.pluginKey
     if (!key) throw new Error('작업 현황 플러그인을 찾지 못했습니다')
     await runOrca(['plugin', 'open', key, '--panel', 'board'])
   })
