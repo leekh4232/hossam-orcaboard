@@ -1,0 +1,40 @@
+// worker와 패널이 주고받는 자료. 시각은 모두 ms, 길이는 모두 분이다.
+export type Eta =
+  | { kind: 'range'; low: number; high: number } // 지금부터 남은 분
+  | { kind: 'overdue'; at: number } // 마지막 단계가 예상 시각을 넘김. at은 원래 예상한 시각
+  | { kind: 'finishing' } // 모든 단계가 끝났지만 항목은 열려 있음
+  | { kind: 'unknown' } // 단계나 예상 시간이 없음
+
+export type StepState = 'done' | 'now' | 'left'
+
+export type OpenTask = {
+  id: string
+  title: string
+  status: 'planned' | 'in_progress' | 'waiting' | 'needs_you'
+  who: string
+  steps: { name: string; state: StepState }[]
+  eta: Eta
+  lateMinutes: number | null
+  /** 일한 시간(답을 기다린 시간은 뺌). 시작 전이면 null */
+  minutes: number | null
+  waitsOn: string | null
+  question: string | null
+  askedAt: number | null
+}
+
+export type DoneTask = { id: string; title: string; closedAt: number; minutes: number | null }
+
+export type Board = {
+  readAt: number
+  open: OpenTask[]
+  /** 이번 주(월요일 0시부터) 끝낸 작업, 최근 순 */
+  done: DoneTask[]
+  /** 연결되지 않아 읽지 못한 컴퓨터 */
+  offline: string[]
+}
+
+declare module 'orca' {
+  interface PluginRequests {
+    'board.read': { input: null; output: Board }
+  }
+}

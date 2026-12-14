@@ -1,0 +1,157 @@
+// 항목 설명의 「단계」 목록과 이벤트 기록에서 진행률과 예상 종료를 계산한다.
+import type { Eta, StepState } from './protocol'
+
+/** key는 같은 이름의 단계가 둘 이상일 때도 서로 다르다 */
+export type Step = { key: string; name: string; state: StepState; estimate: number | null }
+
+export type ItemEvent = { id: string; kind: string; at: number; data: Record<string, unknown> }
+
+const MINUTE = 60_000
+
+function parseMinutes(text: string): number | null {
+  const found = /^(?:약\s*)?(?:(\d+(?:\.\d+)?)\s*시간)?\s*(?:(\d+)\s*분)?$/.exec(text.trim())
+  if (!found || (!found[1] && !found[2])) return null
+  return Number(found[1] ?? 0) * 60 + Number(found[2] ?? 0)
+}
+
+export function parseSteps(description: string | null): Step[] {
+  const steps: Step[] = []
+  let inside = false
+  for (const line of (description ?? '').split(/\r?\n/)) {
+    if (/^#{1,6}\s/.test(line)) {
+      inside = /^##\s+단계\s*$/.test(line)
+      continue
+    }
+    const item = inside && /^\s*[-*]\s+\[([ xX])\]\s+(.+?)\s*$/.exec(line)
+    if (!item) continue
+    let name = item[2]
+    let estimate: number | null = null
+    let now = false
+    const note = /^(.*?)\s*\(([^()]*)\)$/.exec(name)
+    if (note) {
+      const parts = note[2].split(',').map((part) => part.trim())
+      estimate = parts.map(parseMinutes).find((minutes) => minutes !== null) ?? null
+      now = parts.includes('진행 중')
+      // 「(윈도우)」처럼 이름에 딸린 괄호는 남긴다.
+      if (estimate !== null || now) name = note[1]
+    }
+    const same = steps.filter((step) => step.name === name).length
+    steps.push({ key: `${name}#${same}`, name, estimate, state: item[1] !== ' ' ? 'done' : now ? 'now' : 'left' })
+  }
+  return steps
+}
+
+/** from~to 가운데 항목이 주어진 상태였던 시간(분) */
+export function minutesIn(
+  events: ItemEvent[],
+  statuses: readonly string[],
+  from: number,
+  to: number
+): number {
+  let status = ''
+  let since = from
+  let total = 0
+  const close = (at: number) => {
+    const end = Math.min(at, to)
+    if (statuses.includes(status) && end > since) total += end - since
+    since = Math.max(since, end)
+  }
+  for (const event of events) {
+    const next =
+      event.kind === 'made' ? event.data.status : event.kind === 'status' ? event.data.to : null
+    if (typeof next !== 'string') continue
+    close(event.at)
+    status = next
+  }
+  close(to)
+  return total / MINUTE
+}
+
+// 주인의 답을 기다린 시간은 일한 시간이 아니므로 넣지 않는다.
+export const WORKING = ['in_progress', 'waiting'] as const
+
+type StepTimes = { startedAt: number | null; endedAt: number | null }
+
+/** 설명이 바뀐 기록을 차례로 읽어 단계마다 시작하고 끝난 시각을 찾는다. 기록에 없으면 null */
+export function stepTimes(events: ItemEvent[]): Map<string, StepTimes> {
+  const times = new Map<string, StepTimes>()
+  for (const event of events) {
+    const fields = event.data.fields as { description?: { to?: unknown } } | undefined
+    const text =
+      event.kind === 'made'
+        ? event.data.description
+        : event.kind === 'edited'
+          ? fields?.description?.to
+          : undefined
+    if (typeof text !== 'string') continue
+    for (const { key, state } of parseSteps(text)) {
+      const seen = times.get(key)
+      if (!seen) {
+        times.set(key, { startedAt: state === 'now' ? event.at : null, endedAt: null })
+      } else if (state === 'now') {
+        seen.startedAt ??= event.at
+        seen.endedAt = null
+      } else if (state === 'done') {
+        if (seen.startedAt !== null) seen.endedAt ??= event.at
+      } else {
+        seen.startedAt = seen.endedAt = null
+      }
+    }
+  }
+  return times
+}
+
+// 기록을 몰아서 한 단계 하나가 예상 시각을 크게 흔들지 않게 보정 폭을 제한한다.
+const RATIO_MIN = 0.5
+const RATIO_MAX = 2
+const SPREAD = 0.2
+
+export function estimate(
+  steps: Step[],
+  events: ItemEvent[],
+  now: number
+): { eta: Eta; lateMinutes: number | null } {
+  const times = stepTimes(events)
+  let actual = 0
+  let planned = 0
+  for (const step of steps) {
+    const time = times.get(step.key)
+    if (step.state !== 'done' || !step.estimate || !time?.startedAt || !time.endedAt) continue
+    actual += minutesIn(events, WORKING, time.startedAt, time.endedAt)
+    planned += step.estimate
+  }
+  const ratio = planned ? Math.min(RATIO_MAX, Math.max(RATIO_MIN, actual / planned)) : 1
+
+  let late = 0
+  let longestNow = 0
+  let rest = 0
+  let unknown = steps.length === 0
+  for (const step of steps) {
+    if (step.state === 'done') continue
+    if (step.estimate === null) {
+      unknown = true
+      continue
+    }
+    if (step.state === 'left') {
+      rest += step.estimate * ratio
+      continue
+    }
+    const startedAt = times.get(step.key)?.startedAt ?? now
+    const spent = minutesIn(events, WORKING, startedAt, now)
+    late = Math.max(late, spent - step.estimate)
+    // 보정한 시간을 넘겨도 처음 예상 시간까지는 늦은 것이 아니다.
+    const target = step.estimate * ratio > spent ? step.estimate * ratio : step.estimate
+    longestNow = Math.max(longestNow, target - spent)
+  }
+
+  const lateMinutes = late >= 1 ? Math.floor(late) : null
+  const remaining = longestNow + rest
+  const eta: Eta = unknown
+    ? { kind: 'unknown' }
+    : steps.every((step) => step.state === 'done')
+      ? { kind: 'finishing' }
+      : remaining > 0
+        ? { kind: 'range', low: remaining * (1 - SPREAD), high: remaining * (1 + SPREAD) }
+        : { kind: 'overdue', at: now - late * MINUTE }
+  return { eta, lateMinutes }
+}

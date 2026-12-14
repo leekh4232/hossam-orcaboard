@@ -1,0 +1,85 @@
+// 화면에 쓸 글자를 만든다. DOM을 쓰지 않아 Node에서 시험할 수 있다.
+// @ts-check
+/** @typedef {import('../src/protocol').OpenTask} OpenTask */
+/** @typedef {import('../src/protocol').Board} Board */
+
+const MINUTE = 60_000
+
+/** @param {number} at */
+export function clock(at) {
+  const time = new Date(at)
+  return `${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')}`
+}
+
+/** @param {number} at @param {number} now */
+function dayClock(at, now) {
+  const days = Math.round((startOfDay(at) - startOfDay(now)) / (24 * 60 * MINUTE))
+  if (days === 0) return clock(at)
+  if (days === 1) return `내일 ${clock(at)}`
+  const day = new Date(at)
+  return `${day.getMonth() + 1}/${day.getDate()} ${clock(at)}`
+}
+
+/** @param {number} now */
+export function startOfDay(now) {
+  return new Date(now).setHours(0, 0, 0, 0)
+}
+
+/** @param {number} value */
+export function duration(value) {
+  const minutes = Math.round(value)
+  if (minutes < 1) return '1분 미만'
+  const hours = Math.floor(minutes / 60)
+  if (hours >= 24) return `${Math.floor(hours / 24)}일${hours % 24 ? ` ${hours % 24}시간` : ''}`
+  if (!hours) return `${minutes}분`
+  return `${hours}시간${minutes % 60 ? ` ${minutes % 60}분` : ''}`
+}
+
+/** 5분 단위로 바깥쪽에 맞춘 시각 범위 @param {number} low @param {number} high @param {number} now */
+export function range(low, high, now) {
+  const unit = 5 * MINUTE
+  const from = Math.max(now, Math.floor((now + low * MINUTE) / unit) * unit)
+  const to = Math.ceil((now + high * MINUTE) / unit) * unit
+  const end = startOfDay(from) === startOfDay(to) ? clock(to) : dayClock(to, now)
+  return `${dayClock(from, now)}~${end}`
+}
+
+/** @param {OpenTask} task @param {number} now @returns {[label: string, value: string]} */
+export function etaText(task, now) {
+  const { eta } = task
+  if (eta.kind === 'unknown') return ['', '예상 시각 없음']
+  if (eta.kind === 'finishing') return ['', '모든 단계 끝남, 마무리 중']
+  if (eta.kind === 'overdue') return ['예상 종료', `${dayClock(eta.at, now)} 지남`]
+  const about = duration((eta.low + eta.high) / 2)
+  if (task.status === 'needs_you') return ['', `답하시면 약 ${about} 뒤 완료`]
+  if (task.status === 'planned') return ['', `시작하면 약 ${about}`]
+  return ['예상 종료', range(eta.low, eta.high, now)]
+}
+
+/** @param {Board} board */
+export function summary(board) {
+  const steps = board.open.flatMap((task) => task.steps)
+  const doneSteps = steps.filter((step) => step.state === 'done').length
+  const asking = board.open.filter((task) => task.status === 'needs_you')
+  const rest = board.open.filter((task) => task.status !== 'needs_you')
+  const running = rest.filter((task) => task.status !== 'planned')
+  const timed = running.flatMap((task) => (task.eta.kind === 'range' ? [task.eta] : []))
+  const finishing = running.filter((task) => task.eta.kind === 'finishing').length
+  const untimed = board.open.length - timed.length - finishing
+  return {
+    percent: steps.length ? Math.floor((doneSteps / steps.length) * 100) : null,
+    steps,
+    doneSteps,
+    withoutSteps: board.open.filter((task) => !task.steps.length).length,
+    asking,
+    rest,
+    untimed,
+    end: timed.length
+      ? range(
+          Math.max(...timed.map((eta) => eta.low)),
+          Math.max(...timed.map((eta) => eta.high)),
+          board.readAt
+        )
+      : null
+  }
+}
