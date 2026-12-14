@@ -8,6 +8,7 @@
   --now-soft: #93b4f5;
   --warn: #a13d05;
   --warn-line: #e0a366;
+  --left: #7c3aed;
   --low: #8a6100;
   --critical: #b91c1c;
 }
@@ -18,6 +19,7 @@
   --now-soft: #1e40af;
   --warn: #fbbf24;
   --warn-line: #92600f;
+  --left: #a78bfa;
   --low: #facc15;
   --critical: #f87171;
 }
@@ -107,38 +109,6 @@ select {
   color: var(--orca-muted-foreground);
   cursor: default;
 }
-#usage {
-  color: var(--orca-muted-foreground);
-  line-height: 1.4;
-  font-variant-numeric: tabular-nums;
-}
-.usage-head,
-.limits {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0 10px;
-}
-.limits div {
-  flex: 1 1 130px;
-}
-.limits strong {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--orca-foreground);
-}
-.limits small {
-  display: block;
-  font-size: 12px;
-}
-#usage .low,
-#usage .low strong {
-  color: var(--low);
-}
-#usage .critical,
-#usage .critical strong {
-  color: var(--critical);
-}
 .filters {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -209,6 +179,97 @@ dl dt,
 }
 .bar i.now {
   background: repeating-linear-gradient(135deg, var(--now) 0 4px, var(--now-soft) 4px 7px);
+}
+
+/* 고리는 모두 남은 양이다. 색은 작업 진행 막대의 초록·파랑과 겹치지 않게 골랐다. */
+.usage-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 10px;
+  margin: 20px 0 8px;
+  font-size: 12px;
+}
+.usage-head h2 {
+  margin: 0;
+}
+.meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px 12px;
+  list-style: none;
+}
+.meters li {
+  --level: var(--left);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.meters .low {
+  --level: var(--low);
+}
+.meters .critical {
+  --level: var(--critical);
+}
+.ring {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 46px;
+}
+.ring svg {
+  display: block;
+  transform: rotate(-90deg);
+}
+.ring circle {
+  fill: none;
+  stroke: var(--level);
+  stroke-width: 5;
+}
+.ring .track {
+  stroke: color-mix(in srgb, var(--level) 20%, transparent);
+}
+.ring .none {
+  stroke: color-mix(in srgb, var(--orca-foreground) 30%, transparent);
+  stroke-width: 2;
+  stroke-dasharray: 3 3.25;
+}
+.old .left {
+  opacity: 0.5;
+}
+.ring strong {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.meters div {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.meters b {
+  margin-right: 6px;
+  font-weight: 600;
+}
+.meters em {
+  display: inline-block;
+  font-style: normal;
+  font-weight: 600;
+}
+.meters small {
+  display: block;
+  font-size: 12px;
+  color: var(--orca-muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.low :is(strong, em),
+.critical :is(strong, em, small) {
+  color: var(--level);
 }
 
 .task {
@@ -301,8 +362,26 @@ dl dt,
   border-radius: 5px;
   font-size: 11.5px;
 }
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 5px;
+  border-radius: 50%;
+  overflow: hidden;
+  font-size: 11px;
+  vertical-align: middle;
+  background: color-mix(in srgb, var(--bot) 45%, transparent);
+}
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 /* 색은 거들 뿐이고 이름은 늘 본문 색 글자로 보인다. */
 .label.bot {
+  padding: 1px 7px 1px 2px;
   font-weight: 600;
   border-color: color-mix(in srgb, var(--bot) 55%, transparent);
   background: color-mix(in srgb, var(--bot) 20%, transparent);

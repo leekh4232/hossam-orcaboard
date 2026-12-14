@@ -17,6 +17,14 @@ function findCli(): string | null {
   return null
 }
 
+/** 설치된 Orca의 화면 그림이 든 폴더. Electron의 Node는 app.asar 안을 폴더처럼 읽는다 */
+export function findAssets(): string | null {
+  const cli = findCli()
+  if (!cli) return null
+  const resources = join(dirname(cli), '..', '..', '..')
+  return join(resources, 'app.asar', 'out', 'renderer', 'assets')
+}
+
 export const runOrca: RunOrca = (args, signal) => {
   const cli = findCli()
   const [file, prefix] = cli ? [process.execPath, [cli]] : ['orca', []]

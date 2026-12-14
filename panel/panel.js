@@ -13,12 +13,13 @@ import {
   startOfDay,
   summary
 } from './format.js'
-import { usageNotes, windowText } from './usage.js'
+import { ageText, meters } from './usage.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
 /** @typedef {import('../src/protocol').Labels} Labels */
 /** @typedef {import('../src/protocol').Board} Board */
 /** @typedef {import('../src/protocol').Usage} Usage */
+/** @typedef {import('../src/protocol').Avatar} Avatar */
 
 const STATUS = { planned: '시작 전', in_progress: '진행 중', waiting: '기다리는 중', needs_you: '' }
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
@@ -84,10 +85,46 @@ function bar(steps) {
   return node
 }
 
+/** 봇 id마다 한 번 물은 그림. 아직 답이 없거나 찾지 못했으면 null @type {Map<string, Avatar | null>} */
+const avatars = new Map()
+
+/** 이름이 바로 옆에 있어 화면 읽기에는 숨긴다 @param {Labels} labels */
+function drawAvatar({ bot, botId }) {
+  const avatar = botId && avatars.get(botId)
+  const node = el('span', 'avatar')
+  node.setAttribute('aria-hidden', 'true')
+  if (!avatar) node.append([...bot][0] ?? '')
+  else if ('emoji' in avatar) node.append(avatar.emoji)
+  else {
+    const image = new Image()
+    image.alt = ''
+    image.src = avatar.image
+    image.addEventListener('error', () => node.replaceChildren([...bot][0] ?? ''))
+    node.append(image)
+  }
+  return node
+}
+
+/** 처음 보는 봇의 그림만 묻는다. 작업 목록을 기다리게 하지 않고, 오면 다시 그린다 @param {Board} data */
+async function loadAvatars(data) {
+  const ids = [...data.open, ...data.waitingChats, ...data.done].map(({ labels }) => labels.botId)
+  const fresh = [...new Set(ids)].filter((id) => id !== null && !avatars.has(id))
+  if (!fresh.length) return
+  await Promise.all(
+    fresh.map(async (id) => {
+      if (id === null) return
+      avatars.set(id, null)
+      avatars.set(id, await orca.plugin.request('avatar.read', { id }).catch(() => null))
+    })
+  )
+  draw()
+}
+
 /** @param {Labels} labels */
-function drawLabels({ bot, projects }) {
+function drawLabels(labels) {
+  const { bot, projects } = labels
   return [
-    el('span', `label bot color-${colorOf(bot)}`, bot),
+    el('span', `label bot color-${colorOf(bot)}`, drawAvatar(labels), bot),
     ...projects.map((name) => el('span', 'label', name))
   ]
 }
@@ -310,22 +347,50 @@ function draw() {
 let usage = null
 let readingUsage = false
 
+const SVG = 'http://www.w3.org/2000/svg'
+
+/** 남은 만큼 채운 고리. 작업 진행 막대와 헷갈리지 않게 막대로 그리지 않는다 @param {import('./usage.js').Meter} meter */
+function ring({ percent, value }) {
+  const svg = document.createElementNS(SVG, 'svg')
+  svg.setAttribute('viewBox', '0 0 46 46')
+  for (const part of percent === null ? ['none'] : ['track', 'left']) {
+    const circle = document.createElementNS(SVG, 'circle')
+    circle.setAttribute('class', part)
+    circle.setAttribute('cx', '23')
+    circle.setAttribute('cy', '23')
+    circle.setAttribute('r', '20')
+    circle.setAttribute('pathLength', '100')
+    if (part === 'left') circle.setAttribute('stroke-dasharray', `${percent} 100`)
+    svg.append(circle)
+  }
+  const node = el('div', 'ring', svg, el('strong', '', value))
+  node.setAttribute('role', 'img')
+  node.setAttribute('aria-label', percent === null ? '남은 양 모름' : `${value} 남음`)
+  return node
+}
+
 function drawUsage() {
   usageBox.hidden = !usage
   if (!usage) return
   const now = Date.now()
-  const { age, more } = usageNotes(usage, now)
-  /** @param {string} name @param {Usage['session']} limit */
-  const cell = (name, limit) => {
-    const { left, detail, level } = windowText(limit, now)
-    return el('div', level, el('span', '', name), ' ', el('strong', '', left), el('small', '', detail))
-  }
+  const age = ageText(usage, now)
+  const list = meters(usage, now).map((meter) =>
+    el(
+      'li',
+      meter.level,
+      ring(meter),
+      el(
+        'div',
+        '',
+        el('b', '', meter.name),
+        meter.word ? el('em', '', meter.word) : null,
+        el('small', '', meter.detail)
+      )
+    )
+  )
   usageBox.replaceChildren(
-    el('p', 'usage-head', el('span', '', 'Claude 남은 사용량(이 컴퓨터)'), el('span', '', age)),
-    ...(usage.session || usage.weekly
-      ? [el('div', 'limits', cell('5시간', usage.session), cell('주간', usage.weekly))]
-      : []),
-    ...more.map(({ text, level }) => el('p', level, text))
+    el('div', 'usage-head', el('h2', '', 'Claude 남은 사용량'), el('span', 'muted', age || '이 컴퓨터')),
+    ...(list.length ? [el('ul', age ? 'meters old' : 'meters', ...list)] : [])
   )
 }
 
@@ -369,6 +434,7 @@ async function refresh() {
     readAt.textContent = `${clock(board.readAt)} 갱신`
     problem.hidden = true
     draw()
+    void loadAvatars(board)
   } catch (error) {
     // 마지막으로 읽은 화면은 그대로 두고 언제 것인지 알린다.
     const last = board ? ` 화면은 ${clock(board.readAt)}에 읽은 것입니다.` : ''

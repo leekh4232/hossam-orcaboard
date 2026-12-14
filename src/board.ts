@@ -11,7 +11,7 @@ export type Item = {
   title: string
   description: string | null
   status: string
-  assignee: { kind: string; name?: string | null } | null
+  assignee: { kind: string; botId?: string; name?: string | null } | null
   owner: { name: string | null; botId?: string }
   question: { eventId: string; text: string } | null
   wait: { text: string } | null
@@ -263,10 +263,12 @@ export function createBoardReader(runOrca: RunOrca, asking: Asking = new Map()) 
 
     function labelsOf(item: Item, computer: string | null): Labels {
       const name = item.assignee?.kind === 'owner' ? '주인' : item.assignee?.name
+      const botId = item.assignee?.kind === 'bot' ? item.assignee.botId : item.owner.botId
       const written = writtenProjects(item.description)
       const worked = dispatches(item).flatMap((ref) => projectOf.get(ref) ?? [])
       return {
         bot: botLabel(name ?? item.owner.name ?? '봇', computer),
+        botId: (!computer && item.assignee?.kind !== 'owner' && botId) || null,
         projects: written.length ? written : [...new Set(worked)]
       }
     }
@@ -348,7 +350,11 @@ export function createBoardReader(runOrca: RunOrca, asking: Asking = new Map()) 
         waitingChats.push({
           id,
           title,
-          labels: { bot: botLabel(bot.name, computer), projects: [] },
+          labels: {
+            bot: botLabel(bot.name, computer),
+            botId: computer ? null : bot.id,
+            projects: []
+          },
           answerAt: computer ? { kind: 'computer', name: computer } : { kind: 'chat' }
         })
       }

@@ -1,7 +1,10 @@
 // 패널이 물을 때만 자료를 읽는다. 스스로 도는 타이머가 없으므로 패널을 닫으면 읽기도 멈춘다.
 import type { OrcaWorkerApi } from 'orca/worker'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { createAvatarReader } from './avatars'
 import { createBoardReader, openAsking, type Asking } from './board'
-import { openUrl, runOrca } from './cli'
+import { findAssets, openUrl, runOrca } from './cli'
 import { createUsageReader } from './usage'
 
 export default function activate(orca: OrcaWorkerApi): void {
@@ -12,6 +15,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   // 느리거나 실패해도 작업 목록을 막지 않도록 따로 읽는다.
   const readUsage = createUsageReader(runOrca)
   orca.panels.handle('usage.read', (_input, { signal }) => readUsage(signal))
+
+  const readAvatar = createAvatarReader(join(homedir(), '.orca', 'bots'), findAssets())
+  orca.panels.handle('avatar.read', ({ id }) => readAvatar(id))
 
   // 카드나 대화로 옮겨 가며 패널이 닫힐 수 있으므로, 패널이 닫히면 멈추는 signal을 넘기지 않는다.
   orca.panels.handle('asking.open', async ({ id }) => {

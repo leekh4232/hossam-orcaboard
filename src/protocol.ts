@@ -10,6 +10,8 @@ export type StepState = 'done' | 'now' | 'left'
 export type Labels = {
   /** 봇 이름. 다른 컴퓨터의 봇이면 「쭈비서(윈도우)」, 두 이름이 같으면 「윈도우」 */
   bot: string
+  /** 그림을 찾을 봇. 이 컴퓨터의 봇이 아니면 null */
+  botId: string | null
   /** 알 수 없으면 빈 목록 */
   projects: string[]
 }
@@ -72,6 +74,9 @@ export type Board = {
   offline: OfflineComputer[]
 }
 
+/** 봇의 그림. image는 data: 주소다 */
+export type Avatar = { image: string } | { emoji: string }
+
 /** 쓴 비율(0~100)과 풀리는 시각 */
 export type UsageWindow = { used: number; resetsAt: number | null }
 
@@ -92,6 +97,8 @@ export type Usage = {
 declare module 'orca' {
   interface PluginRequests {
     'board.read': { input: null; output: Board }
+    /** 봇마다 한 번만 묻는다. 그림을 찾지 못하면 null */
+    'avatar.read': { input: { id: string }; output: Avatar | null }
     /** Claude를 쓰지 않는 컴퓨터면 null */
     'usage.read': { input: null; output: Usage | null }
     /** 답을 기다리는 항목의 카드나 기다리는 대화를 Orca 화면에 연다. 실패하면 까닭을 던진다 */

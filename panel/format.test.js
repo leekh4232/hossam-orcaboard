@@ -24,7 +24,7 @@ const task = (more) => ({
   id: '1',
   title: '작업',
   status: 'in_progress',
-  labels: { bot: '팀장', projects: [] },
+  labels: { bot: '팀장', botId: null, projects: [] },
   steps: [],
   eta: { kind: 'unknown' },
   lateMinutes: null,
@@ -73,7 +73,7 @@ test('단계가 없는 항목은 전체 진행률에서 빼고 그 수를 센다
 
 const ALL = parseView(null)
 /** @param {string} bot @param {...string} projects */
-const labels = (bot, ...projects) => ({ bot, projects })
+const labels = (bot, ...projects) => ({ bot, botId: null, projects })
 const eta = /** @type {const} */ ({ kind: 'range', low: 8, high: 12 })
 /** @type {import('../src/protocol').Board} */
 const mixed = {

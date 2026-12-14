@@ -16,6 +16,14 @@ declare module 'node:child_process' {
 declare module 'node:fs' {
   export function existsSync(path: string): boolean
 }
+declare module 'node:fs/promises' {
+  export function readdir(path: string): Promise<string[]>
+  export function readFile(path: string): Promise<Uint8Array>
+}
+declare module 'node:os' {
+  export function homedir(): string
+}
+declare const Buffer: { from(bytes: Uint8Array): { toString(encoding: 'base64'): string } }
 declare module 'node:path' {
   export function dirname(path: string): string
   export function join(...parts: string[]): string

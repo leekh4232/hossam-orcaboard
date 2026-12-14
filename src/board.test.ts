@@ -13,7 +13,7 @@ function item(number: number, status: string, more: Record<string, unknown> = {}
     title: `작업 ${number}`,
     description: null,
     status,
-    assignee: { kind: 'bot', name: '팀장' },
+    assignee: { kind: 'bot', botId: 'b1', name: '팀장' },
     owner: { name: '팀장' },
     question: null,
     wait: null,
@@ -72,7 +72,7 @@ test('질문과 기다린 시각, 기다리는 까닭을 정리한다', async ()
   const { open } = await createBoardReader(run)(NOW)
   const [waiting, asking] = open
   assert.equal(waiting.waitsOn, 'CI 결과')
-  assert.deepEqual(waiting.labels, { bot: '팀장', projects: [] })
+  assert.deepEqual(waiting.labels, { bot: '팀장', botId: 'b1', projects: [] })
   assert.equal(waiting.minutes, 60)
   assert.equal(asking.question, '이대로 할까요? / 언제 할까요?')
   assert.equal(asking.askedAt, NOW - 9 * MIN)
@@ -158,7 +158,7 @@ test('워커가 일한 프로젝트를 찾고, 한 번 찾으면 다시 묻지 �
     const { open, done } = await read(now)
     assert.deepEqual(open[0].labels.projects, ['soriamp', 'old-app'])
     assert.deepEqual(open[1].labels.projects, [])
-    assert.deepEqual(done[0].labels, { bot: '팀장', projects: ['old-app'] })
+    assert.deepEqual(done[0].labels, { bot: '팀장', botId: 'b1', projects: ['old-app'] })
   }
   assert.equal(calls.filter((call) => call.startsWith('orchestration')).length, 1)
 })
@@ -398,12 +398,12 @@ function cards(answers: Record<string, unknown> = {}) {
 test('항목이 아닌 답 대기도 봇의 대화면 id로 찾아 보인다', async () => {
   const board = await cards().read(NOW)
   assert.deepEqual(board.waitingChats, [
-    { id: 'chat:c1', title: 'Home', labels: { bot: '팀장', projects: [] }, answerAt: { kind: 'chat' } },
-    { id: 'chat:c2', title: null, labels: { bot: '팀장', projects: [] }, answerAt: { kind: 'chat' } },
+    { id: 'chat:c1', title: 'Home', labels: { bot: '팀장', botId: 'b1', projects: [] }, answerAt: { kind: 'chat' } },
+    { id: 'chat:c2', title: null, labels: { bot: '팀장', botId: 'b1', projects: [] }, answerAt: { kind: 'chat' } },
     {
       id: 'chat:w1',
       title: '설치',
-      labels: { bot: '비서(윈도우)', projects: [] },
+      labels: { bot: '비서(윈도우)', botId: null, projects: [] },
       answerAt: { kind: 'computer', name: '윈도우' }
     }
   ])
@@ -450,4 +450,20 @@ test('마지막으로 읽은 대기 대화만 연다', async () => {
   assert.equal(opened().length, 1)
   state.focused = false
   await assert.rejects(press('chat:c2'), /앞으로 가져오지 못했습니다/)
+})
+
+test('그림을 찾을 봇은 이름이 아니라 id로 알리고, 주인과 다른 컴퓨터의 봇은 빼 둔다', async () => {
+  const owner = { name: '팀장', botId: 'b1' }
+  const botIds = async (assignee: unknown, options = {}) => {
+    const { run } = fakeOrca({ open: [item(1, 'in_progress', { owner, assignee })], ...options })
+    return (await createBoardReader(run)(NOW)).open.map(({ labels }) => labels.botId)
+  }
+  assert.deepEqual(await botIds({ kind: 'bot', botId: 'b9', name: '팀장' }), ['b9'])
+  assert.deepEqual(await botIds(null), ['b1'])
+  assert.deepEqual(await botIds({ kind: 'owner' }), [null])
+  const away = {
+    roster: { bots: [remote], unreachable: [] },
+    remote: () => ({ items: [item(5, 'in_progress')], events: [] })
+  }
+  assert.deepEqual(await botIds(null, away), [null])
 })
