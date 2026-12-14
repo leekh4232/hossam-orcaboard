@@ -99,6 +99,10 @@ export function createBoardReader(runOrca: RunOrca) {
   // 바뀌지 않은 항목의 기록은 다시 읽지 않는다. 화면에 보이는 항목만 남긴다.
   let cache = new Map<string, { stamp: string; events: ItemEvent[] }>()
 
+  // 컴퓨터마다 끝까지 읽은 마지막 끝낸 작업. 컴퓨터가 꺼지면 이것을 보인다.
+  // 남은 작업은 진행률이 금방 낡으므로 남기지 않는다.
+  const lastDone = new Map<string, { readAt: number; tasks: DoneTask[] }>()
+
   // 워커가 일한 프로젝트는 바뀌지 않으므로 한 번 찾으면 다시 묻지 않는다. 없는 워커는 null
   const projectOf = new Map<string, string | null>()
 
@@ -152,6 +156,7 @@ export function createBoardReader(runOrca: RunOrca) {
     const since = weekStart(now)
     const open = new Map<string, OpenTask>()
     const done = new Map<string, DoneTask>()
+    const doneBy = new Map<string, DoneTask[]>()
     const kept: typeof cache = new Map()
     // 같은 컴퓨터의 봇들은 워커 목록을 차례로 물어, 앞에서 찾은 것을 다시 묻지 않는다.
     const asked = new Map<string, Promise<void>>()
@@ -171,8 +176,9 @@ export function createBoardReader(runOrca: RunOrca) {
       const name = item.assignee?.kind === 'owner' ? '주인' : item.assignee?.name
       const written = writtenProjects(item.description)
       const worked = dispatches(item).flatMap((ref) => projectOf.get(ref) ?? [])
+      const bot = name ?? item.owner.name ?? '봇'
       return {
-        bot: `${name ?? item.owner.name ?? '봇'}${computer ? `(${computer})` : ''}`,
+        bot: computer && computer !== bot ? `${bot}(${computer})` : bot,
         projects: written.length ? written : [...new Set(worked)]
       }
     }
@@ -204,7 +210,9 @@ export function createBoardReader(runOrca: RunOrca) {
           if (item.status === 'done') {
             const closedAt = item.closedAt ?? item.updatedAt
             const minutes = workedMinutes(events, closedAt)
-            done.set(item.uid, { id: item.uid, title: item.title, labels, closedAt, minutes })
+            const task = { id: item.uid, title: item.title, labels, closedAt, minutes }
+            done.set(item.uid, task)
+            if (computer) doneBy.get(computer)?.push(task)
           } else {
             open.set(item.uid, openTask(item, events, labels, now))
           }
@@ -217,6 +225,7 @@ export function createBoardReader(runOrca: RunOrca) {
       roster.bots.map(async (bot) => {
         const name = bot.server?.name
         const computer = name ? (COMPUTERS[name] ?? name) : null
+        if (computer && !doneBy.has(computer)) doneBy.set(computer, [])
         try {
           await readBot(bot, computer)
         } catch (error) {
@@ -227,11 +236,25 @@ export function createBoardReader(runOrca: RunOrca) {
       })
     )
     cache = kept
+    for (const [computer, tasks] of doneBy) {
+      if (!offline.has(computer)) lastDone.set(computer, { readAt: now, tasks })
+    }
+    for (const computer of offline) {
+      for (const task of lastDone.get(computer)?.tasks ?? []) {
+        // 일부는 이번에 읽었을 수 있다. 새로 읽은 것이 먼저다.
+        if (task.closedAt >= since && !open.has(task.id) && !done.has(task.id)) {
+          done.set(task.id, task)
+        }
+      }
+    }
     return {
       readAt: now,
       open: [...open.values()],
       done: [...done.values()].sort((a, b) => b.closedAt - a.closedAt),
-      offline: [...offline]
+      offline: [...offline].map((name) => ({
+        name,
+        doneReadAt: lastDone.get(name)?.readAt ?? null
+      }))
     }
   }
 }

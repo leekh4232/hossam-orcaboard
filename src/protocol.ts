@@ -8,7 +8,7 @@ export type Eta =
 export type StepState = 'done' | 'now' | 'left'
 
 export type Labels = {
-  /** 봇 이름. 다른 컴퓨터의 봇이면 「쭈비서(윈도우)」 */
+  /** 봇 이름. 다른 컴퓨터의 봇이면 「쭈비서(윈도우)」, 두 이름이 같으면 「윈도우」 */
   bot: string
   /** 알 수 없으면 빈 목록 */
   projects: string[]
@@ -37,13 +37,19 @@ export type DoneTask = {
   minutes: number | null
 }
 
+export type OfflineComputer = {
+  name: string
+  /** done에 넣은 이 컴퓨터의 끝낸 작업을 읽은 시각. 읽은 적이 없으면 null */
+  doneReadAt: number | null
+}
+
 export type Board = {
   readAt: number
   open: OpenTask[]
   /** 이번 주(월요일 0시부터) 끝낸 작업, 최근 순 */
   done: DoneTask[]
   /** 연결되지 않아 읽지 못한 컴퓨터 */
-  offline: string[]
+  offline: OfflineComputer[]
 }
 
 declare module 'orca' {

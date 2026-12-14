@@ -7,6 +7,7 @@ import {
   etaText,
   filterBoard,
   NO_PROJECT,
+  offlineText,
   parseView,
   range,
   summary
@@ -125,4 +126,17 @@ test('저장된 값이 깨졌으면 기본값을 쓴다', () => {
 
 test('지금 있는 봇들의 색이 서로 다르다', () => {
   assert.equal(new Set(['개발팀장', '쭈조교', '쭈비서(윈도우)', '주인'].map(colorOf)).size, 4)
+})
+
+test('꺼진 컴퓨터의 작업이 언제 읽은 것인지 알린다', () => {
+  const at = new Date(2026, 11, 14, 14, 5).getTime()
+  assert.equal(
+    offlineText({ name: '윈도우', doneReadAt: at }, NOW),
+    '윈도우: 연결 안 됨. 끝낸 작업은 14:05에 읽은 것이고, 읽지 못한 남은 작업은 빠져 있습니다.'
+  )
+  assert.match(offlineText({ name: '윈도우', doneReadAt: at }, NOW + 86_400_000), /12\/14 14:05에/)
+  assert.equal(
+    offlineText({ name: '맥', doneReadAt: null }, NOW),
+    '맥: 연결 안 됨. 읽지 못한 작업은 빠져 있습니다.'
+  )
 })

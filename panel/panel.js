@@ -6,6 +6,7 @@ import {
   duration,
   etaText,
   filterBoard,
+  offlineText,
   parseView,
   PERIODS,
   startOfDay,
@@ -206,9 +207,9 @@ function draw() {
   hiddenAsking.hidden = !behind
   hiddenAsking.textContent = `내 답을 기다리는 일 ${behind}개가 필터에 가려져 있습니다. 필터 풀기`
   offline.hidden = !board.offline.length
-  offline.textContent = board.offline.map((name) => `${name}: 연결 안 됨`).join(', ')
-
   const now = board.readAt
+  offline.textContent = board.offline.map((computer) => offlineText(computer, now)).join(' ')
+
   get('summary', HTMLElement).replaceChildren(...drawSummary(shown))
   get('asking', HTMLElement).replaceChildren(
     ...(asking.length ? [el('h2', '', '내 답을 기다리는 일')] : []),

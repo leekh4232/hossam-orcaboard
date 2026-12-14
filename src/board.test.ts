@@ -111,7 +111,7 @@ test('윈도우가 꺼져 있거나 읽다가 끊겨도 나머지는 보인다',
   })
   for (const { run } of [off, dropped]) {
     const board = await createBoardReader(run)(NOW)
-    assert.deepEqual(board.offline, ['윈도우'])
+    assert.deepEqual(board.offline, [{ name: '윈도우', doneReadAt: null }])
     assert.equal(board.open.length, 1)
   }
 })
@@ -195,4 +195,83 @@ test('다른 컴퓨터의 봇에는 컴퓨터 이름을 붙인다', async () => 
     })
   })
   assert.equal((await createBoardReader(run)(NOW)).open[0].labels.bot, '비서(윈도우)')
+})
+
+test('봇 이름과 컴퓨터 이름이 같으면 한 번만 쓴다', async () => {
+  const { run } = fakeOrca({
+    roster: { bots: [remote], unreachable: [] },
+    remote: () => ({
+      items: [item(1, 'in_progress', { assignee: { kind: 'bot', name: '윈도우' } })],
+      events: []
+    })
+  })
+  assert.equal((await createBoardReader(run)(NOW)).open[0].labels.bot, '윈도우')
+})
+
+/** 끝낸 작업 하나와 남은 작업 하나가 있는 윈도우. state.off로 끊는 방법을 고른다 */
+function windows() {
+  const state = { off: '' as '' | 'unreachable' | 'dropped' }
+  const answer = (args: string[]) => {
+    const line = args.join(' ')
+    if (line === 'bot list') {
+      return state.off === 'unreachable'
+        ? { bots: [local], unreachable: [{ name: 'windows' }] }
+        : { bots: [local, remote], unreachable: [] }
+    }
+    if (!line.includes('--environment windows')) return { items: [] }
+    if (state.off === 'dropped') throw new Error('timeout')
+    if (line.startsWith('bot item show')) return { events: [] }
+    return {
+      items: line.includes('--status done')
+        ? [item(7, 'done', { closedAt: NOW - 30 * MIN })]
+        : [item(8, 'in_progress', { description: '## 단계\n- [x] 가 (5분)\n- [ ] 나 (5분)' })]
+    }
+  }
+  return { state, read: createBoardReader(async (args) => answer(args)) }
+}
+
+test('꺼진 컴퓨터의 끝낸 작업은 마지막으로 읽은 것을 보이고, 남은 작업은 보이지 않는다', async () => {
+  for (const off of ['unreachable', 'dropped'] as const) {
+    const { state, read } = windows()
+    const before = await read(NOW)
+    assert.deepEqual([before.open.length, before.done.length], [1, 1])
+    assert.deepEqual(before.offline, [])
+
+    state.off = off
+    for (const now of [NOW + 5 * MIN, NOW + 10 * MIN]) {
+      const board = await read(now)
+      assert.deepEqual(board.done, before.done)
+      assert.deepEqual(board.open, [])
+      assert.deepEqual(board.offline, [{ name: '윈도우', doneReadAt: NOW }]) // 실패한 때로 바뀌지 않음
+    }
+    // 주가 바뀌면 지난주에 끝낸 작업은 빠진다
+    assert.deepEqual((await read(NOW + 7 * DAY)).done, [])
+
+    state.off = ''
+    const back = await read(NOW + 15 * MIN)
+    assert.deepEqual([back.open.length, back.done.length, back.offline.length], [1, 1, 0])
+  }
+})
+
+test('꺼진 컴퓨터에서 일부만 읽었으면 새로 읽은 것을 먼저 쓴다', async () => {
+  const other = { ...remote, id: 'b3' }
+  let dropped = false
+  const read = createBoardReader(async (args) => {
+    const line = args.join(' ')
+    if (line === 'bot list') return { bots: [remote, other], unreachable: [] }
+    if (line.startsWith('bot item show')) return { events: [] }
+    const done = line.includes('--status done')
+    if (line.includes('--bot b3')) {
+      if (dropped) throw new Error('timeout')
+      return { items: done ? [item(6, 'done', { closedAt: NOW - 2 * MIN })] : [] }
+    }
+    // 끝냈던 작업 7을 다시 열었다
+    if (dropped) return { items: done ? [] : [item(7, 'in_progress')] }
+    return { items: done ? [item(7, 'done', { closedAt: NOW - MIN })] : [] }
+  })
+  await read(NOW)
+  dropped = true
+  const board = await read(NOW + MIN)
+  assert.deepEqual(board.open.map(({ id }) => id), ['u7'])
+  assert.deepEqual(board.done.map(({ id }) => id), ['u6'])
 })

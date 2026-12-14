@@ -56,6 +56,13 @@ export function etaText(task, now) {
   return ['예상 종료', range(eta.low, eta.high, now)]
 }
 
+/** @param {import('../src/protocol').OfflineComputer} computer @param {number} now */
+export function offlineText({ name, doneReadAt }, now) {
+  return doneReadAt === null
+    ? `${name}: 연결 안 됨. 읽지 못한 작업은 빠져 있습니다.`
+    : `${name}: 연결 안 됨. 끝낸 작업은 ${dayClock(doneReadAt, now)}에 읽은 것이고, 읽지 못한 남은 작업은 빠져 있습니다.`
+}
+
 /** @param {Board} board */
 export function summary(board) {
   const steps = board.open.flatMap((task) => task.steps)
