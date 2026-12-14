@@ -186,6 +186,48 @@ dl dt,
 .task.asking {
   border-color: var(--warn-line);
 }
+.task.openable {
+  cursor: pointer;
+}
+.task.openable:hover {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn-line) 12%, var(--orca-card));
+}
+.task.openable:has(:focus-visible) {
+  outline: 2px solid var(--orca-ring);
+  outline-offset: 1px;
+}
+.open-chat {
+  margin-top: 8px;
+  padding: 3px 10px;
+  border: 1px solid var(--warn-line);
+  border-radius: 6px;
+  font-weight: 600;
+  color: var(--warn);
+  background: none;
+}
+.open-chat:focus-visible {
+  outline: none;
+}
+.open-chat[aria-disabled] {
+  cursor: default;
+}
+.elsewhere,
+.open-problem {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.elsewhere {
+  font-weight: 600;
+}
+/* 화면 읽기에만 들리는 안내. 같은 글이 상자 안에 보인다. */
+#open-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .head {
   display: flex;
   justify-content: space-between;

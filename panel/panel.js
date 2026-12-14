@@ -1,5 +1,6 @@
 // @ts-check
 import {
+  answerText,
   choices,
   clock,
   colorOf,
@@ -33,6 +34,8 @@ const botSelect = get('bot', HTMLSelectElement)
 const projectSelect = get('project', HTMLSelectElement)
 const problem = get('problem', HTMLElement)
 const offline = get('offline', HTMLElement)
+const openStatus = get('open-status', HTMLElement)
+const askingList = get('asking', HTMLElement)
 const hiddenAsking = get('hidden-asking', HTMLButtonElement)
 const doneToggle = get('done-toggle', HTMLButtonElement)
 const doneList = get('done', HTMLElement)
@@ -43,6 +46,10 @@ const weekButton = get('week', HTMLButtonElement)
 let board = null
 let view = parseView(null)
 let wholeWeek = false
+/** 대화를 여는 중인 작업 @type {string | null} */
+let opening = null
+/** @type {{ id: string, text: string } | null} */
+let openProblem = null
 
 /**
  * 항목 제목과 질문은 글자로만 넣는다(innerHTML을 쓰지 않음).
@@ -113,14 +120,52 @@ function drawSummary(data) {
 /** @param {OpenTask} task @param {number} now */
 function drawAsking(task, now) {
   const waited = task.askedAt === null ? '' : `${duration((now - task.askedAt) / 60_000)}째`
-  return el(
+  const canOpen = task.answerAt?.kind === 'chat'
+  const elsewhere = answerText(task.answerAt)
+  const box = el(
     'article',
-    'task asking',
+    canOpen ? 'task asking openable' : 'task asking',
     el('div', 'head', el('h3', '', task.title), el('span', '', waited)),
     el('div', 'labels', ...drawLabels(task.labels)),
     task.question ? el('p', 'question', task.question) : null,
-    el('ul', 'facts', fact(...etaText(task, now)))
+    el('ul', 'facts', fact(...etaText(task, now))),
+    elsewhere ? el('p', 'elsewhere', elsewhere) : null,
+    canOpen ? openButton(task) : null,
+    openProblem?.id === task.id ? el('p', 'warn open-problem', openProblem.text) : null
   )
+  if (canOpen) {
+    box.addEventListener('click', () => {
+      // 글자를 끌어 선택한 것은 누른 것으로 치지 않는다.
+      if (getSelection()?.isCollapsed !== false) void openChat(task)
+    })
+  }
+  return box
+}
+
+/** 키보드와 화면 읽기가 쓰는 단추. 누르면 상자까지 전해져 상자를 누른 것과 같다 @param {OpenTask} task */
+function openButton(task) {
+  const busy = opening === task.id
+  const button = el('button', 'open-chat', busy ? '여는 중' : '대화에서 답하기')
+  button.setAttribute('type', 'button')
+  button.setAttribute('aria-label', `${busy ? '여는 중' : '대화에서 답하기'}: ${task.title}`)
+  if (busy) button.setAttribute('aria-disabled', 'true')
+  button.dataset.task = task.id
+  return button
+}
+
+/** @param {OpenTask[]} tasks @param {number} now */
+function drawAskingList(tasks, now) {
+  const focused = document.activeElement
+  const id = focused instanceof HTMLElement ? focused.dataset.task : undefined
+  askingList.replaceChildren(
+    ...(tasks.length ? [el('h2', '', '내 답을 기다리는 일')] : []),
+    ...tasks.map((task) => drawAsking(task, now))
+  )
+  // 다시 그리면 단추가 새로 생기므로 키보드 초점을 돌려놓는다.
+  if (!id) return
+  askingList.querySelectorAll('button').forEach((button) => {
+    if (button.dataset.task === id) button.focus({ preventScroll: true })
+  })
 }
 
 /** @param {OpenTask} task @param {number} now */
@@ -211,10 +256,7 @@ function draw() {
   offline.textContent = board.offline.map((computer) => offlineText(computer, now)).join(' ')
 
   get('summary', HTMLElement).replaceChildren(...drawSummary(shown))
-  get('asking', HTMLElement).replaceChildren(
-    ...(asking.length ? [el('h2', '', '내 답을 기다리는 일')] : []),
-    ...asking.map((task) => drawAsking(task, now))
-  )
+  drawAskingList(asking, now)
   get('rest', HTMLElement).replaceChildren(
     el('h2', '', '남은 작업'),
     ...(rest.length
@@ -260,6 +302,26 @@ async function refresh() {
   refreshButton.removeAttribute('aria-disabled')
   lastTry = Date.now()
   schedule()
+}
+
+// ---------- 대화 열기 ----------
+
+/** @param {OpenTask} task */
+async function openChat({ id }) {
+  if (opening) return
+  opening = id
+  openProblem = null
+  openStatus.textContent = ''
+  draw()
+  try {
+    await orca.plugin.request('chat.open', { id })
+  } catch (error) {
+    const text = `대화를 화면에 띄우지 못했습니다. (${/** @type {Error} */ (error).message})`
+    openProblem = { id, text }
+    openStatus.textContent = text
+  }
+  opening = null
+  draw()
 }
 
 // ---------- 조작 ----------

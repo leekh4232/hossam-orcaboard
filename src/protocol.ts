@@ -14,6 +14,9 @@ export type Labels = {
   projects: string[]
 }
 
+/** 답할 곳. chat이면 이 컴퓨터에서 대화를 열 수 있고, computer면 그 컴퓨터에서 봐야 한다 */
+export type AnswerAt = { kind: 'chat' } | { kind: 'computer'; name: string } | { kind: 'none' }
+
 export type OpenTask = {
   id: string
   title: string
@@ -27,6 +30,8 @@ export type OpenTask = {
   waitsOn: string | null
   question: string | null
   askedAt: number | null
+  /** 답을 기다리는 일이 아니면 null */
+  answerAt: AnswerAt | null
 }
 
 export type DoneTask = {
@@ -55,5 +60,7 @@ export type Board = {
 declare module 'orca' {
   interface PluginRequests {
     'board.read': { input: null; output: Board }
+    /** 답을 기다리는 일의 대화를 Orca 화면에 연다. 실패하면 까닭을 던진다 */
+    'chat.open': { input: { id: string }; output: null }
   }
 }

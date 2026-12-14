@@ -56,6 +56,13 @@ export function etaText(task, now) {
   return ['예상 종료', range(eta.low, eta.high, now)]
 }
 
+/** 대화를 열 수 없을 때 대신 보일 안내 @param {import('../src/protocol').AnswerAt | null} at */
+export function answerText(at) {
+  if (at?.kind === 'computer') return `${at.name}에서 확인하세요`
+  if (at?.kind === 'none') return '질문한 대화가 남아 있지 않습니다. 봇의 항목에서 확인하세요'
+  return null
+}
+
 /** @param {import('../src/protocol').OfflineComputer} computer @param {number} now */
 export function offlineText({ name, doneReadAt }, now) {
   return doneReadAt === null

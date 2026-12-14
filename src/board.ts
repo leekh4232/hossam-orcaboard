@@ -1,6 +1,6 @@
-// 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓴다.
+// 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 대화를 여는 openChat만 예외다.
 import type { RunOrca } from './cli'
-import type { Board, DoneTask, Labels, OpenTask } from './protocol'
+import type { AnswerAt, Board, DoneTask, Labels, OpenTask } from './protocol'
 import { estimate, minutesIn, parseSteps, WORKING, type ItemEvent } from './steps'
 
 type Bot = { id: string; name: string; server?: { name: string; on: string } }
@@ -12,7 +12,9 @@ export type Item = {
   description: string | null
   status: string
   assignee: { kind: string; name?: string | null } | null
-  owner: { name: string | null }
+  owner: { name: string | null; botId?: string }
+  /** 항목을 맡은 대화. gone이면 지워진 대화다 */
+  chat?: { id: string; gone?: boolean } | null
   question: { eventId: string; text: string } | null
   wait: { text: string } | null
   version: number
@@ -29,6 +31,9 @@ type Workers = {
 }
 
 type Ask = { questions?: { prompt?: string }[] }
+
+/** 마지막으로 읽은, 답을 기다리는 일 가운데 이 컴퓨터에서 열 수 있는 대화. 열쇠는 항목 uid */
+export type AskingChat = Map<string, { botId: string; chatId: string }>
 
 const COMPUTERS: Record<string, string> = { windows: '윈도우', mac: '맥' }
 
@@ -79,7 +84,19 @@ function askedAt(events: ItemEvent[]): number | null {
   return at
 }
 
-function openTask(item: Item, events: ItemEvent[], labels: Labels, now: number): OpenTask {
+function answerAt(item: Item, computer: string | null): AnswerAt {
+  // 다른 컴퓨터의 대화는 이 명령으로 열어도 그 컴퓨터의 Orca 창에 열린다.
+  if (computer) return { kind: 'computer', name: computer }
+  return item.chat && !item.chat.gone && item.owner.botId ? { kind: 'chat' } : { kind: 'none' }
+}
+
+function openTask(
+  item: Item,
+  events: ItemEvent[],
+  labels: Labels,
+  computer: string | null,
+  now: number
+): OpenTask {
   const steps = parseSteps(item.description)
   return {
     id: item.uid,
@@ -91,11 +108,22 @@ function openTask(item: Item, events: ItemEvent[], labels: Labels, now: number):
     minutes: workedMinutes(events, now),
     waitsOn: item.status === 'waiting' ? (item.wait?.text ?? null) : null,
     question: item.status === 'needs_you' ? questionOf(item, events) : null,
-    askedAt: item.status === 'needs_you' ? askedAt(events) : null
+    askedAt: item.status === 'needs_you' ? askedAt(events) : null,
+    answerAt: item.status === 'needs_you' ? answerAt(item, computer) : null
   }
 }
 
-export function createBoardReader(runOrca: RunOrca) {
+/** 패널은 항목 uid만 보낸다. 명령에 넣는 값은 모두 마지막으로 읽은 자료에서 꺼낸다 */
+export async function openChat(runOrca: RunOrca, asking: AskingChat, id: unknown): Promise<void> {
+  const chat = typeof id === 'string' ? asking.get(id) : undefined
+  if (!chat) throw new Error('지금 답을 기다리는 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+  const { focused } = (await runOrca([
+    'bot', 'chats', 'open', chat.chatId, '--bot', chat.botId, '--focus'
+  ])) as { focused?: boolean }
+  if (!focused) throw new Error('대화를 열었지만 화면 앞으로 가져오지 못했습니다. 봇의 탭에서 확인하세요.')
+}
+
+export function createBoardReader(runOrca: RunOrca, asking: AskingChat = new Map()) {
   // 바뀌지 않은 항목의 기록은 다시 읽지 않는다. 화면에 보이는 항목만 남긴다.
   let cache = new Map<string, { stamp: string; events: ItemEvent[] }>()
 
@@ -156,6 +184,7 @@ export function createBoardReader(runOrca: RunOrca) {
     const since = weekStart(now)
     const open = new Map<string, OpenTask>()
     const done = new Map<string, DoneTask>()
+    const chats: AskingChat = new Map()
     const doneBy = new Map<string, DoneTask[]>()
     const kept: typeof cache = new Map()
     // 같은 컴퓨터의 봇들은 워커 목록을 차례로 물어, 앞에서 찾은 것을 다시 묻지 않는다.
@@ -214,7 +243,11 @@ export function createBoardReader(runOrca: RunOrca) {
             done.set(item.uid, task)
             if (computer) doneBy.get(computer)?.push(task)
           } else {
-            open.set(item.uid, openTask(item, events, labels, now))
+            open.set(item.uid, openTask(item, events, labels, computer, now))
+            const { chat, owner } = item
+            if (open.get(item.uid)?.answerAt?.kind === 'chat' && chat && owner.botId) {
+              chats.set(item.uid, { botId: owner.botId, chatId: chat.id })
+            }
           }
         }
       }
@@ -236,6 +269,8 @@ export function createBoardReader(runOrca: RunOrca) {
       })
     )
     cache = kept
+    asking.clear()
+    for (const [id, chat] of chats) asking.set(id, chat)
     for (const [computer, tasks] of doneBy) {
       if (!offline.has(computer)) lastDone.set(computer, { readAt: now, tasks })
     }

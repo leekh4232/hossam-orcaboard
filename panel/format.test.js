@@ -1,6 +1,7 @@
 // @ts-check
 import { assert, test } from 'orca/testing'
 import {
+  answerText,
   choices,
   colorOf,
   duration,
@@ -29,6 +30,7 @@ const task = (more) => ({
   waitsOn: null,
   question: null,
   askedAt: null,
+  answerAt: null,
   ...more
 })
 
@@ -139,4 +141,10 @@ test('꺼진 컴퓨터의 작업이 언제 읽은 것인지 알린다', () => {
     offlineText({ name: '맥', doneReadAt: null }, NOW),
     '맥: 연결 안 됨. 읽지 못한 작업은 빠져 있습니다.'
   )
+})
+
+test('이 화면에서 열 수 없는 질문은 어디에서 볼지 알린다', () => {
+  assert.equal(answerText({ kind: 'chat' }), null)
+  assert.equal(answerText({ kind: 'computer', name: '윈도우' }), '윈도우에서 확인하세요')
+  assert.match(answerText({ kind: 'none' }) ?? '', /대화가 남아 있지 않습니다/)
 })
