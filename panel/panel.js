@@ -14,6 +14,7 @@ import {
   summary
 } from './format.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
+/** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
 /** @typedef {import('../src/protocol').Labels} Labels */
 /** @typedef {import('../src/protocol').Board} Board */
 
@@ -42,14 +43,18 @@ const doneList = get('done', HTMLElement)
 const todayButton = get('today', HTMLButtonElement)
 const weekButton = get('week', HTMLButtonElement)
 
+/** @type {Board} */
+const EMPTY = { readAt: 0, open: [], waitingChats: [], chatsUnread: [], done: [], offline: [] }
+
 /** @type {Board | null} */
 let board = null
 let view = parseView(null)
 let wholeWeek = false
-/** 대화를 여는 중인 작업 @type {string | null} */
+/** 카드나 대화를 여는 중인 작업 @type {string | null} */
 let opening = null
-/** @type {{ id: string, text: string } | null} */
-let openProblem = null
+/** @typedef {{ id: string, text: string, failed: boolean }} Opened */
+/** 마지막으로 누른 결과 @type {Opened | null} */
+let opened = null
 
 /**
  * 항목 제목과 질문은 글자로만 넣는다(innerHTML을 쓰지 않음).
@@ -110,7 +115,7 @@ function drawSummary(data) {
       ),
       cell(`${all.rest.length}개`, '남은 작업'),
       cell(all.end ?? '-', '모두 끝나는 예상 시각'),
-      cell(`${all.asking.length}개`, '내 답을 기다림', all.asking.length ? 'warn' : '')
+      cell(`${all.askingCount}개`, '내 답을 기다림', all.askingCount ? 'warn' : '')
     ),
     all.steps.length ? bar([...all.steps].sort((a, b) => order[a.state] - order[b.state])) : '',
     notes.length ? el('p', 'note muted', notes.join(' ')) : ''
@@ -120,45 +125,71 @@ function drawSummary(data) {
 /** @param {OpenTask} task @param {number} now */
 function drawAsking(task, now) {
   const waited = task.askedAt === null ? '' : `${duration((now - task.askedAt) / 60_000)}째`
-  const canOpen = task.answerAt?.kind === 'chat'
+  return askingBox(
+    task,
+    task.title,
+    '카드 열고 답하기',
+    waited,
+    task.question ? el('p', 'question', task.question) : null,
+    el('ul', 'facts', fact(...etaText(task, now)))
+  )
+}
+
+/** 질문인지 권한 승인인지, 언제부터인지는 Orca가 알려 주지 않아 적지 않는다 @param {WaitingChat} chat */
+function drawWaitingChat(chat) {
+  const title = `대화: ${chat.title || '제목 없음'}`
+  return askingBox(chat, title, '대화 열기', '', el('p', 'question', '대화에서 확인이 필요합니다'))
+}
+
+/**
+ * @param {OpenTask | WaitingChat} task @param {string} title @param {string} action
+ * @param {string} waited @param {...(HTMLElement | null)} body
+ */
+function askingBox(task, title, action, waited, ...body) {
+  const canOpen = task.answerAt?.kind === 'item' || task.answerAt?.kind === 'chat'
   const elsewhere = answerText(task.answerAt)
   const box = el(
     'article',
     canOpen ? 'task asking openable' : 'task asking',
-    el('div', 'head', el('h3', '', task.title), el('span', '', waited)),
+    el('div', 'head', el('h3', '', title), el('span', '', waited)),
     el('div', 'labels', ...drawLabels(task.labels)),
-    task.question ? el('p', 'question', task.question) : null,
-    el('ul', 'facts', fact(...etaText(task, now))),
+    ...body,
     elsewhere ? el('p', 'elsewhere', elsewhere) : null,
-    canOpen ? openButton(task) : null,
-    openProblem?.id === task.id ? el('p', 'warn open-problem', openProblem.text) : null
+    canOpen ? openButton(task.id, title, action) : null,
+    opened?.id === task.id
+      ? el('p', opened.failed ? 'warn open-result' : 'open-result', opened.text)
+      : null
   )
   if (canOpen) {
     box.addEventListener('click', () => {
       // 글자를 끌어 선택한 것은 누른 것으로 치지 않는다.
-      if (getSelection()?.isCollapsed !== false) void openChat(task)
+      if (getSelection()?.isCollapsed !== false) void openAsking(task)
     })
   }
   return box
 }
 
-/** 키보드와 화면 읽기가 쓰는 단추. 누르면 상자까지 전해져 상자를 누른 것과 같다 @param {OpenTask} task */
-function openButton(task) {
-  const busy = opening === task.id
-  const button = el('button', 'open-chat', busy ? '여는 중' : '대화에서 답하기')
+/**
+ * 키보드와 화면 읽기가 쓰는 단추. 누르면 상자까지 전해져 상자를 누른 것과 같다
+ * @param {string} id @param {string} title @param {string} action
+ */
+function openButton(id, title, action) {
+  const busy = opening === id
+  const button = el('button', 'open-button', busy ? '여는 중' : action)
   button.setAttribute('type', 'button')
-  button.setAttribute('aria-label', `${busy ? '여는 중' : '대화에서 답하기'}: ${task.title}`)
+  button.setAttribute('aria-label', `${busy ? '여는 중' : action}: ${title}`)
   if (busy) button.setAttribute('aria-disabled', 'true')
-  button.dataset.task = task.id
+  button.dataset.task = id
   return button
 }
 
-/** @param {OpenTask[]} tasks @param {number} now */
-function drawAskingList(tasks, now) {
+/** @param {OpenTask[]} tasks @param {WaitingChat[]} chats @param {number} now */
+function drawAskingList(tasks, chats, now) {
   const focused = document.activeElement
   const id = focused instanceof HTMLElement ? focused.dataset.task : undefined
   askingList.replaceChildren(
-    ...(tasks.length ? [el('h2', '', '내 답을 기다리는 일')] : []),
+    ...(tasks.length || chats.length ? [el('h2', '', '내 답을 기다리는 일')] : []),
+    ...chats.map(drawWaitingChat),
     ...tasks.map((task) => drawAsking(task, now))
   )
   // 다시 그리면 단추가 새로 생기므로 키보드 초점을 돌려놓는다.
@@ -241,22 +272,25 @@ function fillSelect(select, options, picked) {
 
 function draw() {
   fillSelect(everySelect, PERIODS, view.every)
-  const { bots, projects } = choices(board ?? { readAt: 0, open: [], done: [], offline: [] }, view)
+  const { bots, projects } = choices(board ?? EMPTY, view)
   fillSelect(botSelect, bots, view.bot)
   fillSelect(projectSelect, projects, view.project)
   if (!board) return
 
   const shown = filterBoard(board, view)
-  const { asking, rest } = summary(shown)
-  const behind = summary(board).asking.length - asking.length
+  const { asking, askingCount, rest } = summary(shown)
+  const behind = summary(board).askingCount - askingCount
   hiddenAsking.hidden = !behind
   hiddenAsking.textContent = `내 답을 기다리는 일 ${behind}개가 필터에 가려져 있습니다. 필터 풀기`
-  offline.hidden = !board.offline.length
+  offline.hidden = !board.offline.length && !board.chatsUnread.length
   const now = board.readAt
-  offline.textContent = board.offline.map((computer) => offlineText(computer, now)).join(' ')
+  offline.textContent = [
+    ...board.offline.map((computer) => offlineText(computer, now)),
+    ...board.chatsUnread.map((name) => `${name}: 확인이 필요한 대화를 다 읽지 못했습니다.`)
+  ].join(' ')
 
   get('summary', HTMLElement).replaceChildren(...drawSummary(shown))
-  drawAskingList(asking, now)
+  drawAskingList(asking, shown.waitingChats, now)
   get('rest', HTMLElement).replaceChildren(
     el('h2', '', '남은 작업'),
     ...(rest.length
@@ -304,22 +338,32 @@ async function refresh() {
   schedule()
 }
 
-// ---------- 대화 열기 ----------
+// ---------- 카드와 대화 열기 ----------
 
-/** @param {OpenTask} task */
-async function openChat({ id }) {
+/** @param {OpenTask | WaitingChat} task */
+async function openAsking({ id, answerAt }) {
   if (opening) return
   opening = id
-  openProblem = null
+  opened = null
   openStatus.textContent = ''
   draw()
+  /** @type {Opened} */
+  let result
   try {
-    await orca.plugin.request('chat.open', { id })
+    await orca.plugin.request('asking.open', { id })
+    // 이미 보고 있던 화면이면 달라지는 것이 없으므로 눌린 것을 글로 알린다.
+    result = { id, text: answerAt?.kind === 'chat' ? '대화를 열었습니다' : '카드를 열었습니다', failed: false }
+    setTimeout(() => {
+      if (opened !== result) return
+      opened = null
+      draw()
+    }, 5000)
   } catch (error) {
-    const text = `대화를 화면에 띄우지 못했습니다. (${/** @type {Error} */ (error).message})`
-    openProblem = { id, text }
-    openStatus.textContent = text
+    const text = `화면에 띄우지 못했습니다. (${/** @type {Error} */ (error).message})`
+    result = { id, text, failed: true }
   }
+  opened = result
+  openStatus.textContent = result.text
   opening = null
   draw()
 }

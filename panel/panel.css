@@ -197,7 +197,7 @@ dl dt,
   outline: 2px solid var(--orca-ring);
   outline-offset: 1px;
 }
-.open-chat {
+.open-button {
   margin-top: 8px;
   padding: 3px 10px;
   border: 1px solid var(--warn-line);
@@ -206,14 +206,14 @@ dl dt,
   color: var(--warn);
   background: none;
 }
-.open-chat:focus-visible {
+.open-button:focus-visible {
   outline: none;
 }
-.open-chat[aria-disabled] {
+.open-button[aria-disabled] {
   cursor: default;
 }
 .elsewhere,
-.open-problem {
+.open-result {
   margin-top: 8px;
   font-size: 12px;
 }

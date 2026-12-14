@@ -43,3 +43,25 @@ export const runOrca: RunOrca = (args, signal) => {
     )
   })
 }
+
+/** 주소를 Orca로 넘기는 명령. 셸을 거치지 않는 실행 파일만 쓴다 */
+export function openCommand(url: string, platform: string): [file: string, args: string[]] {
+  if (platform === 'darwin') return ['/usr/bin/open', [url]]
+  if (platform === 'win32') {
+    const root = process.env.SystemRoot ?? 'C:\\Windows'
+    return [`${root}\\System32\\rundll32.exe`, ['url.dll,FileProtocolHandler', url]]
+  }
+  throw new Error('이 운영체제에서는 카드를 바로 열 수 없습니다. 봇의 항목에서 확인하세요.')
+}
+
+export async function openUrl(url: string): Promise<void> {
+  const [file, args] = openCommand(url, process.platform)
+  // 이 값이 남아 있으면 주소를 받아 켜지는 Orca가 앱이 아니라 Node로 실행된다.
+  const env = { ...process.env }
+  delete env.ELECTRON_RUN_AS_NODE
+  await new Promise<void>((resolve, reject) => {
+    execFile(file, args, { env, timeout: 15_000, windowsHide: true }, (error, _stdout, stderr) =>
+      error ? reject(new Error(stderr.trim() || error.message)) : resolve()
+    )
+  })
+}

@@ -1,16 +1,16 @@
 // 패널이 물을 때만 자료를 읽는다. 스스로 도는 타이머가 없으므로 패널을 닫으면 읽기도 멈춘다.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { createBoardReader, openChat, type AskingChat } from './board'
-import { runOrca } from './cli'
+import { createBoardReader, openAsking, type Asking } from './board'
+import { openUrl, runOrca } from './cli'
 
 export default function activate(orca: OrcaWorkerApi): void {
-  const asking: AskingChat = new Map()
+  const asking: Asking = new Map()
   const readBoard = createBoardReader(runOrca, asking)
   orca.panels.handle('board.read', (_input, { signal }) => readBoard(Date.now(), signal))
 
-  // 대화로 옮겨 가며 패널이 닫힐 수 있으므로, 패널이 닫히면 멈추는 signal을 넘기지 않는다.
-  orca.panels.handle('chat.open', async ({ id }) => {
-    await openChat(runOrca, asking, id)
+  // 카드나 대화로 옮겨 가며 패널이 닫힐 수 있으므로, 패널이 닫히면 멈추는 signal을 넘기지 않는다.
+  orca.panels.handle('asking.open', async ({ id }) => {
+    await openAsking(runOrca, openUrl, asking, id)
     return null
   })
 

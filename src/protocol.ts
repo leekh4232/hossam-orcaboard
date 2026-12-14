@@ -14,8 +14,12 @@ export type Labels = {
   projects: string[]
 }
 
-/** 답할 곳. chat이면 이 컴퓨터에서 대화를 열 수 있고, computer면 그 컴퓨터에서 봐야 한다 */
-export type AnswerAt = { kind: 'chat' } | { kind: 'computer'; name: string } | { kind: 'none' }
+/** 답할 곳. item은 항목 카드, chat은 대화를 이 컴퓨터에서 연다. computer면 그 컴퓨터에서 봐야 한다 */
+export type AnswerAt =
+  | { kind: 'item' }
+  | { kind: 'chat' }
+  | { kind: 'computer'; name: string }
+  | { kind: 'none' }
 
 export type OpenTask = {
   id: string
@@ -42,6 +46,14 @@ export type DoneTask = {
   minutes: number | null
 }
 
+/** 항목은 없지만 사람을 기다리는 봇의 대화. 질문인지 권한 승인인지는 알 수 없다 */
+export type WaitingChat = {
+  id: string
+  title: string | null
+  labels: Labels
+  answerAt: AnswerAt
+}
+
 export type OfflineComputer = {
   name: string
   /** done에 넣은 이 컴퓨터의 끝낸 작업을 읽은 시각. 읽은 적이 없으면 null */
@@ -51,6 +63,9 @@ export type OfflineComputer = {
 export type Board = {
   readAt: number
   open: OpenTask[]
+  waitingChats: WaitingChat[]
+  /** 연결은 됐지만 기다리는 대화를 다 읽지 못한 컴퓨터 */
+  chatsUnread: string[]
   /** 이번 주(월요일 0시부터) 끝낸 작업, 최근 순 */
   done: DoneTask[]
   /** 연결되지 않아 읽지 못한 컴퓨터 */
@@ -60,7 +75,7 @@ export type Board = {
 declare module 'orca' {
   interface PluginRequests {
     'board.read': { input: null; output: Board }
-    /** 답을 기다리는 일의 대화를 Orca 화면에 연다. 실패하면 까닭을 던진다 */
-    'chat.open': { input: { id: string }; output: null }
+    /** 답을 기다리는 항목의 카드나 기다리는 대화를 Orca 화면에 연다. 실패하면 까닭을 던진다 */
+    'asking.open': { input: { id: string }; output: null }
   }
 }

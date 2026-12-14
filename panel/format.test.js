@@ -15,6 +15,8 @@ import {
 } from './format.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 
+/** @type {Pick<import('../src/protocol').Board, 'waitingChats' | 'chatsUnread'>} */
+const NO_CHATS = { waitingChats: [], chatsUnread: [] }
 const NOW = new Date(2026, 11, 14, 16, 22).getTime()
 
 /** @param {Partial<OpenTask>} more @returns {OpenTask} */
@@ -59,14 +61,14 @@ test('단계가 없는 항목은 전체 진행률에서 빼고 그 수를 센다
   ])
   const eta = /** @type {const} */ ({ kind: 'range', low: 8, high: 12 })
   const open = [task({ steps, eta }), task({}), task({ status: 'needs_you' })]
-  const all = summary({ readAt: NOW, open, done: [], offline: [] })
+  const all = summary({ readAt: NOW, open, done: [], offline: [], ...NO_CHATS })
   assert.equal(all.percent, 33)
   assert.equal(all.withoutSteps, 2)
   assert.equal(all.rest.length, 2)
   assert.equal(all.asking.length, 1)
   assert.equal(all.untimed, 2)
   assert.equal(all.end, '16:30~16:35')
-  assert.equal(summary({ readAt: NOW, open: [task({})], done: [], offline: [] }).percent, null)
+  assert.equal(summary({ readAt: NOW, open: [task({})], done: [], offline: [], ...NO_CHATS }).percent, null)
 })
 
 const ALL = parseView(null)
@@ -77,6 +79,7 @@ const eta = /** @type {const} */ ({ kind: 'range', low: 8, high: 12 })
 const mixed = {
   readAt: NOW,
   offline: [],
+  ...NO_CHATS,
   open: [
     task({ id: 'a', labels: labels('팀장', 'soriamp', 'blog'), steps: [{ name: '가', state: 'done' }] }),
     task({ id: 'b', labels: labels('비서(윈도우)', 'soriamp'), steps: [{ name: '나', state: 'now' }], eta }),
@@ -145,6 +148,21 @@ test('꺼진 컴퓨터의 작업이 언제 읽은 것인지 알린다', () => {
 
 test('이 화면에서 열 수 없는 질문은 어디에서 볼지 알린다', () => {
   assert.equal(answerText({ kind: 'chat' }), null)
+  assert.equal(answerText({ kind: 'item' }), null)
   assert.equal(answerText({ kind: 'computer', name: '윈도우' }), '윈도우에서 확인하세요')
-  assert.match(answerText({ kind: 'none' }) ?? '', /대화가 남아 있지 않습니다/)
+  assert.match(answerText({ kind: 'none' }) ?? '', /봇의 항목에서 확인하세요/)
+})
+
+test('항목이 아닌 답 대기는 기다리는 수에만 넣고, 필터를 똑같이 적용한다', () => {
+  /** @param {string} id @param {string} bot @returns {import('../src/protocol').WaitingChat} */
+  const chat = (id, bot) => ({ id, title: 'Home', labels: labels(bot), answerAt: { kind: 'chat' } })
+  const board = { ...mixed, waitingChats: [chat('x', '팀장'), chat('y', '조교')] }
+  const { askingCount, waitingChats, ...rest } = summary(board)
+  const { askingCount: before, waitingChats: none, ...same } = summary(mixed)
+  assert.deepEqual([askingCount, before], [3, 1])
+  assert.deepEqual([waitingChats.length, none.length], [2, 0])
+  assert.deepEqual(rest, same) // 진행률, 남은 작업 수, 예상 시각은 그대로
+  assert.equal(summary(filterBoard(board, { ...ALL, bot: '조교' })).askingCount, 1)
+  assert.equal(summary(filterBoard(board, { ...ALL, project: 'soriamp' })).askingCount, 0)
+  assert.ok(choices(board, ALL).bots.some(({ value }) => value === '조교'))
 })

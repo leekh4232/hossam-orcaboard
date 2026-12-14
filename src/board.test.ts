@@ -1,5 +1,6 @@
 import { assert, test } from 'orca/testing'
-import { createBoardReader, openChat, weekStart, writtenProjects, type AskingChat } from './board'
+import { createBoardReader, openAsking, weekStart, writtenProjects, type Asking } from './board'
+import { openCommand } from './cli'
 
 const NOW = new Date(2026, 11, 16, 15, 0).getTime() // 수요일
 const MIN = 60_000
@@ -35,6 +36,7 @@ function fakeOrca(options: { roster?: unknown; open?: unknown[]; done?: unknown[
     calls.push(line)
     if (line === 'bot list') return options.roster ?? { bots: [local], unreachable: [] }
     if (line.includes('--environment windows')) return (options.remote ?? (() => ({ items: [] })))()
+    if (line === 'agent list') return { agents: [] }
     if (line.startsWith('repo list')) return { repos: [{ id: 'r1', displayName: 'soriamp' }] }
     if (line.startsWith('orchestration worker-list')) {
       if (options.workers instanceof Error) throw options.workers
@@ -132,7 +134,7 @@ test('바뀌지 않은 항목의 기록은 다시 읽지 않고, 읽기 명령�
   await read(NOW)
   await read(NOW + 30_000)
   assert.equal(calls.filter((call) => call.startsWith('bot item show')).length, 1)
-  assert.ok(calls.every((call) => /^(bot (list|item list|item show)|repo list|orchestration worker-list)\b/.test(call)))
+  assert.ok(calls.every((call) => /^(bot (list|item list|item show)|agent list|repo list|orchestration worker-list)\b/.test(call)))
 })
 
 const worker = (ref: string) => ({ kind: 'dispatch', ref })
@@ -276,9 +278,10 @@ test('꺼진 컴퓨터에서 일부만 읽었으면 새로 읽은 것을 먼저 
   assert.deepEqual(board.done.map(({ id }) => id), ['u6'])
 })
 
+const BOT = 'a14305ea-1d56-40ae-a396-4ee7b99fa9b3'
 const asked = (number: number, more: Record<string, unknown> = {}) =>
   item(number, 'needs_you', {
-    owner: { name: '팀장', botId: 'b1' },
+    owner: { name: '팀장', botId: BOT },
     chat: { id: `chat-${number}`, kind: 'home' },
     ...more
   })
@@ -288,15 +291,15 @@ test('답을 기다리는 일마다 어디에서 답할지 알린다', async () 
     roster: { bots: [local, remote], unreachable: [] },
     open: [
       asked(1),
-      asked(2, { chat: { id: 'chat-2', kind: 'chat', gone: true } }),
-      asked(3, { chat: undefined }),
+      asked(2, { owner: { name: '팀장', botId: '../x?a=1' } }),
+      asked(3, { number: '3&b=1' }),
       item(4, 'in_progress', { chat: { id: 'chat-4', kind: 'home' } })
     ],
     remote: () => ({ items: [asked(5)], events: [] })
   })
   const { open } = await createBoardReader(run)(NOW)
   assert.deepEqual(Object.fromEntries(open.map(({ id, answerAt }) => [id, answerAt])), {
-    u1: { kind: 'chat' },
+    u1: { kind: 'item' },
     u2: { kind: 'none' },
     u3: { kind: 'none' },
     u4: null,
@@ -304,38 +307,147 @@ test('답을 기다리는 일마다 어디에서 답할지 알린다', async () 
   })
 })
 
-test('마지막으로 읽은, 답을 기다리는 일의 대화만 연다', async () => {
-  let open = [asked(1), item(4, 'in_progress', { chat: { id: 'chat-4', kind: 'home' } })]
-  let focused = true
-  const calls: string[][] = []
+test('마지막으로 읽은, 답을 기다리는 항목의 카드만 주소로 연다', async () => {
+  let open = [asked(1), item(4, 'in_progress')]
+  const urls: string[] = []
+  const commands: string[] = []
   const run = async (args: string[]) => {
-    if (args[1] === 'chats') {
-      calls.push(args)
-      return { focused }
-    }
+    commands.push(args.join(' '))
     if (args[1] === 'list') return { bots: [local, remote], unreachable: [] }
+    if (args[0] === 'agent') return { agents: [] }
     if (args[2] === 'show') return { events: [] }
     if (args.includes('--environment')) return { items: args.includes('done') ? [] : [asked(5)] }
     return { items: args.includes('done') ? [] : open }
   }
-  const asking: AskingChat = new Map()
+  const openUrl = async (url: string) => void urls.push(url)
+  const asking: Asking = new Map()
   const read = createBoardReader(run, asking)
-  await assert.rejects(openChat(run, asking, 'u1'), /새로고침/) // 아직 읽지 않음
+  const press = (id: unknown) => openAsking(run, openUrl, asking, id)
+  await assert.rejects(press('u1'), /새로고침/) // 아직 읽지 않음
   await read(NOW)
 
-  await openChat(run, asking, 'u1')
-  assert.deepEqual(calls, [['bot', 'chats', 'open', 'chat-1', '--bot', 'b1', '--focus']])
-  // 진행 중인 일, 다른 컴퓨터의 일, 대화 id, 엉뚱한 값
-  for (const id of ['u4', 'u5', 'chat-1', '--help', null, { id: 'u1' }]) {
-    await assert.rejects(openChat(run, asking, id), /새로고침/)
+  await press('u1')
+  assert.deepEqual(urls, [`orca://bot/${BOT}?botItem=1`])
+  // 진행 중인 일, 다른 컴퓨터의 일, 엉뚱한 값
+  for (const id of ['u4', 'u5', 'orca://bot/x', '--help', null, { id: 'u1' }]) {
+    await assert.rejects(press(id), /새로고침/)
   }
-  assert.equal(calls.length, 1)
-
-  focused = false
-  await assert.rejects(openChat(run, asking, 'u1'), /앞으로 가져오지 못했습니다/)
-
-  open = [item(1, 'in_progress', { chat: { id: 'chat-1', kind: 'home' } })] // 이미 답함
+  open = [item(1, 'in_progress')] // 이미 답함
   await read(NOW + MIN)
-  await assert.rejects(openChat(run, asking, 'u1'), /새로고침/)
-  assert.equal(calls.length, 2)
+  await assert.rejects(press('u1'), /새로고침/)
+  assert.equal(urls.length, 1)
+  assert.ok(!commands.some((command) => command.startsWith('bot chats open')))
+})
+
+test('주소는 셸을 거치지 않는 실행 파일에 인자 하나로 넘긴다', () => {
+  const url = `orca://bot/${BOT}?botItem=1`
+  assert.deepEqual(openCommand(url, 'darwin'), ['/usr/bin/open', [url]])
+  const [file, args] = openCommand(url, 'win32')
+  assert.match(file, /\\System32\\rundll32\.exe$/)
+  assert.deepEqual(args, ['url.dll,FileProtocolHandler', url])
+  assert.throws(() => openCommand(url, 'linux'), /열 수 없습니다/)
+})
+
+const agent = (id: string | null, state: string, kind = 'chat') => ({
+  orcaSessionId: id,
+  kind,
+  state,
+  workspace: '팀장',
+  title: '팀장'
+})
+
+/** 카드가 뜬 대화가 있는 두 컴퓨터. 답은 컴퓨터마다 바꿀 수 있다 */
+function cards(answers: Record<string, unknown> = {}) {
+  const data: Record<string, unknown> = {
+    'bot list': { bots: [local, remote], unreachable: [] },
+    'agent list': {
+      agents: [
+        agent('c1', 'blocked'),
+        agent('c2', 'waiting'),
+        agent('c3', 'working'),
+        agent('c4', 'done'),
+        agent('c5', 'blocked', 'terminal'),
+        agent('c6', 'blocked'), // 이름은 같지만 봇의 대화가 아님
+        agent(null, 'blocked')
+      ]
+    },
+    'agent list --environment windows': { agents: [agent('w1', 'blocked')] },
+    'bot chats --bot b1': {
+      chats: ['c1', 'c2', 'c3', 'c4', 'c5'].map((id) => ({ id, title: id === 'c2' ? null : 'Home' }))
+    },
+    'bot chats --bot b2 --environment windows': { chats: [{ id: 'w1', title: '설치' }] },
+    ...answers
+  }
+  const calls: string[] = []
+  const state = { focused: true }
+  const run = async (args: string[]) => {
+    const line = args.join(' ')
+    calls.push(line)
+    if (line.startsWith('bot chats open')) return { focused: state.focused }
+    if (line.startsWith('bot item list')) {
+      return { items: line.includes('b1') && !line.includes('done') ? [asked(1)] : [] }
+    }
+    if (line.startsWith('bot item show')) return { events: [] }
+    if (data[line] instanceof Error) throw data[line]
+    return data[line]
+  }
+  const asking: Asking = new Map()
+  return { run, calls, state, asking, read: createBoardReader(run, asking) }
+}
+
+test('항목이 아닌 답 대기도 봇의 대화면 id로 찾아 보인다', async () => {
+  const board = await cards().read(NOW)
+  assert.deepEqual(board.waitingChats, [
+    { id: 'chat:c1', title: 'Home', labels: { bot: '팀장', projects: [] }, answerAt: { kind: 'chat' } },
+    { id: 'chat:c2', title: null, labels: { bot: '팀장', projects: [] }, answerAt: { kind: 'chat' } },
+    {
+      id: 'chat:w1',
+      title: '설치',
+      labels: { bot: '비서(윈도우)', projects: [] },
+      answerAt: { kind: 'computer', name: '윈도우' }
+    }
+  ])
+  assert.deepEqual(board.chatsUnread, [])
+  assert.equal(board.open.length, 1) // 같은 봇의 답 대기 항목도 그대로
+})
+
+test('기다리는 대화가 없으면 봇의 대화 목록을 묻지 않는다', async () => {
+  const { read, calls } = cards({
+    'agent list': { agents: [agent('c3', 'working')] },
+    'agent list --environment windows': { agents: [] }
+  })
+  assert.deepEqual((await read(NOW)).waitingChats, [])
+  assert.ok(!calls.some((call) => call.startsWith('bot chats')))
+})
+
+test('대기 대화를 읽지 못해도 나머지는 보이고, 읽지 못한 것을 알린다', async () => {
+  const fail = new Error('모르는 명령')
+  const here = await cards({ 'agent list': fail }).read(NOW)
+  assert.deepEqual(here.chatsUnread, ['이 컴퓨터'])
+  assert.deepEqual([here.open.length, here.waitingChats.length], [1, 1])
+  assert.deepEqual(here.offline, [])
+
+  const away = await cards({ 'bot chats --bot b2 --environment windows': fail }).read(NOW)
+  assert.deepEqual(away.chatsUnread, ['윈도우'])
+  assert.deepEqual([away.waitingChats.length, away.offline.length], [2, 0])
+
+  // 목록이 잘렸으면 빠진 대화가 있을 수 있다
+  const cut = await cards({ 'agent list': { agents: [agent('c1', 'blocked')], truncated: true } }).read(NOW)
+  assert.deepEqual([cut.waitingChats.length, cut.chatsUnread], [2, ['이 컴퓨터']])
+})
+
+test('마지막으로 읽은 대기 대화만 연다', async () => {
+  const { run, calls, state, asking, read } = cards()
+  await read(NOW)
+  const openUrl = async () => assert.fail('대화는 주소로 열지 않는다')
+  const press = (id: string) => openAsking(run, openUrl, asking, id)
+  const opened = () => calls.filter((call) => call.startsWith('bot chats open'))
+  await press('chat:c2')
+  assert.deepEqual(opened(), ['bot chats open c2 --bot b1 --focus'])
+  for (const id of ['c1', 'chat:c3', 'chat:c6', 'chat:w1']) {
+    await assert.rejects(press(id), /새로고침/)
+  }
+  assert.equal(opened().length, 1)
+  state.focused = false
+  await assert.rejects(press('chat:c2'), /앞으로 가져오지 못했습니다/)
 })

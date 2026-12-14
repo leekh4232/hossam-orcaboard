@@ -56,10 +56,10 @@ export function etaText(task, now) {
   return ['예상 종료', range(eta.low, eta.high, now)]
 }
 
-/** 대화를 열 수 없을 때 대신 보일 안내 @param {import('../src/protocol').AnswerAt | null} at */
+/** 여기서 열 수 없을 때 대신 보일 안내 @param {import('../src/protocol').AnswerAt | null} at */
 export function answerText(at) {
   if (at?.kind === 'computer') return `${at.name}에서 확인하세요`
-  if (at?.kind === 'none') return '질문한 대화가 남아 있지 않습니다. 봇의 항목에서 확인하세요'
+  if (at?.kind === 'none') return '여기서 열 수 없습니다. 봇의 항목에서 확인하세요'
   return null
 }
 
@@ -86,6 +86,8 @@ export function summary(board) {
     doneSteps,
     withoutSteps: board.open.filter((task) => !task.steps.length).length,
     asking,
+    waitingChats: board.waitingChats,
+    askingCount: asking.length + board.waitingChats.length,
     rest,
     untimed,
     end: timed.length
@@ -134,7 +136,12 @@ export function filterBoard(board, view) {
       (view.project === NO_PROJECT
         ? !labels.projects.length
         : labels.projects.includes(view.project)))
-  return { ...board, open: board.open.filter(chosen), done: board.done.filter(chosen) }
+  return {
+    ...board,
+    open: board.open.filter(chosen),
+    waitingChats: board.waitingChats.filter(chosen),
+    done: board.done.filter(chosen)
+  }
 }
 
 /**
@@ -143,7 +150,7 @@ export function filterBoard(board, view) {
  * @returns {Record<'bots' | 'projects', { value: string | null, label: string }[]>}
  */
 export function choices(board, view) {
-  const labels = [...board.open, ...board.done].map((task) => task.labels)
+  const labels = [...board.open, ...board.waitingChats, ...board.done].map((task) => task.labels)
   /** @param {string[]} found @param {string | null} picked */
   const list = (found, picked) => {
     const names = [...new Set(found)].sort((a, b) => a.localeCompare(b, 'ko'))

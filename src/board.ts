@@ -1,6 +1,6 @@
-// 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 대화를 여는 openChat만 예외다.
+// 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 답할 곳을 여는 openAsking만 예외다.
 import type { RunOrca } from './cli'
-import type { AnswerAt, Board, DoneTask, Labels, OpenTask } from './protocol'
+import type { AnswerAt, Board, DoneTask, Labels, OpenTask, WaitingChat } from './protocol'
 import { estimate, minutesIn, parseSteps, WORKING, type ItemEvent } from './steps'
 
 type Bot = { id: string; name: string; server?: { name: string; on: string } }
@@ -13,8 +13,6 @@ export type Item = {
   status: string
   assignee: { kind: string; name?: string | null } | null
   owner: { name: string | null; botId?: string }
-  /** 항목을 맡은 대화. gone이면 지워진 대화다 */
-  chat?: { id: string; gone?: boolean } | null
   question: { eventId: string; text: string } | null
   wait: { text: string } | null
   version: number
@@ -32,8 +30,15 @@ type Workers = {
 
 type Ask = { questions?: { prompt?: string }[] }
 
-/** 마지막으로 읽은, 답을 기다리는 일 가운데 이 컴퓨터에서 열 수 있는 대화. 열쇠는 항목 uid */
-export type AskingChat = Map<string, { botId: string; chatId: string }>
+/** 마지막으로 읽은, 답을 기다리는 일 가운데 이 컴퓨터에서 열 수 있는 것. 열쇠는 화면에 보낸 id */
+export type Asking = Map<string, { botId: string; item: number } | { botId: string; chatId: string }>
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+
+type Agents = {
+  agents: { orcaSessionId: string | null; kind: string; state: string }[]
+  truncated?: boolean
+}
 
 const COMPUTERS: Record<string, string> = { windows: '윈도우', mac: '맥' }
 
@@ -84,10 +89,17 @@ function askedAt(events: ItemEvent[]): number | null {
   return at
 }
 
+function botLabel(name: string, computer: string | null): string {
+  return computer && computer !== name ? `${name}(${computer})` : name
+}
+
 function answerAt(item: Item, computer: string | null): AnswerAt {
-  // 다른 컴퓨터의 대화는 이 명령으로 열어도 그 컴퓨터의 Orca 창에 열린다.
+  // 다른 컴퓨터의 봇은 이 컴퓨터의 Orca에서 열 방법을 찾지 못했다.
   if (computer) return { kind: 'computer', name: computer }
-  return item.chat && !item.chat.gone && item.owner.botId ? { kind: 'chat' } : { kind: 'none' }
+  // 주소에 넣을 값이므로 모양을 확인한다.
+  const { number, owner } = item
+  const safe = UUID.test(owner.botId ?? '') && Number.isSafeInteger(number) && number > 0
+  return safe ? { kind: 'item' } : { kind: 'none' }
 }
 
 function openTask(
@@ -113,17 +125,27 @@ function openTask(
   }
 }
 
-/** 패널은 항목 uid만 보낸다. 명령에 넣는 값은 모두 마지막으로 읽은 자료에서 꺼낸다 */
-export async function openChat(runOrca: RunOrca, asking: AskingChat, id: unknown): Promise<void> {
-  const chat = typeof id === 'string' ? asking.get(id) : undefined
-  if (!chat) throw new Error('지금 답을 기다리는 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+/**
+ * 답할 카드나 대화를 Orca 화면에 연다.
+ * 패널은 화면에 보낸 id만 보낸다. 주소와 명령에 넣는 값은 모두 마지막으로 읽은 자료에서 꺼낸다.
+ */
+export async function openAsking(
+  runOrca: RunOrca,
+  openUrl: (url: string) => Promise<void>,
+  asking: Asking,
+  id: unknown
+): Promise<void> {
+  const target = typeof id === 'string' ? asking.get(id) : undefined
+  if (!target) throw new Error('지금 답을 기다리는 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+  // 항목 화면을 여는 CLI 명령은 없어서 Orca 주소를 쓴다.
+  if ('item' in target) return openUrl(`orca://bot/${target.botId}?botItem=${target.item}`)
   const { focused } = (await runOrca([
-    'bot', 'chats', 'open', chat.chatId, '--bot', chat.botId, '--focus'
+    'bot', 'chats', 'open', target.chatId, '--bot', target.botId, '--focus'
   ])) as { focused?: boolean }
   if (!focused) throw new Error('대화를 열었지만 화면 앞으로 가져오지 못했습니다. 봇의 탭에서 확인하세요.')
 }
 
-export function createBoardReader(runOrca: RunOrca, asking: AskingChat = new Map()) {
+export function createBoardReader(runOrca: RunOrca, asking: Asking = new Map()) {
   // 바뀌지 않은 항목의 기록은 다시 읽지 않는다. 화면에 보이는 항목만 남긴다.
   let cache = new Map<string, { stamp: string; events: ItemEvent[] }>()
 
@@ -175,6 +197,44 @@ export function createBoardReader(runOrca: RunOrca, asking: AskingChat = new Map
     return items
   }
 
+  /** 한 컴퓨터에서 사람을 기다리는 봇의 대화. 실패해도 작업은 보여야 하므로 던지지 않는다 */
+  async function readWaiting(bots: Bot[], computer: string | null, signal?: AbortSignal) {
+    const server = bots[0].server
+    const on = server ? ['--environment', server.on] : []
+    const found: { bot: Bot; chatId: string; title: string | null }[] = []
+    let complete = true
+    try {
+      const { agents, truncated } = (await runOrca(['agent', 'list', ...on], signal)) as Agents
+      complete = !truncated
+      // blocked와 waiting은 모두 사람이 필요하다는 뜻이다. 어느 쪽인지는 에이전트마다 다르다.
+      const ids = new Set(
+        agents
+          .filter(({ kind, state }) => kind === 'chat' && (state === 'blocked' || state === 'waiting'))
+          .flatMap(({ orcaSessionId }) => orcaSessionId ?? [])
+      )
+      // 봇이 아닌 대화도 섞여 있으므로 봇마다 대화 목록을 물어 id로 맞춘다.
+      if (ids.size) {
+        const lists = await Promise.allSettled(
+          bots.map(async (bot) => {
+            const args = ['bot', 'chats', '--bot', bot.id, ...on]
+            return (await runOrca(args, signal)) as { chats: { id: string; title: string | null }[] }
+          })
+        )
+        lists.forEach((list, at) => {
+          if (list.status === 'rejected') complete = false
+          else {
+            for (const { id, title } of list.value.chats) {
+              if (ids.has(id)) found.push({ bot: bots[at], chatId: id, title })
+            }
+          }
+        })
+      }
+    } catch {
+      complete = false
+    }
+    return { computer, found, complete }
+  }
+
   return async function readBoard(now: number, signal?: AbortSignal): Promise<Board> {
     const roster = (await runOrca(['bot', 'list'], signal)) as {
       bots: Bot[]
@@ -184,7 +244,7 @@ export function createBoardReader(runOrca: RunOrca, asking: AskingChat = new Map
     const since = weekStart(now)
     const open = new Map<string, OpenTask>()
     const done = new Map<string, DoneTask>()
-    const chats: AskingChat = new Map()
+    const openable: Asking = new Map()
     const doneBy = new Map<string, DoneTask[]>()
     const kept: typeof cache = new Map()
     // 같은 컴퓨터의 봇들은 워커 목록을 차례로 물어, 앞에서 찾은 것을 다시 묻지 않는다.
@@ -205,9 +265,8 @@ export function createBoardReader(runOrca: RunOrca, asking: AskingChat = new Map
       const name = item.assignee?.kind === 'owner' ? '주인' : item.assignee?.name
       const written = writtenProjects(item.description)
       const worked = dispatches(item).flatMap((ref) => projectOf.get(ref) ?? [])
-      const bot = name ?? item.owner.name ?? '봇'
       return {
-        bot: computer && computer !== bot ? `${bot}(${computer})` : bot,
+        bot: botLabel(name ?? item.owner.name ?? '봇', computer),
         projects: written.length ? written : [...new Set(worked)]
       }
     }
@@ -244,15 +303,24 @@ export function createBoardReader(runOrca: RunOrca, asking: AskingChat = new Map
             if (computer) doneBy.get(computer)?.push(task)
           } else {
             open.set(item.uid, openTask(item, events, labels, computer, now))
-            const { chat, owner } = item
-            if (open.get(item.uid)?.answerAt?.kind === 'chat' && chat && owner.botId) {
-              chats.set(item.uid, { botId: owner.botId, chatId: chat.id })
+            const { number, owner } = item
+            if (open.get(item.uid)?.answerAt?.kind === 'item' && owner.botId) {
+              openable.set(item.uid, { botId: owner.botId, item: number })
             }
           }
         }
       }
       await Promise.all([1, 2, 3, 4].map(readEvents))
     }
+
+    const computers = new Map<string | null, Bot[]>()
+    for (const bot of roster.bots) {
+      const name = bot.server ? (COMPUTERS[bot.server.name] ?? bot.server.name) : null
+      computers.set(name, [...(computers.get(name) ?? []), bot])
+    }
+    const waiting = Promise.all(
+      [...computers].map(([computer, bots]) => readWaiting(bots, computer, signal))
+    )
 
     await Promise.all(
       roster.bots.map(async (bot) => {
@@ -268,9 +336,26 @@ export function createBoardReader(runOrca: RunOrca, asking: AskingChat = new Map
         }
       })
     )
+    const waitingChats: WaitingChat[] = []
+    const chatsUnread: string[] = []
+    for (const { computer, found, complete } of await waiting) {
+      if (!complete && !(computer && offline.has(computer))) {
+        chatsUnread.push(computer ?? '이 컴퓨터')
+      }
+      for (const { bot, chatId, title } of found) {
+        const id = `chat:${chatId}`
+        if (!computer) openable.set(id, { botId: bot.id, chatId })
+        waitingChats.push({
+          id,
+          title,
+          labels: { bot: botLabel(bot.name, computer), projects: [] },
+          answerAt: computer ? { kind: 'computer', name: computer } : { kind: 'chat' }
+        })
+      }
+    }
     cache = kept
     asking.clear()
-    for (const [id, chat] of chats) asking.set(id, chat)
+    for (const [id, target] of openable) asking.set(id, target)
     for (const [computer, tasks] of doneBy) {
       if (!offline.has(computer)) lastDone.set(computer, { readAt: now, tasks })
     }
@@ -285,6 +370,8 @@ export function createBoardReader(runOrca: RunOrca, asking: AskingChat = new Map
     return {
       readAt: now,
       open: [...open.values()],
+      waitingChats,
+      chatsUnread,
       done: [...done.values()].sort((a, b) => b.closedAt - a.closedAt),
       offline: [...offline].map((name) => ({
         name,
