@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { currentPlace, findPluginKey, goTo } from './tab'
 
-const FOLDER = '/Users/me/.orca/hossam-work-board'
+const FOLDER = '/Users/me/.orca/hossam-orcaboard'
 const tree = (more: Record<string, unknown>) => ({ worktreeId: 'r::/work/app', path: '/work/app', isActive: true, ...more })
 const orca = (worktrees: unknown[], bots: unknown[] = []) => async (args: string[]) =>
   args[0] === 'bot' ? { bots } : { worktrees }
@@ -32,6 +32,6 @@ test('읽은 id만 명령과 주소에 넣는다', async () => {
   await goTo({ kind: 'bot', botId: 'b1' }, run, openUrl)
   await goTo({ kind: 'workspace', id: 'r::/b' }, run, openUrl)
   assert.deepEqual(calls, ['orca://bot/b1', 'worktree activate --worktree id:r::/b'])
-  const key = await findPluginKey(async () => ({ plugins: [{ pluginKey: 'a.b' }, { pluginKey: 'me.hossam-work-board' }] }))
-  assert.equal(key, 'me.hossam-work-board')
+  const key = await findPluginKey(async () => ({ plugins: [{ pluginKey: 'a.b' }, { pluginKey: 'me.hossam-orcaboard' }] }))
+  assert.equal(key, 'me.hossam-orcaboard')
 })

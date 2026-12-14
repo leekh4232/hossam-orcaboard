@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>hossam-orcaboard | Orca 봇의 작업 현황과 타임라인</title>
+<meta name="description" content="Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 기다리는 일을 사이드바 한 화면에서 보는 커뮤니티 플러그인입니다.">
+<link rel="canonical" href="https://orcaboard.hossam.kr/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:site_name" content="hossam-orcaboard">
+<meta property="og:url" content="https://orcaboard.hossam.kr/">
+<meta property="og:title" content="hossam-orcaboard | Orca 봇의 작업 현황과 타임라인">
+<meta property="og:description" content="모든 봇의 진행률, 예상 종료 시각, 내 답을 기다리는 일을 한 화면에서 봅니다.">
+<meta property="og:image" content="https://orcaboard.hossam.kr/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="예시 작업의 타임라인과 작업 현황 패널">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14181f" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/packages/wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.min.css">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">본문으로 건너뛰기</a>
+<header class="top">
+  <a class="brand" href="#content">hossam-orcaboard</a>
+  <!-- 플러그인의 단계 막대와 같은 표시. 지나온 절은 초록, 보고 있는 절은 빗금이다. -->
+  <nav class="steps" aria-label="목차">
+    <a href="#board">현황</a>
+    <a href="#answer">답 대기</a>
+    <a href="#timeline">타임라인</a>
+    <a href="#write">단계 적기</a>
+    <a href="#access">권한</a>
+    <a href="#install">설치</a>
+  </nav>
+  <a class="source" href="https://github.com/leekh4232/hossam-orcaboard">GitHub</a>
+</header>
+
+<main id="content">
+  <section class="hero">
+    <div class="wrap hero-text">
+      <h1>모든 봇의 작업을 <span>한 화면에</span></h1>
+      <div>
+        <p>맡긴 일이 얼마나 됐는지, 언제 끝나는지, 무엇이 내 답을 기다리는지 Orca 사이드바에서 봅니다.</p>
+        <a class="button" href="#install">설치 방법</a>
+      </div>
+    </div>
+    <div class="hero-shot">
+      <div class="giant" aria-hidden="true"><i class="done"></i><i class="done"></i><i class="now"></i><i></i><i></i></div>
+      <figure class="wrap">
+        <picture>
+          <source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="assets/panel-dark.webp" width="800" height="2362">
+          <source media="(max-width: 700px)" srcset="assets/panel-light.webp" width="800" height="2362">
+          <source media="(prefers-color-scheme: dark)" srcset="assets/main-dark.webp" width="2560" height="1600">
+          <img class="shot" src="assets/main-light.webp" width="2560" height="1600" fetchpriority="high" alt="왼쪽은 책 검색에 저자 필터를 추가하는 작업의 타임라인, 오른쪽은 여러 봇의 진행률과 답을 기다리는 일을 모은 작업 현황 패널">
+        </picture>
+        <figcaption>실제 플러그인 화면에 꾸며 낸 예시 작업을 넣어 찍었습니다. 아래 그림도 모두 같습니다.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="board" class="wrap board">
+    <div class="board-text">
+      <h2>작업 현황</h2>
+      <p class="lead">봇이 몇이든, 컴퓨터가 몇 대든 패널 하나에 모입니다.</p>
+      <dl>
+        <div><dt>진행률과 예상 종료</dt><dd>끝난 단계를 세어 진행률을 내고, 앞 단계에 실제로 걸린 시간으로 남은 예상을 고쳐 종료 시각의 범위를 보여 줍니다.</dd></div>
+        <div><dt>봇과 프로젝트 필터</dt><dd>한 봇이나 한 프로젝트만 골라 보면 진행률과 예상 시각도 그 작업만으로 다시 계산합니다.</dd></div>
+        <div><dt>Claude 남은 사용량</dt><dd>5시간과 주간 제한이 얼마나 남았는지 고리로 보여 줍니다. 이 컴퓨터의 Claude 계정 값이며, Claude를 쓰지 않으면 나오지 않습니다.</dd></div>
+        <div><dt>끝낸 작업</dt><dd>오늘이나 이번 주에 끝낸 일과 걸린 시간을 펼쳐 봅니다. 한 줄을 누르면 그 작업의 타임라인이 열립니다.</dd></div>
+        <div><dt>연결된 컴퓨터</dt><dd>Orca에 연결한 다른 컴퓨터의 봇도 함께 나옵니다. 연결이 끊긴 컴퓨터는 빠진 것이 있다고 알려 줍니다.</dd></div>
+      </dl>
+    </div>
+    <picture class="board-shot">
+      <source media="(prefers-color-scheme: dark)" srcset="assets/panel-dark.webp">
+      <img class="shot" src="assets/panel-light.webp" width="800" height="2362" loading="lazy" alt="작업 현황 패널. 전체 17단계 중 6단계가 끝났고, 답을 기다리는 일 2개와 남은 작업 3개가 있음">
+    </picture>
+  </section>
+
+  <section id="answer" class="answer">
+    <div class="wrap answer-in">
+      <div>
+        <h2>내 답을 기다리는 일</h2>
+        <p class="lead">봇이 물어보고 멈춘 일을 맨 위에 모읍니다. 찾아다니지 않고 바로 답합니다.</p>
+        <ol>
+          <li><b>상자 누르기</b>질문과 선택지가 있는 카드나 봇의 대화가 열립니다.</li>
+          <li><b>답하기</b>Orca의 원래 화면에서 그대로 답합니다.</li>
+          <li><b>돌아오기</b>몇 초 안에 사이드바가 작업 현황으로 돌아옵니다. 다른 봇이나 작업 공간으로 옮겨 갔다면 화면을 바꾸지 않습니다.</li>
+        </ol>
+        <p class="small">다른 컴퓨터의 일은 여기서 열 수 없어 어느 컴퓨터에서 확인할지 알려 줍니다.</p>
+      </div>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/asking-dark.webp">
+        <img src="assets/asking-light.webp" width="744" height="644" loading="lazy" alt="내 답을 기다리는 일 두 개. 하나는 사무실 PC에서 확인하라는 안내가, 하나는 카드 열고 답하기 단추가 있음">
+      </picture>
+    </div>
+  </section>
+
+  <section id="timeline" class="wrap timeline">
+    <div class="heading">
+      <h2>작업 타임라인</h2>
+      <p class="lead">작업을 누르면 가운데 탭에 시간축이 열립니다. 단계, 워커, 답을 기다린 시간이 한 축에 놓입니다.</p>
+    </div>
+    <picture>
+      <source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="assets/chart-narrow-dark.webp" width="780" height="1819">
+      <source media="(max-width: 700px)" srcset="assets/chart-narrow-light.webp" width="780" height="1819">
+      <source media="(prefers-color-scheme: dark)" srcset="assets/chart-dark.webp" width="2560" height="1190">
+      <img class="shot" src="assets/chart-light.webp" width="2560" height="1190" loading="lazy" alt="시간축. 끝난 단계 둘은 초록, 하고 있는 단계는 파란 빗금, 남은 단계 둘은 회색이고 지금 시각이 세로선으로 표시됨">
+    </picture>
+    <div class="pair">
+      <div>
+        <h3>주요 이슈</h3>
+        <p>실패한 워커, 예상을 넘긴 단계, 나에게 물은 것만 추립니다. 막대나 점을 누르면 그때의 기록이 펼쳐집니다.</p>
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/issues-dark.webp">
+          <img class="shot" src="assets/issues-light.webp" width="920" height="538" loading="lazy" alt="주요 이슈 목록. 실패한 워커, 예상 40분을 넘겨 51분 걸린 단계, 주인에게 물은 질문과 답">
+        </picture>
+      </div>
+      <div>
+        <h3>사용량과 추정 요금</h3>
+        <p>이 컴퓨터의 Claude 워커가 쓴 토큰을 API 요금으로 환산합니다. <strong>실제 청구액이 아닙니다.</strong> 봇이 대화에서 쓴 양과 다른 컴퓨터의 워커는 빠지고, 빠진 워커가 있으면 그 수와 까닭을 화면에 적습니다.</p>
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/spending-dark.webp">
+          <img class="shot" src="assets/spending-light.webp" width="920" height="804" loading="lazy" alt="워커 사용량. 약 4.26달러이며 캐시 쓰기, 캐시 읽기, 출력, 입력으로 나뉨">
+        </picture>
+      </div>
+    </div>
+  </section>
+
+  <section id="write" class="write">
+    <div class="wrap">
+      <div class="heading">
+        <h2>단계 적기</h2>
+        <p class="lead">봇이 항목 설명에 이 목록을 적고 고치면 진행률과 예상 시각이 나옵니다. 줄을 눌러 상태를 바꿔 보세요.</p>
+      </div>
+      <div class="demo">
+        <div class="note" id="note" role="group" aria-label="항목 설명 예시">
+          <p>프로젝트: bookclub-app</p>
+          <p class="md">## 단계</p>
+          <button type="button" data-name="요구 사항 정리" data-minutes="10" data-state="done">- [x] 요구 사항 정리 (10분)</button>
+          <button type="button" data-name="검색 API 수정" data-minutes="40" data-state="done">- [x] 검색 API 수정 (40분)</button>
+          <button type="button" data-name="필터 화면 만들기" data-minutes="45" data-state="now">- [ ] 필터 화면 만들기 (45분, 진행 중)</button>
+          <button type="button" data-name="시험" data-minutes="20" data-state="left">- [ ] 시험 (20분)</button>
+          <button type="button" data-name="배포" data-minutes="10" data-state="left">- [ ] 배포 (10분)</button>
+        </div>
+        <div class="result" aria-live="polite">
+          <p class="percent" id="percent">40%</p>
+          <div class="bar" id="bar" aria-hidden="true"><i class="done"></i><i class="done"></i><i class="now"></i><i></i><i></i></div>
+          <p id="facts">5단계 중 2단계 끝남, 지금 필터 화면 만들기</p>
+          <p class="small">이 예시는 표시 방식만 보여 줍니다. 플러그인은 시작하고 끝낸 시각까지 읽어 예상 종료를 계산합니다.</p>
+        </div>
+      </div>
+      <p class="after">이 형식은 봇의 지침에 적어 둡니다. 「진행 중」은 실제로 시작할 때 붙이게 해야 걸린 시간이 맞습니다. 단계를 적지 않은 작업도 목록에는 나오고, 진행률과 예상 시각만 빠집니다.</p>
+    </div>
+  </section>
+
+  <section id="access" class="wrap access">
+    <div class="heading">
+      <h2>권한과 개인정보</h2>
+      <p class="lead">작업 내용을 바꾸지 않고, AI를 부르지 않습니다. 읽은 자료를 플러그인이 외부 서버로 보내지도 않습니다.</p>
+    </div>
+    <div class="access-in">
+      <div>
+        <h3>읽는 것</h3>
+        <ul>
+          <li>Orca의 명령줄 도구로 읽는 봇, 항목, 워커, 대화 목록과 Claude 남은 사용량</li>
+          <li>이 컴퓨터에 있는 봇의 그림과 바탕색</li>
+          <li>이 컴퓨터의 Claude Code 대화 기록. 토큰 수, 모델 이름, 작업과 연결할 id만 꺼내고 본문은 화면에 보내거나 저장하지 않음</li>
+        </ul>
+      </div>
+      <div>
+        <h3>저장하는 것</h3>
+        <ul>
+          <li>고른 봇, 고른 프로젝트, 새로고침 주기</li>
+          <li>타임라인 탭에 띄운 작업의 id 하나</li>
+        </ul>
+      </div>
+      <div class="trust">
+        <h3>trusted-worker</h3>
+        <p>이 플러그인은 격리되지 않은 코드로 실행됩니다. 설치할 때 Orca는 「설치하는 일반 앱과 동일한 전체 액세스」를 승인할지 묻습니다. 위 목록은 이 플러그인이 하는 일이고, Orca가 그 범위로 막아 주는 것은 아닙니다. <a href="https://github.com/leekh4232/hossam-orcaboard">소스 코드</a>를 확인하고 설치 여부를 정해 주세요.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="install" class="install">
+    <div class="wrap">
+      <h2>설치</h2>
+      <p class="lead">Orca 1.4.291 이상에서 동작합니다.</p>
+      <div class="command">
+        <code id="command">orca plugin install leekh4232/hossam-orcaboard</code>
+        <button type="button" id="copy">복사</button>
+      </div>
+      <p id="copied" class="sr" role="status"></p>
+      <div class="ways">
+        <div>
+          <h3>터미널</h3>
+          <p>명령을 실행하면 필요한 권한과 승인용 명령이 나옵니다. 내용을 확인한 뒤 <code>--approve</code>가 붙은 그 명령을 실행합니다.</p>
+        </div>
+        <div>
+          <h3>Orca 설정</h3>
+          <p>설정의 「플러그인」에서 「플러그인 추가」, 「Git URL에서…」를 차례로 고르고 <code>leekh4232/hossam-orcaboard</code>를 넣습니다.</p>
+        </div>
+        <div>
+          <h3>열기</h3>
+          <p>오른쪽 사이드바의 계기판 아이콘이나 명령 팔레트의 「작업 현황 열기」로 엽니다.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>이광호가 개인으로 만든 커뮤니티 플러그인입니다. Orca의 공식 플러그인이 아닙니다.</p>
+  <ul>
+    <li><a href="https://github.com/leekh4232/hossam-orcaboard">소스 코드</a></li>
+    <li><a href="https://github.com/leekh4232/hossam-orcaboard/issues">문제 알리기</a></li>
+    <li><a href="https://github.com/leekh4232/hossam-orcaboard/blob/main/LICENSE">MIT 라이선스</a></li>
+  </ul>
+</footer>
+
+<script>
+(() => {
+  const copy = document.getElementById('copy'), said = document.getElementById('copied'), command = document.getElementById('command')
+  let timer
+  copy.addEventListener('click', async () => {
+    let text = '복사됨'
+    try { await navigator.clipboard.writeText(command.textContent) } catch {
+      // 복사 권한이 없으면 직접 복사할 수 있게 골라 준다.
+      getSelection().selectAllChildren(command)
+      text = '직접 복사'
+    }
+    copy.textContent = text
+    said.textContent = text === '복사됨' ? '설치 명령을 복사했습니다.' : '설치 명령을 선택했습니다. 직접 복사해 주세요.'
+    clearTimeout(timer)
+    timer = setTimeout(() => { copy.textContent = '복사'; said.textContent = '' }, 2500)
+  })
+
+  const lines = [...document.querySelectorAll('#note button')], bar = document.getElementById('bar')
+  const next = { left: 'now', now: 'done', done: 'left' }
+  const draw = () => {
+    const done = lines.filter(({ dataset }) => dataset.state === 'done').length
+    const now = lines.filter(({ dataset }) => dataset.state === 'now').map(({ dataset }) => dataset.name)
+    lines.forEach((line, at) => {
+      const { name, minutes, state } = line.dataset
+      line.textContent = `- [${state === 'done' ? 'x' : ' '}] ${name} (${minutes}분${state === 'now' ? ', 진행 중' : ''})`
+      bar.children[at].className = state
+    })
+    document.getElementById('percent').textContent = `${Math.floor((done / lines.length) * 100)}%`
+    document.getElementById('facts').textContent = `${lines.length}단계 중 ${done}단계 끝남${now.length ? `, 지금 ${now.join(', ')}` : ''}`
+  }
+  for (const line of lines) line.addEventListener('click', () => { line.dataset.state = next[line.dataset.state]; draw() })
+
+  const links = [...document.querySelectorAll('.steps a')], parts = links.map(({ hash }) => document.querySelector(hash))
+  const mark = () => {
+    const end = innerHeight + scrollY >= document.documentElement.scrollHeight - 4
+    const at = end ? parts.length - 1 : parts.findLastIndex((part) => part.getBoundingClientRect().top < innerHeight * 0.4)
+    links.forEach((link, index) => {
+      link.className = index < at ? 'done' : index === at ? 'now' : ''
+      index === at ? link.setAttribute('aria-current', 'true') : link.removeAttribute('aria-current')
+    })
+  }
+  addEventListener('scroll', mark, { passive: true })
+  addEventListener('resize', mark)
+  mark()
+})()
+</script>
+</body>
+</html>

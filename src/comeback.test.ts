@@ -2,7 +2,7 @@ import { assert, test } from 'orca/testing'
 import { createComeback } from './comeback'
 
 const START = 1_000_000
-const FOLDER = '/Users/me/.orca/hossam-work-board'
+const FOLDER = '/Users/me/.orca/hossam-orcaboard'
 const CARD = { botId: 'b1', item: 7 }
 const CHAT = { botId: 'b1', chatId: 'c1' }
 type World = { status: string; events: unknown[]; chat: string | null; at: string; broken: boolean; lost: boolean; stuck: boolean }

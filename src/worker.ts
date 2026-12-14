@@ -15,7 +15,7 @@ import { createUsageReader } from './usage'
 import { countSpending, type Files } from './spending'
 
 // 저장소와 봇의 홈에 섞이지 않는 플러그인 전용 폴더. 파일에는 보고 있는 작업의 id만 적는다.
-const TAB_FOLDER = join(homedir(), '.orca', 'hossam-work-board')
+const TAB_FOLDER = join(homedir(), '.orca', 'hossam-orcaboard')
 const TAB_FILE = join(TAB_FOLDER, 'current.hossam-work-timeline')
 
 const FILES: Files = {

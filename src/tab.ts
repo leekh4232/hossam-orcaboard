@@ -7,7 +7,7 @@ export type Place = { kind: 'bot'; botId: string } | { kind: 'workspace'; id: st
 /** 설치 방법에 따라 앞부분이 다르다(폴더는 local, GitHub는 저장소 주인) */
 export async function findPluginKey(runOrca: RunOrca): Promise<string> {
   const { plugins } = (await runOrca(['plugin', 'list'])) as { plugins: { pluginKey: string }[] }
-  const key = plugins.find(({ pluginKey }) => pluginKey.endsWith('.hossam-work-board'))?.pluginKey
+  const key = plugins.find(({ pluginKey }) => pluginKey.endsWith('.hossam-orcaboard'))?.pluginKey
   if (!key) throw new Error('작업 현황 플러그인을 찾지 못했습니다')
   return key
 }
