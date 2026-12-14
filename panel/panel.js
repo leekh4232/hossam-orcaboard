@@ -13,10 +13,12 @@ import {
   startOfDay,
   summary
 } from './format.js'
+import { usageNotes, windowText } from './usage.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
 /** @typedef {import('../src/protocol').Labels} Labels */
 /** @typedef {import('../src/protocol').Board} Board */
+/** @typedef {import('../src/protocol').Usage} Usage */
 
 const STATUS = { planned: '시작 전', in_progress: '진행 중', waiting: '기다리는 중', needs_you: '' }
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
@@ -33,6 +35,7 @@ const refreshButton = get('refresh', HTMLButtonElement)
 const everySelect = get('every', HTMLSelectElement)
 const botSelect = get('bot', HTMLSelectElement)
 const projectSelect = get('project', HTMLSelectElement)
+const usageBox = get('usage', HTMLElement)
 const problem = get('problem', HTMLElement)
 const offline = get('offline', HTMLElement)
 const openStatus = get('open-status', HTMLElement)
@@ -301,6 +304,46 @@ function draw() {
   get('board', HTMLElement).hidden = false
 }
 
+// ---------- Claude 사용량 ----------
+
+/** 아직 읽지 않았거나 Claude를 쓰지 않는 컴퓨터면 null @type {Usage | null} */
+let usage = null
+let readingUsage = false
+
+function drawUsage() {
+  usageBox.hidden = !usage
+  if (!usage) return
+  const now = Date.now()
+  const { age, more } = usageNotes(usage, now)
+  /** @param {string} name @param {Usage['session']} limit */
+  const cell = (name, limit) => {
+    const { left, detail, level } = windowText(limit, now)
+    return el('div', level, el('span', '', name), ' ', el('strong', '', left), el('small', '', detail))
+  }
+  usageBox.replaceChildren(
+    el('p', 'usage-head', el('span', '', 'Claude 남은 사용량(이 컴퓨터)'), el('span', '', age)),
+    ...(usage.session || usage.weekly
+      ? [el('div', 'limits', cell('5시간', usage.session), cell('주간', usage.weekly))]
+      : []),
+    ...more.map(({ text, level }) => el('p', level, text))
+  )
+}
+
+/** 작업 목록과 따로 읽는다. 실패한 까닭은 worker가 usage.failed로 알린다 */
+async function refreshUsage() {
+  if (readingUsage) return
+  readingUsage = true
+  try {
+    usage = await orca.plugin.request('usage.read', null)
+  } catch {
+    if (usage) usage = { ...usage, failed: true }
+  }
+  readingUsage = false
+  drawUsage()
+}
+// 자동 새로고침을 꺼 두어도 풀리는 시각이 지난 값이 지금 값처럼 남지 않게, 읽지 않고 다시 그리기만 한다.
+setInterval(drawUsage, 30_000)
+
 // ---------- 새로고침 ----------
 
 let reading = false
@@ -317,6 +360,7 @@ async function refresh() {
   if (reading) return
   reading = true
   clearTimeout(timer)
+  void refreshUsage()
   refreshButton.textContent = '읽는 중'
   // disabled로 바꾸면 키보드 초점을 잃으므로 쓰지 않는다.
   refreshButton.setAttribute('aria-disabled', 'true')

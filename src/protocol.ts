@@ -72,9 +72,28 @@ export type Board = {
   offline: OfflineComputer[]
 }
 
+/** 쓴 비율(0~100)과 풀리는 시각 */
+export type UsageWindow = { used: number; resetsAt: number | null }
+
+/** 이 컴퓨터의 Claude 계정 사용량. 계정을 알아볼 수 있는 값은 넣지 않는다 */
+export type Usage = {
+  /** Orca가 값을 받은 시각. 읽은 적이 없으면 null */
+  updatedAt: number | null
+  /** 이번에 새 값을 읽지 못함. 나머지는 마지막으로 읽은 값이다 */
+  failed: boolean
+  session: UsageWindow | null
+  weekly: UsageWindow | null
+  /** Fable 모델만의 주간 제한 */
+  fableWeekly: UsageWindow | null
+  /** 제한을 넘은 뒤의 추가 요금. 꺼져 있으면 null */
+  extra: { spent: number | null; limit: number | null; currency: string } | null
+}
+
 declare module 'orca' {
   interface PluginRequests {
     'board.read': { input: null; output: Board }
+    /** Claude를 쓰지 않는 컴퓨터면 null */
+    'usage.read': { input: null; output: Usage | null }
     /** 답을 기다리는 항목의 카드나 기다리는 대화를 Orca 화면에 연다. 실패하면 까닭을 던진다 */
     'asking.open': { input: { id: string }; output: null }
   }

@@ -8,6 +8,8 @@
   --now-soft: #93b4f5;
   --warn: #a13d05;
   --warn-line: #e0a366;
+  --low: #8a6100;
+  --critical: #b91c1c;
 }
 :root.dark {
   color-scheme: dark;
@@ -16,6 +18,8 @@
   --now-soft: #1e40af;
   --warn: #fbbf24;
   --warn-line: #92600f;
+  --low: #facc15;
+  --critical: #f87171;
 }
 * {
   box-sizing: border-box;
@@ -102,6 +106,38 @@ select {
 #refresh[aria-disabled] {
   color: var(--orca-muted-foreground);
   cursor: default;
+}
+#usage {
+  color: var(--orca-muted-foreground);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.usage-head,
+.limits {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 10px;
+}
+.limits div {
+  flex: 1 1 130px;
+}
+.limits strong {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--orca-foreground);
+}
+.limits small {
+  display: block;
+  font-size: 12px;
+}
+#usage .low,
+#usage .low strong {
+  color: var(--low);
+}
+#usage .critical,
+#usage .critical strong {
+  color: var(--critical);
 }
 .filters {
   display: grid;
