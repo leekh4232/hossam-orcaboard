@@ -4,9 +4,19 @@ import type { Eta, StepState } from './protocol'
 /** key는 같은 이름의 단계가 둘 이상일 때도 서로 다르다 */
 export type Step = { key: string; name: string; state: StepState; estimate: number | null }
 
-export type ItemEvent = { id: string; kind: string; at: number; data: Record<string, unknown> }
+export type ItemEvent = {
+  id: string
+  kind: string
+  at: number
+  data: Record<string, unknown>
+  actor?: { kind: string }
+}
 
 const MINUTE = 60_000
+
+export function firstLine(text: string): string {
+  return (text.split('\n').find((line) => line.trim()) ?? '').replace(/[*`#]/g, '').trim()
+}
 
 function parseMinutes(text: string): number | null {
   const found = /^(?:약\s*)?(?:(\d+(?:\.\d+)?)\s*시간)?\s*(?:(\d+)\s*분)?$/.exec(text.trim())
@@ -70,11 +80,14 @@ export function minutesIn(
 // 주인의 답을 기다린 시간은 일한 시간이 아니므로 넣지 않는다.
 export const WORKING = ['in_progress', 'waiting'] as const
 
-type StepTimes = { startedAt: number | null; endedAt: number | null }
+/** doneAt은 끝난 것으로 바뀐 시각. endedAt은 시작 기록도 있을 때만 있다 */
+type StepTimes = { startedAt: number | null; endedAt: number | null; doneAt: number | null }
 
 /** 설명이 바뀐 기록을 차례로 읽어 단계마다 시작하고 끝난 시각을 찾는다. 기록에 없으면 null */
 export function stepTimes(events: ItemEvent[]): Map<string, StepTimes> {
   const times = new Map<string, StepTimes>()
+  // 처음부터 끝난 채로 적힌 단계는 언제 끝났는지 알 수 없다.
+  const bornDone = new Set<string>()
   for (const event of events) {
     const fields = event.data.fields as { description?: { to?: unknown } } | undefined
     const text =
@@ -87,14 +100,18 @@ export function stepTimes(events: ItemEvent[]): Map<string, StepTimes> {
     for (const { key, state } of parseSteps(text)) {
       const seen = times.get(key)
       if (!seen) {
-        times.set(key, { startedAt: state === 'now' ? event.at : null, endedAt: null })
+        times.set(key, { startedAt: state === 'now' ? event.at : null, endedAt: null, doneAt: null })
+        if (state === 'done') bornDone.add(key)
       } else if (state === 'now') {
         seen.startedAt ??= event.at
-        seen.endedAt = null
+        seen.endedAt = seen.doneAt = null
+        bornDone.delete(key)
       } else if (state === 'done') {
         if (seen.startedAt !== null) seen.endedAt ??= event.at
+        if (!bornDone.has(key)) seen.doneAt ??= event.at
       } else {
-        seen.startedAt = seen.endedAt = null
+        seen.startedAt = seen.endedAt = seen.doneAt = null
+        bornDone.delete(key)
       }
     }
   }

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>작업 타임라인</title>
+    <style>
+      body { margin: 24px; font: 14px/1.6 var(--orca-font-sans); color: var(--orca-foreground); background: var(--orca-background); }
+      pre { white-space: pre-wrap; }
+      button { font: inherit; }
+    </style>
+  </head>
+  <body>
+    <h1 id="title">읽는 중</h1>
+    <p id="state"></p>
+    <button id="back" type="button">이전 화면으로 (Esc)</button>
+    <h2>시험 기록</h2>
+    <pre id="log"></pre>
+    <script type="module" src="timeline.js"></script>
+  </body>
+</html>

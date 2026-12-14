@@ -1,5 +1,5 @@
 {
   "extends": "./.orca/types/tsconfig.json",
   "compilerOptions": { "allowJs": true, "checkJs": true },
-  "include": ["src", "panel"]
+  "include": ["src", "panel", "timeline"]
 }

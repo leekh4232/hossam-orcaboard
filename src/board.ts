@@ -1,7 +1,8 @@
 // 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 답할 곳을 여는 openAsking만 예외다.
 import type { RunOrca } from './cli'
 import type { AnswerAt, Board, DoneTask, Labels, OpenTask, WaitingChat } from './protocol'
-import { estimate, minutesIn, parseSteps, WORKING, type ItemEvent } from './steps'
+import type { DispatchLink, Owners } from './detail'
+import { estimate, firstLine, minutesIn, parseSteps, WORKING, type ItemEvent } from './steps'
 
 type Bot = { id: string; name: string; server?: { name: string; on: string } }
 
@@ -20,7 +21,7 @@ export type Item = {
   createdAt: number
   updatedAt: number
   closedAt: number | null
-  links: { kind: string; ref: string }[]
+  links: DispatchLink[]
 }
 
 type Workers = {
@@ -32,6 +33,12 @@ type Ask = { questions?: { prompt?: string }[] }
 
 /** 마지막으로 읽은, 답을 기다리는 일 가운데 이 컴퓨터에서 열 수 있는 것. 열쇠는 화면에 보낸 id */
 export type Asking = Map<string, { botId: string; item: number } | { botId: string; chatId: string }>
+
+/** 마지막으로 읽은 남은 작업. 팝업이 상자와 같은 자료, 같은 시각으로 계산하게 한다 */
+export type Known = {
+  tasks: Map<string, { task: OpenTask; item: Item; events: ItemEvent[]; on: string[]; readAt: number }>
+  owners: Owners
+}
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
@@ -63,10 +70,6 @@ function dispatches(item: Item): string[] {
 function workedMinutes(events: ItemEvent[], to: number): number | null {
   const minutes = minutesIn(events, WORKING, 0, to)
   return minutes > 0 ? minutes : null
-}
-
-function firstLine(text: string): string {
-  return (text.split('\n').find((line) => line.trim()) ?? '').replace(/[*`#]/g, '').trim()
 }
 
 function questionOf(item: Item, events: ItemEvent[]): string | null {
@@ -145,7 +148,11 @@ export async function openAsking(
   if (!focused) throw new Error('대화를 열었지만 화면 앞으로 가져오지 못했습니다. 봇의 탭에서 확인하세요.')
 }
 
-export function createBoardReader(runOrca: RunOrca, asking: Asking = new Map()) {
+export function createBoardReader(
+  runOrca: RunOrca,
+  asking: Asking = new Map(),
+  known: Known = { tasks: new Map(), owners: new Map() }
+) {
   // 바뀌지 않은 항목의 기록은 다시 읽지 않는다. 화면에 보이는 항목만 남긴다.
   let cache = new Map<string, { stamp: string; events: ItemEvent[] }>()
 
@@ -245,6 +252,8 @@ export function createBoardReader(runOrca: RunOrca, asking: Asking = new Map()) 
     const open = new Map<string, OpenTask>()
     const done = new Map<string, DoneTask>()
     const openable: Asking = new Map()
+    const tasks: Known['tasks'] = new Map()
+    const owners: Owners = new Map()
     const doneBy = new Map<string, DoneTask[]>()
     const kept: typeof cache = new Map()
     // 같은 컴퓨터의 봇들은 워커 목록을 차례로 물어, 앞에서 찾은 것을 다시 묻지 않는다.
@@ -295,6 +304,9 @@ export function createBoardReader(runOrca: RunOrca, asking: Asking = new Map()) 
           kept.set(item.uid, entry)
           const { events } = entry
           const labels = labelsOf(item, computer)
+          for (const ref of dispatches(item)) {
+            owners.set(ref, (owners.get(ref) ?? new Set()).add(item.uid))
+          }
           if (item.status === 'done') {
             const closedAt = item.closedAt ?? item.updatedAt
             const minutes = workedMinutes(events, closedAt)
@@ -302,9 +314,12 @@ export function createBoardReader(runOrca: RunOrca, asking: Asking = new Map()) 
             done.set(item.uid, task)
             if (computer) doneBy.get(computer)?.push(task)
           } else {
-            open.set(item.uid, openTask(item, events, labels, computer, now))
+            const task = openTask(item, events, labels, computer, now)
+            open.set(item.uid, task)
+            const on = bot.server ? ['--environment', bot.server.on] : []
+            tasks.set(item.uid, { task, item, events, on, readAt: now })
             const { number, owner } = item
-            if (open.get(item.uid)?.answerAt?.kind === 'item' && owner.botId) {
+            if (task.answerAt?.kind === 'item' && owner.botId) {
               openable.set(item.uid, { botId: owner.botId, item: number })
             }
           }
@@ -356,6 +371,8 @@ export function createBoardReader(runOrca: RunOrca, asking: Asking = new Map()) 
     cache = kept
     asking.clear()
     for (const [id, target] of openable) asking.set(id, target)
+    known.tasks = tasks
+    known.owners = owners
     for (const [computer, tasks] of doneBy) {
       if (!offline.has(computer)) lastDone.set(computer, { readAt: now, tasks })
     }
