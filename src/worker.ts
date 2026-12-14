@@ -1,4 +1,5 @@
-// 패널과 탭이 물을 때만 자료를 읽는다. 스스로 도는 타이머가 없으므로 화면을 닫으면 읽기도 멈춘다.
+// 패널과 탭이 물을 때만 자료를 읽는다. 화면을 닫으면 읽기도 멈춘다.
+// 예외는 작업 현황에서 연 카드의 답을 기다리는 comeback뿐이고, 10분 안에 스스로 멈춘다.
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -6,6 +7,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { createAvatarReader } from './avatars'
 import { createBoardReader, openAsking, type Asking, type Known } from './board'
 import { findAssets, openUrl, runOrca } from './cli'
+import { createComeback } from './comeback'
 import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { currentPlace, findPluginKey, goTo, type Place } from './tab'
 import { createUsageReader } from './usage'
@@ -35,7 +37,20 @@ export default function activate(orca: OrcaWorkerApi): void {
   const readBoard = createBoardReader(runOrca, asking, known)
   let cameFrom: Place | null = null
 
-  orca.panels.handle('board.read', (_input, { signal }) => readBoard(Date.now(), signal))
+  const openBoard = async () => {
+    await runOrca(['plugin', 'open', await findPluginKey(runOrca), '--panel', 'board'])
+  }
+  const comeback = createComeback({
+    run: runOrca,
+    tabFolder: TAB_FOLDER,
+    openBoard,
+    stayAwake: () => orca.storage.get('view')
+  })
+
+  orca.panels.handle('board.read', (_input, { panel, signal }) => {
+    comeback.boardSeen(panel.id)
+    return readBoard(Date.now(), signal)
+  })
 
   // 느리거나 실패해도 작업 목록을 막지 않도록 따로 읽는다.
   const readUsage = createUsageReader(runOrca)
@@ -45,8 +60,15 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('avatar.read', ({ id }) => readAvatar(id))
 
   // 카드나 대화로 옮겨 가며 패널이 닫힐 수 있으므로, 패널이 닫히면 멈추는 signal을 넘기지 않는다.
-  orca.panels.handle('asking.open', async ({ id }) => {
+  orca.panels.handle('asking.open', async ({ id }, { panel }) => {
+    comeback.stop()
+    const since = Date.now()
+    const target = asking.get(id)
     await openAsking(runOrca, openUrl, asking, id)
+    // 답을 기다리는 일은 패널의 요청과 따로 돈다. 돌아오지 못해도 알릴 화면이 없어 기록만 남긴다.
+    if (target) {
+      comeback.watch(target, panel.id, since).catch((error) => orca.log(`작업 현황으로 돌아오지 못함: ${error}`))
+    }
     return null
   })
 
@@ -78,6 +100,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('task.open', async ({ id }) => {
     if (!known.tasks.has(id)) throw new Error('남은 작업에 없습니다. 새로고침한 뒤 다시 눌러 주세요.')
+    comeback.stop()
     const place = await currentPlace(runOrca, TAB_FOLDER).catch(() => null)
     if (place !== 'tab') cameFrom = place
     await mkdir(TAB_FOLDER, { recursive: true })
@@ -93,7 +116,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     return null
   })
 
-  orca.commands.register('open', async () => {
-    await runOrca(['plugin', 'open', await findPluginKey(runOrca), '--panel', 'board'])
+  orca.commands.register('open', () => {
+    comeback.stop()
+    return openBoard()
   })
 }
