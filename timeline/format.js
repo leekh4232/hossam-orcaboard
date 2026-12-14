@@ -43,6 +43,7 @@ export function forecast({ readAt, task, spans, left }) {
 
 /**
  * 가로 시간축. 한 시간 넘게 기록도 일하는 워커도 없는 구간은 접어서 나머지 막대가 보이게 한다.
+ * 끝난 작업은 끝난 뒤에 달린 댓글과 그때 끝난 워커까지 보인다.
  * @param {TaskDetail} detail @param {number} end 축의 끝
  */
 export function timeScale(detail, end) {
@@ -53,13 +54,14 @@ export function timeScale(detail, end) {
     ...workers.map(({ from }) => from),
     ...timeline.slice(0, 1).map(({ at }) => at)
   )
-  const last = Math.max(end, start + MINUTE)
+  const after = detail.closedAt ? [...timeline.map(({ at }) => at), ...workers.map(({ to }) => to ?? 0)] : []
+  const last = Math.max(end, start + MINUTE, ...after)
   const busy = [
     ...workers.map(({ from, to }) => [from, to ?? readAt]),
     ...[...timeline.map(({ at }) => at), ...waits.flatMap(({ from, to }) => [from, to ?? readAt])].map(
       (at) => [at, at]
     ),
-    [readAt, last]
+    [readAt, after.length ? readAt : last]
   ].sort((a, b) => a[0] - b[0])
 
   /** @type {Piece[]} */
@@ -96,8 +98,9 @@ export function timeScale(detail, end) {
 /**
  * 눈금. 양 끝과 지금 시각을 먼저 놓고 글자가 겹치는 눈금은 뺀다.
  * @param {ReturnType<typeof timeScale>} scale @param {number} now @param {number} most 눈금 글자가 들어갈 수
+ * @param {string} [name] now에 적을 글
  */
-export function ticks({ start, end, x, open, folds }, now, most) {
+export function ticks({ start, end, x, open, folds }, now, most, name = '지금') {
   const gap = 70 / most
   const future = end > now
   /** @type {{ at: number, label: string, now: boolean }[]} */
@@ -106,7 +109,7 @@ export function ticks({ start, end, x, open, folds }, now, most) {
   const add = (at, label, isNow = false) => {
     if (marks.every((mark) => Math.abs(x(mark.at) - x(at)) >= gap)) marks.push({ at, label, now: isNow })
   }
-  if (future) add(now, '지금', true)
+  if (future) add(now, name, true)
   add(start, clock(start))
   if (!future) add(end, clock(end))
   const step =

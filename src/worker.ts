@@ -9,6 +9,7 @@ import { createBoardReader, openAsking, type Asking, type Known } from './board'
 import { findAssets, openUrl, runOrca } from './cli'
 import { createComeback } from './comeback'
 import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
+import { createFinder } from './find'
 import { currentPlace, findPluginKey, goTo, type Place } from './tab'
 import { createUsageReader } from './usage'
 import { countSpending, type Files } from './spending'
@@ -28,12 +29,9 @@ const FILES: Files = {
 }
 const PROJECTS = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')
 
-// 자동으로 다시 읽는 간격(30초)보다 조금 짧게 둔다.
-const STALE = 25_000
-
 export default function activate(orca: OrcaWorkerApi): void {
   const asking: Asking = new Map()
-  const known: Known = { tasks: new Map(), owners: new Map() }
+  const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
   const readBoard = createBoardReader(runOrca, asking, known)
   let cameFrom: Place | null = null
 
@@ -73,12 +71,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   const readWorkers = createWorkerReader(runOrca)
-  /** 사이드바가 닫혀 있으면 현황이 낡고, Orca가 다시 켜진 뒤에는 현황이 없다. 그때는 여기서 읽는다 */
+  const finder = createFinder(readBoard, known)
   async function find(id: string, signal: AbortSignal) {
-    const readAt = known.tasks.get(id)?.readAt ?? 0
-    if (Date.now() - readAt > STALE) await readBoard(Date.now(), signal)
-    const found = known.tasks.get(id)
-    if (!found) throw new Error('작업을 찾지 못했습니다. 취소했거나, 지난주에 끝났거나, 연결이 끊긴 컴퓨터의 작업일 수 있습니다.')
+    const found = await finder.find(id, signal)
     const { item, on } = found
     // 항목 목록에는 이어서 맡긴 일이 나오지 않아 항목을 한 번 더 읽는다.
     const args = ['bot', 'item', 'show', String(item.number), ...on]
@@ -99,7 +94,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.panels.handle('task.open', async ({ id }) => {
-    if (!known.tasks.has(id)) throw new Error('남은 작업에 없습니다. 새로고침한 뒤 다시 눌러 주세요.')
+    await finder.check(id)
     comeback.stop()
     const place = await currentPlace(runOrca, TAB_FOLDER).catch(() => null)
     if (place !== 'tab') cameFrom = place

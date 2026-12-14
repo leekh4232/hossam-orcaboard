@@ -36,11 +36,13 @@ export type Asking = Map<string, { botId: string; item: number } | { botId: stri
 
 /**
  * 마지막으로 읽은 남은 작업과 이번 주 끝낸 작업. 탭이 상자와 같은 자료, 같은 시각으로 계산하게 한다.
- * 끝낸 작업은 보고 있던 탭이 작업이 끝난 뒤에도 남게 하려고 둔다. 끝낸 작업의 task는 끝난 시각으로 계산한 것이다.
+ * 끝낸 작업의 task는 끝난 시각으로 계산한 것이다.
  */
 export type Known = {
   tasks: Map<string, { task: OpenTask; item: Item; events: ItemEvent[]; on: string[]; readAt: number }>
   owners: Owners
+  /** 꺼진 컴퓨터의 끝낸 작업 id와 컴퓨터 이름. 목록에는 보이지만 타임라인은 읽을 수 없다 */
+  away: Map<string, string>
 }
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
@@ -154,7 +156,7 @@ export async function openAsking(
 export function createBoardReader(
   runOrca: RunOrca,
   asking: Asking = new Map(),
-  known: Known = { tasks: new Map(), owners: new Map() }
+  known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
 ) {
   // 바뀌지 않은 항목의 기록은 다시 읽지 않는다. 화면에 보이는 항목만 남긴다.
   let cache = new Map<string, { stamp: string; events: ItemEvent[] }>()
@@ -385,6 +387,7 @@ export function createBoardReader(
     for (const [id, target] of openable) asking.set(id, target)
     known.tasks = tasks
     known.owners = owners
+    known.away = new Map()
     for (const [computer, tasks] of doneBy) {
       if (!offline.has(computer)) lastDone.set(computer, { readAt: now, tasks })
     }
@@ -393,6 +396,7 @@ export function createBoardReader(
         // 일부는 이번에 읽었을 수 있다. 새로 읽은 것이 먼저다.
         if (task.closedAt >= since && !open.has(task.id) && !done.has(task.id)) {
           done.set(task.id, task)
+          known.away.set(task.id, computer)
         }
       }
     }

@@ -54,6 +54,18 @@ test('눈금은 지금과 시작을 먼저 놓고 겹치는 것을 뺀다', () =
   assert.equal(closed[closed.length - 1].label, '10:13')
 })
 
+test('끝난 작업은 끝난 때에 표시하고, 끝난 뒤의 댓글도 축 안에 둔다', () => {
+  const timeline = [T0, at(200)].map((time) => ({ kind: 'comment', at: time, title: '', text: null, by: '봇' }))
+  const closed = detail({ readAt: at(20), closedAt: at(20), spans: [], left: [], timeline })
+  const scale = timeScale(closed, at(20))
+  assert.deepEqual(scale.folds.map(({ from, to }) => [from, to]), [[at(25), at(195)]])
+  assert.ok(scale.x(at(20)) < scale.x(at(195)))
+  assert.equal(scale.x(at(200)), 100)
+  assert.deepEqual(ticks(scale, at(20), 8, '끝남').filter(({ now }) => now).map(({ label }) => label), ['끝남'])
+  // 뒤에 달린 것이 없으면 끝난 때가 축의 끝이다.
+  assert.equal(timeScale({ ...closed, timeline: timeline.slice(0, 1) }, at(20)).end, at(20))
+})
+
 test('겹치는 워커만 다른 줄에 놓는다', () => {
   /** @type {any[]} */
   const workers = [[0, 5], [5, 9], [7, null]].map(([from, to]) => ({ from, to }))

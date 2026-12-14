@@ -118,19 +118,19 @@ function drawSummary({ task, closedAt, startedAt, readAt, waitedMinutes, ...data
   const fact = (label, value, className = '') =>
     el('div', `fact ${className}`, el('span', 'muted', label), el('strong', '', value))
 
-  const count = task.steps.length ? `${task.steps.length}단계 중 ${done}단계 끝남` : '지금'
+  const count = task.steps.length ? `${task.steps.length}단계 중 ${done}단계 끝남` : closedAt ? '상태' : '지금'
   const [etaLabel, eta] = etaText(task, readAt)
   const { ok, text } = verdict({ task, closedAt, startedAt, readAt, waitedMinutes, ...data })
   const state = closedAt ? '끝남' : STATUS[task.status]
   const nodes = [
     drawRing(task.steps.length ? Math.floor((done / task.steps.length) * 100) : null),
-    fact(now.length ? `${count}, 지금 하는 단계` : count, now.join(', ') || state),
+    fact(now.length && !closedAt ? `${count}, 지금 하는 단계` : count, (!closedAt && now.join(', ')) || state),
     closedAt
       ? fact('끝난 시각', clock(closedAt), 'time')
       : fact('예상 종료', eta, etaLabel ? 'time' : 'long'),
     fact(
       waitedMinutes >= 0.5 ? `걸린 시간 (답 대기 ${duration(waitedMinutes)} 뺌)` : '걸린 시간',
-      task.minutes === null ? '시작 전' : duration(task.minutes),
+      task.minutes === null ? (closedAt ? '기록 없음' : '시작 전') : duration(task.minutes),
       'time'
     ),
     fact('확인할 것', el('span', ok ? 'icon ok' : 'icon warn', text), 'long')
@@ -160,7 +160,7 @@ function drawChart(data) {
     return node
   }
   if (ahead) area('end', ahead.from, ahead.to)
-  for (const { at, label, now } of ticks(scale, readAt, narrow ? 5 : 8)) {
+  for (const { at, label, now } of ticks(scale, readAt, narrow ? 5 : 8, closedAt ? '끝남' : '지금')) {
     const at100 = x(at)
     const text = el('span', now ? 'now' : at100 < 3 ? 'first' : at100 > 97 ? 'last' : '', label)
     text.style.left = `${at100}%`
@@ -169,7 +169,7 @@ function drawChart(data) {
   }
   for (const { from, to } of waits) area(to === null ? 'hatch open' : 'hatch', from, to ?? readAt)
   for (const { from, to } of scale.folds) area('fold', from, to)
-  if (!closedAt) area('now', readAt, readAt)
+  if (!closedAt || scale.end > closedAt) area('now', readAt, readAt)
 
   /** @param {Node | string} name @param {HTMLElement[]} marks @param {string} [className] */
   const row = (name, marks, className = '') =>
@@ -211,19 +211,19 @@ function drawChart(data) {
       last = Math.max(to, ahead.running[running++])
       if (last > to) marks.push(place(el('i', 'bar fill-rest'), x(from), x(last)))
     }
-    const state = { now: '진행 중', done: '끝남', changed: '미뤄졌거나 이름이 바뀜' }[end]
+    const state = { now: closedAt ? '끝남 표시 없음' : '진행 중', done: '끝남', changed: '미뤄졌거나 이름이 바뀜' }[end]
     marks.push(
-      bar(`fill-${end}`, from, to, `${name}: ${clock(from)}~${end === 'now' ? '' : clock(to)}, ${duration(minutes)}${planned}, ${state}`, span.to ?? from),
+      bar(`fill-${end}`, from, to, `${name}: ${clock(from)}~${end === 'now' && !closedAt ? '' : clock(to)}, ${duration(minutes)}${planned}, ${state}`, span.to ?? from),
       note(x(from), x(last), el('b', late ? 'icon warn' : '', duration(minutes)), el('span', 'muted', planned))
     )
-    rows.append(row(end === 'now' ? el('b', '', name) : name, marks))
+    rows.append(row(end === 'now' && !closedAt ? el('b', '', name) : name, marks))
   }
   left.forEach(({ name, estimate }, at) => {
     const text = estimate ? `예상 ${duration(estimate)}` : '예상 시간 없음'
     const when = ahead?.left[at]
     const marks = when && estimate ? [place(el('i', 'bar fill-left'), x(when.from), x(when.to))] : []
     const spot = when ? [x(when.from), x(when.to)] : [0, 0]
-    const label = note(spot[0], spot[1], el('span', 'muted', when ? text : `시작 전, ${text}`))
+    const label = note(spot[0], spot[1], el('span', 'muted', when ? text : `${closedAt ? '시작 기록 없음' : '시작 전'}, ${text}`))
     if (!when) label.style.left = '0'
     rows.append(row(el('span', 'muted', name), [...marks, label]))
   })
@@ -260,7 +260,7 @@ function drawChart(data) {
     'legend',
     legend(ends.has('done'), 'fill-done', '끝난 단계'),
     legend(ends.has('changed'), 'fill-changed', '미뤄졌거나 이름이 바뀐 단계'),
-    legend(ends.has('now'), 'fill-now', '하고 있는 단계'),
+    legend(ends.has('now'), 'fill-now', closedAt ? '끝남 표시가 없는 단계' : '하고 있는 단계'),
     legend(!!ahead && ends.has('now'), 'fill-rest', '남은 예상'),
     legend(!!ahead && left.length > 0, 'fill-left', '남은 단계'),
     legend(!!ahead, 'end', '예상 종료 범위'),

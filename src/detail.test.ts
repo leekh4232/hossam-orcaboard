@@ -199,7 +199,7 @@ test('찾지 못한 워커는 빼지 않고 모르는 채로 남긴다', async (
 })
 
 test('상자와 팝업은 같은 시각에 계산한 같은 값을 쓴다', async () => {
-  const known: Known = { tasks: new Map(), owners: new Map() }
+  const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
   const item = {
     uid: 'u1', number: 1, title: '작업', description: plan('[ ] 조사 (10분, 진행 중)'), status: 'in_progress',
     assignee: null, owner: { name: '팀장' }, question: null, wait: null, version: 1, lastEventId: 'e2',

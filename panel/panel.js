@@ -252,6 +252,20 @@ function openButton(id, title, action, label) {
 }
 
 /**
+ * 상자나 줄 전체를 대신해 초점을 받는 제목. 눌러도 겉모습은 글자 그대로다
+ * @param {OpenTask | import('../src/protocol').DoneTask} task
+ */
+function titleButton(task) {
+  const button = openButton(task.id, task.title, 'timeline', '타임라인')
+  button.className = 'title-button'
+  button.textContent = task.title
+  return button
+}
+
+/** @param {string} id */
+const openingTimeline = (id) => opening?.id === id && opening.action === 'timeline'
+
+/**
  * 다시 그리면 단추가 새로 생기므로 키보드 초점을 돌려놓는다.
  * @param {HTMLElement} list @param {Node[]} children
  */
@@ -288,8 +302,12 @@ function drawTask(task, now) {
     el(
       'div',
       'head',
-      el('h3', '', task.title),
-      steps.length ? el('span', '', `${Math.floor((done / steps.length) * 100)}%`) : null
+      el('h3', '', titleButton(task)),
+      openingTimeline(task.id)
+        ? el('span', '', '여는 중')
+        : steps.length
+          ? el('span', '', `${Math.floor((done / steps.length) * 100)}%`)
+          : null
     ),
     el('div', 'labels', ...drawLabels(task.labels)),
     steps.length ? bar(steps) : null,
@@ -306,7 +324,6 @@ function drawTask(task, now) {
       task.lateMinutes ? fact('', `예상보다 ${duration(task.lateMinutes)} 늦음`, 'warn') : null,
       task.minutes === null ? null : fact('', `${duration(task.minutes)}째`)
     ),
-    el('div', 'actions', openButton(task.id, task.title, 'timeline', '타임라인')),
     drawOpened(task.id)
   )
   return onPress(box, () => void open(task.id, 'timeline', '타임라인을 열었습니다'))
@@ -323,16 +340,18 @@ function drawDone(data) {
     const day = task.closedAt < today ? `${WEEKDAYS[new Date(task.closedAt).getDay()]} ` : ''
     const took = task.minutes === null ? '' : ` · ${duration(task.minutes)} 걸림`
     const when = `${day}${clock(task.closedAt)} 완료${took}`
-    return el(
+    const row = el(
       'li',
       '',
-      task.title,
-      el('div', 'labels', ...drawLabels(task.labels), el('small', '', when))
+      titleButton(task),
+      el('div', 'labels', ...drawLabels(task.labels), el('small', '', openingTimeline(task.id) ? '여는 중' : when)),
+      drawOpened(task.id)
     )
+    return onPress(row, () => void open(task.id, 'timeline', '타임라인을 열었습니다'))
   })
-  doneList.replaceChildren(
+  redraw(doneList, [
     items.length ? el('ul', 'finished', ...items) : el('p', 'muted', '아직 없습니다')
-  )
+  ])
 }
 
 /** 선택지가 달라졌을 때만 바꾼다. 펼쳐 둔 선택 칸이 갱신 때 닫히지 않게 한다.

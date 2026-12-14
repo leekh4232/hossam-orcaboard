@@ -470,8 +470,48 @@ dl dt,
   list-style: none;
 }
 .finished li {
-  padding: 7px 0;
+  position: relative;
+  margin: 0 -8px;
+  padding: 7px 28px 7px 8px;
   border-top: 1px solid var(--orca-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+/* 올리지 않아도 누를 수 있는 줄임을 알린다. */
+.finished li::after {
+  content: '';
+  position: absolute;
+  top: 14px;
+  right: 12px;
+  width: 6px;
+  height: 6px;
+  border: solid var(--orca-muted-foreground);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.finished li:hover {
+  background: color-mix(in srgb, var(--orca-foreground) 7%, transparent);
+}
+.finished li:hover .title-button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.task:has(.title-button:focus-visible),
+.finished li:has(.title-button:focus-visible) {
+  outline: 2px solid var(--orca-ring);
+  outline-offset: -2px;
+}
+.title-button {
+  display: block;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+}
+.title-button:focus-visible {
+  outline: none;
 }
 .finished small {
   font-size: 12px;
