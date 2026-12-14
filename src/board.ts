@@ -1,6 +1,6 @@
 // 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓴다.
 import type { RunOrca } from './cli'
-import type { Board, DoneTask, OpenTask } from './protocol'
+import type { Board, DoneTask, Labels, OpenTask } from './protocol'
 import { estimate, minutesIn, parseSteps, WORKING, type ItemEvent } from './steps'
 
 type Bot = { id: string; name: string; server?: { name: string; on: string } }
@@ -20,22 +20,34 @@ export type Item = {
   createdAt: number
   updatedAt: number
   closedAt: number | null
+  links: { kind: string; ref: string }[]
+}
+
+type Workers = {
+  workers: { dispatchId: string; workspace: string | null }[]
+  nextCursor?: string | null
 }
 
 type Ask = { questions?: { prompt?: string }[] }
 
-const COMPUTERS: Record<string, string> = {
-  darwin: '맥',
-  win32: '윈도우',
-  windows: '윈도우',
-  mac: '맥'
-}
+const COMPUTERS: Record<string, string> = { windows: '윈도우', mac: '맥' }
 
 export function weekStart(now: number): number {
   const day = new Date(now)
   day.setHours(0, 0, 0, 0)
   day.setDate(day.getDate() - ((day.getDay() + 6) % 7))
   return day.getTime()
+}
+
+/** 설명의 「프로젝트: 이름」 줄. 워커 없이 봇이 직접 한 작업도 프로젝트를 알 수 있다 */
+export function writtenProjects(description: string | null): string[] {
+  const found = /^[ \t]*(?:[-*][ \t]+)?프로젝트[ \t]*:[ \t]*(.+)$/m.exec(description ?? '')
+  const names = (found?.[1] ?? '').split(',').map((name) => name.replace(/[`*]/g, '').trim())
+  return [...new Set(names.filter(Boolean))]
+}
+
+function dispatches(item: Item): string[] {
+  return item.links.flatMap((link) => (link.kind === 'dispatch' ? link.ref : []))
 }
 
 function workedMinutes(events: ItemEvent[], to: number): number | null {
@@ -67,14 +79,13 @@ function askedAt(events: ItemEvent[]): number | null {
   return at
 }
 
-export function openTask(item: Item, events: ItemEvent[], computer: string, now: number): OpenTask {
+function openTask(item: Item, events: ItemEvent[], labels: Labels, now: number): OpenTask {
   const steps = parseSteps(item.description)
-  const who = item.assignee?.kind === 'owner' ? '주인' : (item.assignee?.name ?? item.owner.name)
   return {
     id: item.uid,
     title: item.title,
     status: item.status as OpenTask['status'],
-    who: `${who ?? '봇'}(${computer})`,
+    labels,
     steps: steps.map(({ name, state }) => ({ name, state })),
     ...estimate(steps, events, now),
     minutes: workedMinutes(events, now),
@@ -84,9 +95,35 @@ export function openTask(item: Item, events: ItemEvent[], computer: string, now:
   }
 }
 
-export function createBoardReader(runOrca: RunOrca, platform: string) {
+export function createBoardReader(runOrca: RunOrca) {
   // 바뀌지 않은 항목의 기록은 다시 읽지 않는다. 화면에 보이는 항목만 남긴다.
   let cache = new Map<string, { stamp: string; events: ItemEvent[] }>()
+
+  // 워커가 일한 프로젝트는 바뀌지 않으므로 한 번 찾으면 다시 묻지 않는다. 없는 워커는 null
+  const projectOf = new Map<string, string | null>()
+
+  async function findProjects(refs: Set<string>, on: string[], signal?: AbortSignal) {
+    const { repos } = (await runOrca(['repo', 'list', ...on], signal)) as {
+      repos: { id: string; displayName: string }[]
+    }
+    const names = new Map(repos.map((repo) => [repo.id, repo.displayName]))
+    let cursor: string | null | undefined
+    do {
+      const more = cursor ? ['--cursor', cursor] : []
+      const page = (await runOrca(
+        ['orchestration', 'worker-list', ...more, ...on],
+        signal
+      )) as Workers
+      for (const { dispatchId, workspace } of page.workers) {
+        if (!refs.delete(dispatchId)) continue
+        // workspace는 「저장소 id::폴더」다. Orca에서 지운 저장소는 폴더 이름을 쓴다.
+        const [repo, path = ''] = (workspace ?? '').split('::')
+        projectOf.set(dispatchId, names.get(repo) ?? (path.split(/[\\/]/).pop() || null))
+      }
+      cursor = page.nextCursor
+    } while (cursor && refs.size)
+    for (const ref of refs) projectOf.set(ref, null)
+  }
 
   async function list(bot: Bot, args: string[], since: number, signal?: AbortSignal) {
     const on = bot.server ? ['--environment', bot.server.on] : []
@@ -116,13 +153,37 @@ export function createBoardReader(runOrca: RunOrca, platform: string) {
     const open = new Map<string, OpenTask>()
     const done = new Map<string, DoneTask>()
     const kept: typeof cache = new Map()
+    // 같은 컴퓨터의 봇들은 워커 목록을 차례로 물어, 앞에서 찾은 것을 다시 묻지 않는다.
+    const asked = new Map<string, Promise<void>>()
 
-    async function readBot(bot: Bot, computer: string) {
+    function learnProjects(items: Item[], on: string[]): Promise<void> {
+      const computer = on.join(' ')
+      const turn = (asked.get(computer) ?? Promise.resolve()).then(async () => {
+        const refs = new Set(items.flatMap(dispatches).filter((ref) => !projectOf.has(ref)))
+        // 프로젝트 이름을 몰라도 작업은 보여야 하므로 실패는 넘기고 다음 갱신에 다시 묻는다.
+        if (refs.size) await findProjects(refs, on, signal).catch(() => undefined)
+      })
+      asked.set(computer, turn)
+      return turn
+    }
+
+    function labelsOf(item: Item, computer: string | null): Labels {
+      const name = item.assignee?.kind === 'owner' ? '주인' : item.assignee?.name
+      const written = writtenProjects(item.description)
+      const worked = dispatches(item).flatMap((ref) => projectOf.get(ref) ?? [])
+      return {
+        bot: `${name ?? item.owner.name ?? '봇'}${computer ? `(${computer})` : ''}`,
+        projects: written.length ? written : [...new Set(worked)]
+      }
+    }
+
+    async function readBot(bot: Bot, computer: string | null) {
       const [openItems, doneItems] = await Promise.all([
         list(bot, [], 0, signal),
         list(bot, ['--status', 'done'], since, signal)
       ])
       const items = [...openItems, ...doneItems.filter((item) => (item.closedAt ?? 0) >= since)]
+      await learnProjects(items, bot.server ? ['--environment', bot.server.on] : [])
       // CLI를 항목마다 한 번씩 띄우므로 봇마다 네 개씩만 동시에 읽는다.
       const queue = items.values()
       const readEvents = async () => {
@@ -139,12 +200,13 @@ export function createBoardReader(runOrca: RunOrca, platform: string) {
           }
           kept.set(item.uid, entry)
           const { events } = entry
+          const labels = labelsOf(item, computer)
           if (item.status === 'done') {
             const closedAt = item.closedAt ?? item.updatedAt
             const minutes = workedMinutes(events, closedAt)
-            done.set(item.uid, { id: item.uid, title: item.title, closedAt, minutes })
+            done.set(item.uid, { id: item.uid, title: item.title, labels, closedAt, minutes })
           } else {
-            open.set(item.uid, openTask(item, events, computer, now))
+            open.set(item.uid, openTask(item, events, labels, now))
           }
         }
       }
@@ -154,12 +216,12 @@ export function createBoardReader(runOrca: RunOrca, platform: string) {
     await Promise.all(
       roster.bots.map(async (bot) => {
         const name = bot.server?.name
-        const computer = name ? (COMPUTERS[name] ?? name) : (COMPUTERS[platform] ?? '이 컴퓨터')
+        const computer = name ? (COMPUTERS[name] ?? name) : null
         try {
           await readBot(bot, computer)
         } catch (error) {
           // 다른 컴퓨터는 읽는 도중에도 끊길 수 있다. 이 컴퓨터의 실패는 숨기지 않는다.
-          if (!name || signal?.aborted) throw error
+          if (!computer || signal?.aborted) throw error
           offline.add(computer)
         }
       })

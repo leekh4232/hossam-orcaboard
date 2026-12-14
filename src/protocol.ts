@@ -7,11 +7,18 @@ export type Eta =
 
 export type StepState = 'done' | 'now' | 'left'
 
+export type Labels = {
+  /** 봇 이름. 다른 컴퓨터의 봇이면 「쭈비서(윈도우)」 */
+  bot: string
+  /** 알 수 없으면 빈 목록 */
+  projects: string[]
+}
+
 export type OpenTask = {
   id: string
   title: string
   status: 'planned' | 'in_progress' | 'waiting' | 'needs_you'
-  who: string
+  labels: Labels
   steps: { name: string; state: StepState }[]
   eta: Eta
   lateMinutes: number | null
@@ -22,7 +29,13 @@ export type OpenTask = {
   askedAt: number | null
 }
 
-export type DoneTask = { id: string; title: string; closedAt: number; minutes: number | null }
+export type DoneTask = {
+  id: string
+  title: string
+  labels: Labels
+  closedAt: number
+  minutes: number | null
+}
 
 export type Board = {
   readAt: number

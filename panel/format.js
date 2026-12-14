@@ -83,3 +83,80 @@ export function summary(board) {
       : null
   }
 }
+
+/** 「프로젝트 없음」을 고른 값. 전체는 null이다 */
+export const NO_PROJECT = ''
+/** 자동 새로고침 주기(초). 0은 끔 */
+export const PERIODS = [
+  { value: 30, label: '30초' },
+  { value: 60, label: '1분' },
+  { value: 300, label: '5분' },
+  { value: 0, label: '끔' }
+]
+
+/**
+ * 다시 열어도 유지하는 값.
+ * @typedef {{ bot: string | null, project: string | null, every: number }} View
+ */
+
+/** 저장된 값이 없거나 깨졌으면 그 값만 기본값으로 둔다 @param {unknown} stored @returns {View} */
+export function parseView(stored) {
+  const saved = /** @type {Record<string, unknown>} */ (
+    typeof stored === 'object' && stored ? stored : {}
+  )
+  return {
+    bot: typeof saved.bot === 'string' ? saved.bot : null,
+    project: typeof saved.project === 'string' ? saved.project : null,
+    every: PERIODS.find(({ value }) => value === saved.every)?.value ?? 30
+  }
+}
+
+/** @param {Board} board @param {View} view @returns {Board} */
+export function filterBoard(board, view) {
+  /** @param {{ labels: import('../src/protocol').Labels }} task */
+  const chosen = ({ labels }) =>
+    (view.bot === null || labels.bot === view.bot) &&
+    (view.project === null ||
+      (view.project === NO_PROJECT
+        ? !labels.projects.length
+        : labels.projects.includes(view.project)))
+  return { ...board, open: board.open.filter(chosen), done: board.done.filter(chosen) }
+}
+
+/**
+ * 지금 자료에 있는 봇과 프로젝트. 고른 값이 자료에서 사라져도 선택지에 남겨 조용히 바뀌지 않게 한다.
+ * @param {Board} board @param {View} view
+ * @returns {Record<'bots' | 'projects', { value: string | null, label: string }[]>}
+ */
+export function choices(board, view) {
+  const labels = [...board.open, ...board.done].map((task) => task.labels)
+  /** @param {string[]} found @param {string | null} picked */
+  const list = (found, picked) => {
+    const names = [...new Set(found)].sort((a, b) => a.localeCompare(b, 'ko'))
+    const all = [
+      { value: /** @type {string | null} */ (null), label: '전체' },
+      ...names.map((name) => ({ value: name, label: name || '프로젝트 없음' }))
+    ]
+    if (picked !== null && !names.includes(picked)) {
+      all.push({ value: picked, label: `${picked || '프로젝트 없음'} (작업 없음)` })
+    }
+    return all
+  }
+  return {
+    bots: list(
+      labels.map(({ bot }) => bot),
+      view.bot
+    ),
+    projects: list(
+      labels.flatMap(({ projects }) => (projects.length ? projects : [NO_PROJECT])),
+      view.project
+    )
+  }
+}
+
+/** 봇 이름마다 늘 같은 색 번호(0~7) @param {string} name */
+export function colorOf(name) {
+  let sum = 0
+  for (const letter of name) sum = (sum * 41 + (letter.codePointAt(0) ?? 0)) % 9973
+  return sum % 8
+}

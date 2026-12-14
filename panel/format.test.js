@@ -1,6 +1,16 @@
 // @ts-check
 import { assert, test } from 'orca/testing'
-import { duration, etaText, range, summary } from './format.js'
+import {
+  choices,
+  colorOf,
+  duration,
+  etaText,
+  filterBoard,
+  NO_PROJECT,
+  parseView,
+  range,
+  summary
+} from './format.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 
 const NOW = new Date(2026, 11, 14, 16, 22).getTime()
@@ -10,7 +20,7 @@ const task = (more) => ({
   id: '1',
   title: '작업',
   status: 'in_progress',
-  who: '팀장(맥)',
+  labels: { bot: '팀장', projects: [] },
   steps: [],
   eta: { kind: 'unknown' },
   lateMinutes: null,
@@ -54,4 +64,65 @@ test('단계가 없는 항목은 전체 진행률에서 빼고 그 수를 센다
   assert.equal(all.untimed, 2)
   assert.equal(all.end, '16:30~16:35')
   assert.equal(summary({ readAt: NOW, open: [task({})], done: [], offline: [] }).percent, null)
+})
+
+const ALL = parseView(null)
+/** @param {string} bot @param {...string} projects */
+const labels = (bot, ...projects) => ({ bot, projects })
+const eta = /** @type {const} */ ({ kind: 'range', low: 8, high: 12 })
+/** @type {import('../src/protocol').Board} */
+const mixed = {
+  readAt: NOW,
+  offline: [],
+  open: [
+    task({ id: 'a', labels: labels('팀장', 'soriamp', 'blog'), steps: [{ name: '가', state: 'done' }] }),
+    task({ id: 'b', labels: labels('비서(윈도우)', 'soriamp'), steps: [{ name: '나', state: 'now' }], eta }),
+    task({ id: 'c', labels: labels('팀장'), status: 'needs_you' })
+  ],
+  done: [{ id: 'd', title: '끝', labels: labels('팀장', 'blog'), closedAt: NOW, minutes: 1 }]
+}
+/** @param {Partial<import('./format.js').View>} view */
+const ids = (view) => {
+  const { open, done } = filterBoard(mixed, { ...ALL, ...view })
+  return [...open, ...done].map(({ id }) => id).join('')
+}
+
+test('봇과 프로젝트로 거르고, 둘을 함께 걸 수 있다', () => {
+  assert.equal(ids({}), 'abcd')
+  assert.equal(ids({ bot: '팀장' }), 'acd')
+  assert.equal(ids({ project: 'soriamp' }), 'ab')
+  assert.equal(ids({ project: 'blog' }), 'ad') // 여러 프로젝트에 걸친 작업은 양쪽에서 나온다
+  assert.equal(ids({ bot: '팀장', project: 'soriamp' }), 'a')
+  assert.equal(ids({ project: NO_PROJECT }), 'c')
+})
+
+test('거른 작업만으로 요약을 다시 계산한다', () => {
+  assert.equal(summary(mixed).percent, 50)
+  const only = summary(filterBoard(mixed, { ...ALL, bot: '비서(윈도우)' }))
+  assert.deepEqual([only.percent, only.rest.length, only.asking.length], [0, 1, 0])
+  assert.equal(only.end, '16:30~16:35')
+  assert.equal(summary(filterBoard(mixed, { ...ALL, bot: '팀장' })).end, null)
+})
+
+test('선택지는 자료에 있는 것만 보이되, 고른 값은 사라져도 남긴다', () => {
+  const { bots, projects } = choices(mixed, { ...ALL, bot: '조교' })
+  assert.deepEqual(
+    bots.map(({ label }) => label),
+    ['전체', '비서(윈도우)', '팀장', '조교 (작업 없음)']
+  )
+  assert.deepEqual(
+    projects.map(({ label }) => label),
+    ['전체', '프로젝트 없음', 'blog', 'soriamp']
+  )
+})
+
+test('저장된 값이 깨졌으면 기본값을 쓴다', () => {
+  assert.deepEqual(ALL, { bot: null, project: null, every: 30 })
+  assert.deepEqual(parseView('엉뚱한 값'), ALL)
+  assert.deepEqual(parseView({ bot: 3, project: '', every: 7 }), { ...ALL, project: NO_PROJECT })
+  assert.deepEqual(parseView({ bot: '팀장', every: 0 }), { ...ALL, bot: '팀장', every: 0 })
+})
+
+test('지금 있는 봇들의 색이 서로 다르다', () => {
+  assert.equal(new Set(['개발팀장', '쭈조교', '쭈비서(윈도우)', '주인'].map(colorOf)).size, 4)
 })

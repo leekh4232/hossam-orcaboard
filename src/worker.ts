@@ -4,7 +4,7 @@ import { createBoardReader } from './board'
 import { runOrca } from './cli'
 
 export default function activate(orca: OrcaWorkerApi): void {
-  const readBoard = createBoardReader(runOrca, process.platform)
+  const readBoard = createBoardReader(runOrca)
   orca.panels.handle('board.read', (_input, { signal }) => readBoard(Date.now(), signal))
 
   orca.commands.register('open', async () => {

@@ -22,6 +22,5 @@ declare module 'node:path' {
 }
 declare const process: {
   execPath: string
-  platform: string
   env: Record<string, string | undefined>
 }
