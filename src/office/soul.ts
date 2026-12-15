@@ -192,8 +192,12 @@ export const EXAMPLE_SECTIONS: GuideSection[] = [
 const fill = (line: string, n: GuideNumbers) =>
   line.replace(/\{(warn5h|warnWeekly|workerLimit)\}/g, (_all, key: 'warn5h' | 'warnWeekly' | 'workerLimit') => String(n[key]))
 
+/** 워커 기준이 0(제한 없음, 0.8.6)이면 {workerLimit}이 든 줄은 지침에 넣지 않는다. 「0개를 넘기지 않음」이 되기 때문이다 */
+const lines = (list: string[], n: GuideNumbers) =>
+  list.filter((l) => n.workerLimit > 0 || !l.includes('{workerLimit}')).map((l) => fill(l, n))
+
 export function sections(n: GuideNumbers): Section[] {
-  return (n.sections ?? EXAMPLE_SECTIONS).map((s) => ({ title: s.title, chief: s.chief.map((l) => fill(l, n)), lead: s.lead.map((l) => fill(l, n)) }))
+  return (n.sections ?? EXAMPLE_SECTIONS).map((s) => ({ title: s.title, chief: lines(s.chief, n), lead: lines(s.lead, n) }))
 }
 
 /** 역할에 맞는 지침 본문(마크다운). 구간 표시는 붙이지 않음 */

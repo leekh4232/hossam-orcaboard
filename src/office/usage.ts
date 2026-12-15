@@ -41,7 +41,8 @@ export function buildUsage(account: RawAccount, workers: number, settings: Usage
   const warnings = meters
     .filter((m) => m.warn)
     .map((m) => `${m.agent} ${m.window} ${m.usedPercent}% (기준 ${m.limit}%)`)
-  if (workers > settings.workerLimit) warnings.push(`일하는 워커 ${workers}개 (기준 ${settings.workerLimit}개)`)
+  // 기준 0은 제한 없음(0.8.6): 워커 수 경고를 내지 않는다
+  if (settings.workerLimit > 0 && workers > settings.workerLimit) warnings.push(`일하는 워커 ${workers}개 (기준 ${settings.workerLimit}개)`)
   return { meters, missing, workers, workerLimit: settings.workerLimit, warnings, readAt: now }
 }
 
@@ -77,7 +78,7 @@ export function newAlerts(usage: Usage, sent: Record<string, number>): { keys: R
     keys[key] = mark
     if (sent[key] !== mark) messages.push(`${m.agent} ${m.window} 사용량 ${m.usedPercent}% (기준 ${m.limit}%)`)
   }
-  if (usage.workers > usage.workerLimit) {
+  if (usage.workerLimit > 0 && usage.workers > usage.workerLimit) {
     keys.workers = 1
     if (sent.workers !== 1) messages.push(`일하는 워커 ${usage.workers}개 (기준 ${usage.workerLimit}개)`)
   }

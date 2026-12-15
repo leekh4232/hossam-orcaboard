@@ -72,3 +72,14 @@ test('알림은 같은 창에서 한 번만', () => {
   const next = buildUsage({ rateLimits: { claude: { session: { usedPercent: 85, resetsAt: NOW + 99 } } } }, 0, SETTINGS, NOW)
   assert.equal(newAlerts(next, first.keys).messages.length, 1)
 })
+
+test('워커 기준 0은 제한 없음: 워커가 많아도 경고와 알림을 내지 않고, 4면 그대로 알림', () => {
+  const off = buildUsage({ rateLimits: {} }, 9, { ...SETTINGS, workerLimit: 0 }, NOW)
+  assert.deepEqual(off.warnings, [])
+  assert.equal(off.workerLimit, 0)
+  assert.deepEqual(newAlerts(off, {}).messages, [])
+  assert.equal(statusText(off, 0).tone, 'neutral')
+  const on = buildUsage({ rateLimits: {} }, 5, SETTINGS, NOW)
+  assert.deepEqual(on.warnings, ['일하는 워커 5개 (기준 4개)'])
+  assert.deepEqual(newAlerts(on, {}).messages, ['일하는 워커 5개 (기준 4개)'])
+})

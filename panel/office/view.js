@@ -263,3 +263,9 @@ export function toggle(list, key, on) {
 export function errorText(error) {
   return error instanceof Error ? error.message : String(error)
 }
+
+/** 일하는 워커 계기판의 글과 넘침 여부. 기준 0은 제한 없음(0.8.6)이라 수만 적는다 */
+export function workerCount(workers, limit) {
+  if (!(limit > 0)) return { text: `${workers}개`, warn: false }
+  return { text: `${workers}개 / 기준 ${limit}개`, warn: workers > limit }
+}

@@ -86,3 +86,10 @@ test('가져오기가 끝나기 전에는 사무실 쪽의 저장소 읽기가 �
   await reading
   assert.deepEqual(order, ['get', 'done'])
 })
+
+test('HOM에서 고른 워커 기준 0도 값 그대로 가져옴', async () => {
+  const files = { [`${ROOT}/local.hossam-office-manager/settings.json`]: { text: JSON.stringify({ workerLimit: 0 }), at: 10 } }
+  const store = fakeStore()
+  await importOfficeData(store.api, 1000, ROOT, fakeFs(files))
+  assert.deepEqual([...store.settings], [['workerLimit', 0]])
+})

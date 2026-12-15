@@ -82,3 +82,11 @@ test('쓰기 허용: 봇 홈 바로 아래 SOUL.md가 아니면 파일을 보기
     assert.match((await soulRefusal(path, bots, ids)) ?? '', /SOUL.md만/, path)
   }
 })
+
+test('워커 기준 0이면 {workerLimit}이 든 지침 줄을 빼고 나머지는 그대로 둠', () => {
+  const sections = [{ title: '워커', chief: [], lead: ['코드는 워커에게 맡김', '워커는 {workerLimit}개를 넘기지 않음'] }]
+  const off = guideText('팀장', { ...N, workerLimit: 0, sections })
+  assert.equal(off, '## 사무실 지침(팀장)\n\n### 워커\n\n- 코드는 워커에게 맡김')
+  assert.ok(!/0개/.test(guideText('팀장', { ...N, workerLimit: 0 })))
+  assert.match(guideText('팀장', { ...N, sections }), /- 워커는 4개를 넘기지 않음/)
+})

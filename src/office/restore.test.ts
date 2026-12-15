@@ -29,3 +29,13 @@ test('자동화는 언제나 꺼진 채로 만듦', () => {
   assert.equal(args.at(-1), '--disabled')
   assert.ok(!args.includes('--enabled'))
 })
+
+test('설정 되돌리기: 워커 기준 0도 값으로 다룸', async () => {
+  const settings: Record<string, unknown> = { workerLimit: 0 }
+  const ok = await undoStep({ type: 'setting', key: 'workerLimit', before: 4, after: 0 }, ctx(settings) as never)
+  assert.equal(ok.ok, true)
+  assert.equal(settings.workerLimit, 4)
+  const back: Record<string, unknown> = { workerLimit: 4 }
+  await undoStep({ type: 'setting', key: 'workerLimit', before: 0, after: 4 }, ctx(back) as never)
+  assert.equal(back.workerLimit, 0)
+})

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { afterSave, agoText, changedLabels, draftOf, editOf, memoryLines, restoreDraft, splitSoul, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, orNull, projectGuard, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle } from './view.js'
+import { afterSave, agoText, changedLabels, draftOf, editOf, memoryLines, restoreDraft, splitSoul, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, orNull, projectGuard, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle, workerCount } from './view.js'
 
 const CATALOG = {
   agents: {
@@ -107,4 +107,10 @@ test('0.8.0 봇 상세: SOUL.md 지침 구간 나누기, MEMORY.md 줄 지우기
   assert.deepEqual([moved.edit.soul, moved.edit.lost], ['z', '초안'])
   assert.deepEqual(restoreDraft(d, { ...draft, bot: '남' }).edit, editOf(d))
   assert.deepEqual(restoreDraft(d, null).edit, editOf(d))
+})
+
+test('일하는 워커 계기판: 기준 0이면 수만, 넘으면 warn', () => {
+  assert.deepEqual(workerCount(9, 0), { text: '9개', warn: false })
+  assert.deepEqual(workerCount(5, 4), { text: '5개 / 기준 4개', warn: true })
+  assert.deepEqual(workerCount(4, 4), { text: '4개 / 기준 4개', warn: false })
 })

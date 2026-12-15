@@ -3,6 +3,7 @@
 // 자료는 모두 워커에 물어서 받는다. 바꾼 것은 「변경 기록」(모든 탭 오른쪽 위)에 남고 거기서 되돌린다.
 // 화면은 상태가 바뀔 때 #main을 통째로 다시 그린다. 글 입력은 상태만 바꾸고 다시 그리지 않아 초점을 잃지 않는다.
 import {
+  workerCount,
   afterSave,
   changedLabels,
   draftOf,
@@ -34,6 +35,12 @@ import {
   TABS,
   toggle
 } from './view.js'
+
+/** 일하는 워커 계기판. 기준이 0이면 수만 보이고 넘침 표시를 하지 않는다 @param {number} workers @param {number} limit */
+function workerMeter(workers, limit) {
+  const { text, warn } = workerCount(workers, limit)
+  return el('div', { class: `meter${warn ? ' warn' : ''}` }, el('span', {}, '일하는 워커'), el('span', {}, text))
+}
 
 /** 화면에 적을 AI 이름(src/office/profile.ts의 agentLabel과 같음) */
 const agentLabel = (agent) => ({ claude: 'Claude', codex: 'Codex' })[agent] ?? agent
@@ -848,7 +855,7 @@ function workersView() {
           {},
           u.warnings.length ? el('div', { class: 'box warn' }, el('strong', {}, `경고 ${u.warnings.length}건`), el('p', { class: 'small' }, u.warnings.join(' · '))) : el('p', { class: 'muted' }, '기준을 넘은 사용량과 워커가 없습니다'),
           u.meters.map((m) => el('div', { class: `meter${m.warn ? ' warn' : ''}` }, el('span', {}, `${m.agent} ${m.window}`), el('span', {}, `${m.usedPercent}%`))),
-          el('div', { class: `meter${u.workers > u.workerLimit ? ' warn' : ''}` }, el('span', {}, '일하는 워커'), el('span', {}, `${u.workers}개 / 기준 ${u.workerLimit}개`))
+          workerMeter(u.workers, u.workerLimit)
         )
       : el('p', { class: 'muted' }, '읽는 중'),
     el('div', { class: 'head', style: 'margin-top:16px' }, el('h2', {}, '끝난 워커 정리'), button(`고른 ${state.cleanupSel.length}개 정리`, () => act('워커 정리', () => orca.plugin.request('cleanup.apply', { ids: state.cleanupSel }, LONG), async () => { state.cleanupSel = []; await loaders.workers() }), { disabled: state.cleanupSel.length === 0 })),
