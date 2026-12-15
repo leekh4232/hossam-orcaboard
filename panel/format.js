@@ -64,24 +64,14 @@ export function answerText(at) {
 }
 
 /**
- * 덧글을 복사한 뒤 보일 글. 붙여 넣을 곳을 알려 준다
- * @param {import('../src/protocol').AnswerAt | null} at @param {boolean} opened 카드나 대화를 열었는지
+ * 작업 상자를 눌렀을 때 할 일. 대시보드 단추는 타임라인만 열고, 그 밖은 이 컴퓨터의 작업이면 맡은 봇의 대화를 연다
+ * @param {string | undefined} button 누른 단추의 data-action. 단추 밖을 눌렀으면 undefined
+ * @param {import('../src/protocol').AnswerAt | null} at 대화를 열 곳
+ * @returns {'timeline' | 'chat' | null}
  */
-export function copiedText(at, opened) {
-  const where = at?.kind === 'chat' ? '대화' : '항목 카드'
-  if (opened) return `복사했습니다. 열린 ${where}에 붙여 넣어 보내세요`
-  if (at?.kind === 'computer') return `복사했습니다. ${at.name}에서 그 ${where}에 붙여 넣어 보내세요`
-  return `복사했습니다. 봇의 ${where}에 붙여 넣어 보내세요`
-}
-
-/**
- * 완료 단추를 쓸 수 없는 까닭. 쓸 수 있으면 null
- * @param {import('../src/protocol').AnswerAt | null} at
- */
-export function doneBlocked(at) {
-  if (at?.kind === 'item') return null
-  if (at?.kind === 'computer') return `${at.name}의 작업은 여기서 열 수 없어 ${at.name}에서 완료해야 합니다`
-  return '이 작업의 카드를 찾지 못해 여기서 완료할 수 없습니다'
+export function cardPress(button, at) {
+  if (button === 'timeline') return 'timeline'
+  return at?.kind === 'item' || at?.kind === 'chat' ? 'chat' : null
 }
 
 /** @param {import('../src/protocol').OfflineComputer} computer @param {number} now */

@@ -213,7 +213,7 @@ test('상자와 팝업은 같은 시각에 계산한 같은 값을 쓴다', asyn
     if (line.startsWith('bot item show')) return { events: EVENTS.slice(0, 2) }
     return { repos: [], workers: [] }
   }
-  const board = await createBoardReader(run, new Map(), known)(at(8))
+  const board = await createBoardReader(run, known)(at(8))
   const seen = known.tasks.get('u1')
   assert.ok(seen)
   const detail = buildDetail(seen.task, null, seen.events, [], seen.readAt)

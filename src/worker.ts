@@ -1,13 +1,11 @@
 // 패널과 탭이 물을 때만 자료를 읽는다. 화면을 닫으면 읽기도 멈춘다.
-// 예외는 작업 현황에서 연 카드의 답을 기다리는 comeback뿐이고, 그 봇 화면을 떠나면 멈춘다.
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { createAvatarReader } from './avatars'
-import { createBoardReader, openAsking, type Asking, type Known } from './board'
-import { copyText, findAssets, openUrl, runOrca } from './cli'
-import { createComeback } from './comeback'
+import { createBoardReader, openChat, type Known, type Talking } from './board'
+import { findAssets, openUrl, runOrca } from './cli'
 import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { createFinder } from './find'
 import { createCloseWatch, currentPlace, findPluginKey, goTo, openTab, type Place } from './tab'
@@ -30,26 +28,16 @@ const FILES: Files = {
 const PROJECTS = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')
 
 export default function activate(orca: OrcaWorkerApi): void {
-  const asking: Asking = new Map()
   const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
-  const commenting: Asking = new Map()
-  const readBoard = createBoardReader(runOrca, asking, known, commenting)
+  const talking: Talking = new Map()
+  const readBoard = createBoardReader(runOrca, known, talking)
   let cameFrom: Place | null = null
 
   const openBoard = async () => {
     await runOrca(['plugin', 'open', await findPluginKey(runOrca), '--panel', 'board'])
   }
-  const comeback = createComeback({
-    run: runOrca,
-    tabFolder: TAB_FOLDER,
-    openBoard,
-    stayAwake: () => orca.storage.get('view')
-  })
 
-  orca.panels.handle('board.read', (_input, { panel, signal }) => {
-    comeback.boardSeen(panel.id)
-    return readBoard(Date.now(), signal)
-  })
+  orca.panels.handle('board.read', (_input, { signal }) => readBoard(Date.now(), signal))
 
   // 느리거나 실패해도 작업 목록을 막지 않도록 따로 읽는다.
   const readUsage = createUsageReader(runOrca)
@@ -58,39 +46,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   const readAvatar = createAvatarReader(join(homedir(), '.orca', 'bots'), findAssets())
   orca.panels.handle('avatar.read', ({ id }) => readAvatar(id))
 
-  // 카드나 대화로 옮겨 가며 패널이 닫힐 수 있으므로, 패널이 닫히면 멈추는 signal을 넘기지 않는다.
-  orca.panels.handle('asking.open', async ({ id }, { panel }) => {
-    comeback.stop()
-    const since = Date.now()
-    const target = asking.get(id)
-    await openAsking(runOrca, openUrl, asking, id)
-    // 답을 기다리는 일은 패널의 요청과 따로 돈다. 돌아오지 못해도 알릴 화면이 없어 기록만 남긴다.
-    // 일하는 대화는 처음부터 기다리지 않으므로 지켜보면 바로 돌아와 버린다.
-    if (target && !('working' in target && target.working)) {
-      comeback.watch(target, panel.id, since).catch((error) => orca.log(`작업 현황으로 돌아오지 못함: ${error}`))
-    }
-    return null
-  })
-
-  // 플러그인은 항목을 쓰지 않는다(CLI는 봇 자신의 대화에서만 항목에 씀). 덧글은 주인이 쓴 글을 복사해
-  // 항목 카드나 대화를 열어 주고, 완료는 카드만 열어 준다. 붙여 넣고 누르는 것은 주인이 Orca 화면에서 한다.
-  // 답을 기다리는 일이 아니므로 돌아오기는 지켜보지 않는다.
-  const MISSING = '지금 남은 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.'
-  orca.panels.handle('comment.copy', async ({ id, text }) => {
-    if (typeof text !== 'string' || !text.trim()) throw new Error('덧글이 비어 있습니다.')
-    if (text.length > 20_000) throw new Error('덧글이 너무 깁니다. 2만 자 안으로 줄여 주세요.')
-    await copyText(text)
-    // 다른 컴퓨터의 작업은 여기서 열 수 없어 복사만 한다.
-    if (typeof id !== 'string' || !commenting.has(id)) return { opened: false }
-    comeback.stop()
-    await openAsking(runOrca, openUrl, commenting, id, MISSING)
-    return { opened: true }
-  })
-  orca.panels.handle('card.open', async ({ id }) => {
-    const target = typeof id === 'string' ? commenting.get(id) : undefined
-    if (!target || !('item' in target)) throw new Error(MISSING)
-    comeback.stop()
-    await openAsking(runOrca, openUrl, commenting, id, MISSING)
+  // 플러그인은 항목을 쓰지 않는다(CLI는 봇 자신의 대화에서만 항목에 씀). 카드를 누르면 맡은 봇의 대화만 열어 준다.
+  // 대화를 열면 봇의 홈 작업 공간으로 옮겨 가 오른쪽 사이드바가 다른 탭으로 바뀌므로, 대시보드처럼 패널을 다시 연다(tab.ts의 openTab).
+  // 대화로 옮겨 가며 패널이 닫힐 수 있으므로, 패널이 닫히면 멈추는 signal을 넘기지 않는다.
+  orca.panels.handle('chat.open', async ({ id }) => {
+    await openChat(runOrca, talking, id, '지금 남은 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+    await openBoard()
     return null
   })
 
@@ -131,7 +92,6 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('task.open', async ({ id }) => {
     await finder.check(id)
-    comeback.stop()
     const place = await currentPlace(runOrca, TAB_FOLDER).catch(() => null)
     if (place !== 'tab') cameFrom = place
     await mkdir(TAB_FOLDER, { recursive: true })
@@ -149,7 +109,6 @@ export default function activate(orca: OrcaWorkerApi): void {
     return null
   })
   orca.commands.register('open', () => {
-    comeback.stop()
     return openBoard()
   })
 }

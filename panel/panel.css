@@ -299,18 +299,14 @@ dl dt,
 .task.openable {
   cursor: pointer;
 }
-.task.openable:hover {
+.task.openable:hover,
+.task.openable:has(.title-button:focus-visible) {
   border-color: var(--orca-muted-foreground);
 }
-.task.asking.openable:hover {
+.task.asking.openable:hover,
+.task.asking.openable:has(.title-button:focus-visible) {
   border-color: var(--warn);
   background: color-mix(in srgb, var(--warn-line) 12%, var(--orca-card));
-}
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
 }
 .open-button {
   padding: 3px 10px;
@@ -327,9 +323,11 @@ dl dt,
 .open-button[aria-disabled] {
   cursor: default;
 }
-/* 쓸 수 없는 단추. 까닭은 툴팁으로 보인다. */
-.open-button[title][aria-disabled] {
-  opacity: 0.5;
+/* 카드 둘째 줄(봇·프로젝트)의 오른쪽 끝. 줄이 넘치면 다음 줄의 오른쪽 끝으로 간다. */
+.labels .dashboard {
+  margin-left: auto;
+  padding: 1px 8px;
+  font-size: 12px;
 }
 .elsewhere,
 .open-result {
@@ -569,25 +567,4 @@ dl dt,
   font-size: 12px;
   color: var(--orca-muted-foreground);
   font-variant-numeric: tabular-nums;
-}
-/* 덧글 칸. 좁은 사이드바에서도 카드 폭을 넘지 않는다. */
-.comment-box {
-  margin-top: 8px;
-}
-.comment-text {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 56px;
-  padding: 6px 8px;
-  border: 1px solid var(--orca-border);
-  border-radius: 6px;
-  font: inherit;
-  color: inherit;
-  background: var(--orca-background, transparent);
-  resize: vertical;
-}
-.comment-text:focus-visible {
-  outline: 2px solid var(--orca-ring);
-  outline-offset: 1px;
 }

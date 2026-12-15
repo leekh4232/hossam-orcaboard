@@ -2,10 +2,9 @@
 import { assert, test } from 'orca/testing'
 import {
   answerText,
+  cardPress,
   choices,
   colorOf,
-  copiedText,
-  doneBlocked,
   duration,
   etaText,
   filterBoard,
@@ -35,7 +34,7 @@ const task = (more) => ({
   question: null,
   askedAt: null,
   answerAt: null,
-  commentAt: { kind: 'item' },
+  chatAt: { kind: 'item' },
   ai: { computer: null, runners: [], unread: false },
   ...more
 })
@@ -192,19 +191,14 @@ test('일하는 대화는 남은 작업 수에 넣고, 진행률과 예상 시�
   assert.ok(choices(board, ALL).bots.some(({ value }) => value === '조교'))
 })
 
-test('덧글을 복사한 뒤 붙여 넣을 곳을 알린다', () => {
-  assert.equal(copiedText({ kind: 'item' }, true), '복사했습니다. 열린 항목 카드에 붙여 넣어 보내세요')
-  assert.equal(copiedText({ kind: 'chat' }, true), '복사했습니다. 열린 대화에 붙여 넣어 보내세요')
-  assert.equal(
-    copiedText({ kind: 'computer', name: '윈도우' }, false),
-    '복사했습니다. 윈도우에서 그 항목 카드에 붙여 넣어 보내세요'
-  )
-  assert.match(copiedText({ kind: 'none' }, false), /봇의 항목 카드에/)
-})
-
-test('여기서 열 수 있는 항목만 완료 단추를 쓴다', () => {
-  assert.equal(doneBlocked({ kind: 'item' }), null)
-  assert.match(doneBlocked({ kind: 'chat' }) ?? '', /완료할 수 없습니다/)
-  assert.match(doneBlocked({ kind: 'computer', name: '윈도우' }) ?? '', /윈도우에서 완료해야/)
-  assert.match(doneBlocked(null) ?? '', /완료할 수 없습니다/)
+test('상자를 누르면 맡은 봇의 대화를 열고, 대시보드 단추는 타임라인만 연다', () => {
+  assert.equal(cardPress(undefined, { kind: 'item' }), 'chat')
+  assert.equal(cardPress(undefined, { kind: 'chat' }), 'chat')
+  assert.equal(cardPress('chat', { kind: 'item' }), 'chat')
+  // 대시보드 단추를 누른 것이 상자까지 전해져도 대화는 열지 않는다.
+  assert.equal(cardPress('timeline', { kind: 'item' }), 'timeline')
+  assert.equal(cardPress('timeline', { kind: 'computer', name: '윈도우' }), 'timeline')
+  assert.equal(cardPress(undefined, { kind: 'computer', name: '윈도우' }), null)
+  assert.equal(cardPress(undefined, { kind: 'none' }), null)
+  assert.equal(cardPress(undefined, null), null)
 })

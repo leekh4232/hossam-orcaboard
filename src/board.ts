@@ -1,4 +1,4 @@
-// 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 답하거나 덧글을 쓸 곳을 여는 openAsking만 예외다.
+// 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 봇의 대화를 여는 openChat만 예외다.
 import type { RunOrca } from './cli'
 import type { Ai, AnswerAt, Board, DoneTask, Labels, OpenTask, Runner, WaitingChat, WorkingChat } from './protocol'
 import type { DispatchLink, Owners } from './detail'
@@ -40,15 +40,6 @@ type Settings = {
 type Ask = { questions?: { prompt?: string }[] }
 
 /**
- * 마지막으로 읽은, 답을 기다리는 일과 일하는 대화 가운데 이 컴퓨터에서 열 수 있는 것. 열쇠는 화면에 보낸 id.
- * working은 답을 기다리지 않는 대화라 연 뒤 답했는지 지켜보지 않는다
- */
-export type Asking = Map<
-  string,
-  { botId: string; item: number } | { botId: string; chatId: string; working?: boolean }
->
-
-/**
  * 마지막으로 읽은 남은 작업과 이번 주 끝낸 작업. 탭이 상자와 같은 자료, 같은 시각으로 계산하게 한다.
  * 끝낸 작업의 task는 끝난 시각으로 계산한 것이다.
  */
@@ -59,6 +50,12 @@ export type Known = {
   away: Map<string, string>
 }
 
+/**
+ * 마지막으로 읽은 남은 작업과 답을 기다리는 대화 가운데 이 컴퓨터에서 대화를 열 수 있는 것. 열쇠는 화면에 보낸 id.
+ * chatId는 항목을 만든 대화. 모르면 null이고 그 봇의 홈 대화를 연다
+ */
+export type Talking = Map<string, { botId: string; chatId: string | null }>
+
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 type Agents = {
@@ -66,7 +63,7 @@ type Agents = {
   truncated?: boolean
 }
 
-type Chat = { id: string; title: string | null; lastAsked?: string | null }
+type Chat = { id: string; title: string | null; lastAsked?: string | null; home?: boolean }
 
 const COMPUTERS: Record<string, string> = { windows: '윈도우', mac: '맥' }
 
@@ -188,40 +185,36 @@ function openTask(
     question: item.status === 'needs_you' ? questionOf(item, events) : null,
     askedAt: item.status === 'needs_you' ? askedAt(events) : null,
     answerAt: item.status === 'needs_you' ? answerAt(item, computer) : null,
-    commentAt: answerAt(item, computer),
+    chatAt: answerAt(item, computer),
     ai
   }
 }
 
 /**
- * 답할 카드나 대화를 Orca 화면에 연다.
- * 패널은 화면에 보낸 id만 보낸다. 주소와 명령에 넣는 값은 모두 마지막으로 읽은 자료에서 꺼낸다.
+ * 작업을 맡은 봇의 대화를 Orca 가운데 화면에 연다. 항목을 만든 대화를 모르면 그 봇의 홈 대화를 연다.
+ * 패널은 화면에 보낸 id만 보낸다. 명령에 넣는 값은 모두 마지막으로 읽은 자료에서 꺼낸다.
  */
-export async function openAsking(
-  runOrca: RunOrca,
-  openUrl: (url: string) => Promise<void>,
-  asking: Asking,
-  id: unknown,
-  missing = '지금 답을 기다리는 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.'
-): Promise<void> {
-  const target = typeof id === 'string' ? asking.get(id) : undefined
+export async function openChat(runOrca: RunOrca, talking: Talking, id: unknown, missing: string): Promise<void> {
+  const target = typeof id === 'string' ? talking.get(id) : undefined
   if (!target) throw new Error(missing)
-  // 항목 화면을 여는 CLI 명령은 없어서 Orca 주소를 쓴다.
-  if ('item' in target) return openUrl(`orca://bot/${target.botId}?botItem=${target.item}`)
-  const { focused } = (await runOrca([
-    'bot', 'chats', 'open', target.chatId, '--bot', target.botId, '--focus'
-  ])) as { focused?: boolean }
+  const { botId } = target
+  let chatId = target.chatId
+  if (!chatId) {
+    const { chats } = (await runOrca(['bot', 'chats', '--bot', botId])) as { chats: Chat[] }
+    chatId = chats.find((chat) => chat.home)?.id ?? null
+    if (!chatId) throw new Error('이 봇의 홈 대화를 찾지 못했습니다.')
+  }
+  const { focused } = (await runOrca(['bot', 'chats', 'open', chatId, '--bot', botId, '--focus'])) as {
+    focused?: boolean
+  }
   if (!focused) throw new Error('대화를 열었지만 화면 앞으로 가져오지 못했습니다. 봇의 탭에서 확인하세요.')
 }
 
-/**
- * @param commenting 덧글을 쓸 항목 카드와 대화. 주인 덧글은 Orca 화면에서만 쓸 수 있어 쓸 곳을 열어 준다
- */
+/** @param talking 카드를 누르면 열 봇의 대화 */
 export function createBoardReader(
   runOrca: RunOrca,
-  asking: Asking = new Map(),
   known: Known = { tasks: new Map(), owners: new Map(), away: new Map() },
-  commenting: Asking = new Map()
+  talking: Talking = new Map()
 ) {
   // 바뀌지 않은 항목의 기록은 다시 읽지 않는다. 화면에 보이는 항목만 남긴다.
   let cache = new Map<string, { stamp: string; events: ItemEvent[] }>()
@@ -364,8 +357,7 @@ export function createBoardReader(
     const since = weekStart(now)
     const open = new Map<string, OpenTask>()
     const done = new Map<string, DoneTask>()
-    const openable: Asking = new Map()
-    const writable: Asking = new Map()
+    const talkable: Talking = new Map()
     const tasks: Known['tasks'] = new Map()
     const owners: Owners = new Map()
     const doneBy = new Map<string, DoneTask[]>()
@@ -478,12 +470,9 @@ export function createBoardReader(
             }
             const on = bot.server ? ['--environment', bot.server.on] : []
             tasks.set(item.uid, { task, item, events, on, readAt: now })
-            const { number, owner } = item
-            if (task.answerAt?.kind === 'item' && owner.botId) {
-              openable.set(item.uid, { botId: owner.botId, item: number })
-            }
-            if (task.commentAt?.kind === 'item' && owner.botId) {
-              writable.set(item.uid, { botId: owner.botId, item: number })
+            const { owner } = item
+            if (task.chatAt.kind === 'item' && owner.botId) {
+              talkable.set(item.uid, { botId: owner.botId, chatId: item.chat?.id ?? null })
             }
           }
         }
@@ -525,8 +514,7 @@ export function createBoardReader(
         // 항목으로 보이는 일을 대화로 한 번 더 세지 않는다.
         if (working && (busyChats.has(chat.id) || busyBots.has(bot.id))) continue
         const id = `chat:${chat.id}`
-        if (!computer) openable.set(id, { botId: bot.id, chatId: chat.id, ...(working && { working }) })
-        if (!computer && working) writable.set(id, { botId: bot.id, chatId: chat.id, working })
+        if (!computer) talkable.set(id, { botId: bot.id, chatId: chat.id })
         const labels = { bot: botLabel(bot.name, computer), botId: computer ? null : bot.id, projects: [] }
         const answerAt: AnswerAt = computer ? { kind: 'computer', name: computer } : { kind: 'chat' }
         // 대화는 Orca가 AI 이름만 알려 준다. 모델과 추론 강도는 모른다.
@@ -537,10 +525,8 @@ export function createBoardReader(
       }
     }
     cache = kept
-    asking.clear()
-    for (const [id, target] of openable) asking.set(id, target)
-    commenting.clear()
-    for (const [id, target] of writable) commenting.set(id, target)
+    talking.clear()
+    for (const [id, target] of talkable) talking.set(id, target)
     known.tasks = tasks
     known.owners = owners
     known.away = new Map()

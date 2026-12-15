@@ -41,7 +41,7 @@ function setup() {
   // Orca를 다시 켜면 worker가 기억하던 것이 모두 사라진다.
   const start = () => {
     const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
-    const readBoard = createBoardReader(run, new Map(), known)
+    const readBoard = createBoardReader(run, known)
     return { readBoard, ...createFinder(readBoard, known, () => state.now) }
   }
   return { state, start }

@@ -20,3 +20,22 @@ test('패널과 타임라인 탭이 부르는 요청을 worker가 모두 받는�
     for (const name of asked) assert.ok(handled.has(name), `${file}: ${name}`)
   }
 })
+
+// 0.6.0에서 덧글·재개 요청·상태 보고 요청·완료와 항목 카드 열기를 지우고, 카드를 누르면 대화를 연다.
+test('지운 요청은 받지도 부르지도 않고, 카드는 chat.open으로 대화를 연다', async () => {
+  const handled = new Set<string>()
+  const orca = {
+    panels: { handle: (name: string) => void handled.add(name), post: () => undefined },
+    commands: { register: () => undefined },
+    storage: { get: async () => null },
+    log: () => undefined
+  }
+  activate(orca as unknown as OrcaWorkerApi)
+  const code = await readFile(decodeURIComponent(new URL('../panel/panel.js', import.meta.url).pathname), 'utf8')
+  for (const name of ['comment.copy', 'card.open', 'asking.open']) {
+    assert.ok(!handled.has(name), name)
+    assert.ok(!code.includes(`'${name}'`), name)
+  }
+  assert.ok(handled.has('chat.open'))
+  assert.match(code, /plugin\.request\('chat\.open'/)
+})

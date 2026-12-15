@@ -18,7 +18,7 @@ export type Labels = {
   projects: string[]
 }
 
-/** 답할 곳. item은 항목 카드, chat은 대화를 이 컴퓨터에서 연다. computer면 그 컴퓨터에서 봐야 한다 */
+/** 대화를 열 곳. item은 항목을 맡은 봇의 대화, chat은 그 대화를 이 컴퓨터에서 연다. computer면 그 컴퓨터에서 봐야 한다 */
 export type AnswerAt =
   | { kind: 'item' }
   | { kind: 'chat' }
@@ -40,8 +40,8 @@ export type OpenTask = {
   askedAt: number | null
   /** 답을 기다리는 일이 아니면 null */
   answerAt: AnswerAt | null
-  /** 덧글을 쓸 항목 카드를 열 곳. 주인 덧글은 Orca의 항목 카드에서만 쓸 수 있다 */
-  commentAt: AnswerAt
+  /** 카드를 누르면 맡은 봇의 대화를 열 곳 */
+  chatAt: AnswerAt
   ai: Ai
 }
 
@@ -228,12 +228,8 @@ declare module 'orca' {
     /** 탭에서 보기 전의 화면으로 돌아간다. 돌아갈 곳을 모르면 canReturn이 false다 */
     'task.return': { input: null; output: null }
     'task.canReturn': { input: null; output: boolean }
-    /** 답을 기다리는 항목의 카드나 기다리는 대화를 Orca 화면에 연다. 실패하면 까닭을 던진다 */
-    'asking.open': { input: { id: string }; output: null }
-    /** 덧글을 클립보드에 복사하고, 이 컴퓨터의 작업이면 붙여 넣을 항목 카드나 대화를 연다. opened는 열었는지 */
-    'comment.copy': { input: { id: string; text: string }; output: { opened: boolean } }
-    /** 주인이 완료할 수 있게 이 컴퓨터의 항목 카드를 연다. 대화 작업은 받지 않는다 */
-    'card.open': { input: { id: string }; output: null }
+    /** 작업을 맡은 봇의 대화를 가운데 화면에 연다. 항목은 그 항목을 만든 대화, 모르면 봇의 홈 대화. 실패하면 까닭을 던진다 */
+    'chat.open': { input: { id: string }; output: null }
   }
   interface PluginPanelEvents {
     /** 열려 있는 탭이 보여 줄 작업이 바뀜 */
