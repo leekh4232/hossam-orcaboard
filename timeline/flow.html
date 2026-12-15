@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>작업 흐름</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="timeline.css" />
+    <link rel="stylesheet" href="flow.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>남은 작업의 흐름</h1>
+        <p id="meta" class="muted">읽는 중</p>
+      </div>
+    </header>
+    <p id="lost" class="warn" role="status" hidden>대시보드 서버와 연결이 끊겼습니다. 작업 현황 패널에서 「흐름 보기」 단추를 다시 눌러 주세요.</p>
+    <p id="problem" class="warn" role="status"></p>
+    <main id="flow" hidden></main>
+    <script type="module" src="flow.js"></script>
+  </body>
+</html>

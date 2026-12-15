@@ -106,14 +106,17 @@ export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) =
   const api: Api = {
     'avatar.read': async (input) => avatarRead(idOf(input)),
     'task.read': (input, signal) => taskRead(idOf(input), signal),
-    'task.usage': (input, signal) => taskUsage(idOf(input), signal)
+    'task.usage': (input, signal) => taskUsage(idOf(input), signal),
+    // 흐름 보기가 읽는다. 패널과 같은 자료다
+    'board.read': (_input, signal) => readBoard(Date.now(), signal)
   }
 
   // 대시보드는 Orca 내장 브라우저 탭에 연다. 서버는 탭이 닫히면(연결이 모두 끊기고 10초 뒤) 스스로 꺼진다.
-  let dashboard: { server: Dashboard; tab: BrowserTab | null } | null = null
+  // 흐름 보기(flow)도 같은 서버로 따로 탭을 연다. 두 탭이 모두 닫히면 서버가 꺼진다.
+  let dashboard: { server: Dashboard; tab: BrowserTab | null; flow: BrowserTab | null } | null = null
   async function startServer() {
     const server = await startDashboard({ root: ROOT, api, awake: () => orca.storage.get('view'), log: orca.log })
-    const entry = { server, tab: null as BrowserTab | null }
+    const entry = { server, tab: null as BrowserTab | null, flow: null as BrowserTab | null }
     void server.closed.then(() => {
       if (dashboard === entry) dashboard = null
       orca.log('대시보드 탭이 닫혀 서버를 끔')
@@ -139,6 +142,22 @@ export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) =
     const current = dashboard ?? (dashboard = await startServer())
     current.tab = await openBrowserTab(runOrca, current.server.url(id, focus))
     // 탭을 열며 사이드바가 다른 화면으로 넘어가도 작업 현황에 머물게 한다(0.8.2)
+    await openBoard()
+    return null
+  })
+  // 「남은 작업」 옆 「흐름 보기」. 여는 방식은 대시보드와 같다: 지금 보는 작업 공간에 열린 탭이 있으면 앞으로 보이고 다시 읽게 한다.
+  orca.panels.handle('flow.open', async () => {
+    const live = dashboard
+    if (live?.flow && live.server.clients() > 0) {
+      if (await showBrowserTab(runOrca, live.flow).catch(() => false)) {
+        live.server.reread()
+        await openBoard()
+        return null
+      }
+      await runOrca(['tab', 'close', '--page', live.flow.page]).catch(() => undefined)
+    }
+    const current = dashboard ?? (dashboard = await startServer())
+    current.flow = await openBrowserTab(runOrca, current.server.flowUrl())
     await openBoard()
     return null
   })

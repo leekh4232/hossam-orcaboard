@@ -158,6 +158,60 @@ export function waitTree(tasks) {
   return { roots: tasks.filter(({ id }) => !parent.has(id)), children, count }
 }
 
+/**
+ * 흐름 보기의 열. 열려 있는 선행이 없는 작업이 첫 열이고, 기다리는 작업은 열린 선행 가운데 가장 뒤 열의 다음 열에 놓인다.
+ * 선은 열린 선행마다 하나다. 끝났거나 보드에 없는 선행은 없는 것으로 보고, 서로를 기다리는 고리 안의 연결은 트리처럼 모두 버린다.
+ * 열 안의 차례는 받은 목록의 차례를 지킨다
+ * @param {OpenTask[]} tasks
+ * @returns {{ columns: OpenTask[][], links: { from: string, to: string }[] }} from이 먼저 끝나야 하는 작업
+ */
+export function flowColumns(tasks) {
+  const ids = new Set(tasks.map(({ id }) => id))
+  /** @type {Map<string, string[]>} */
+  const before = new Map(
+    tasks.map((task) => [task.id, [...new Set((task.after ?? []).filter((id) => id !== task.id && ids.has(id)))]])
+  )
+  /** 선행을 따라가 다시 자기에게 닿으면 고리다 @param {string} from @param {string} to */
+  const reaches = (from, to) => {
+    const seen = new Set()
+    const stack = [from]
+    while (stack.length) {
+      const at = /** @type {string} */ (stack.pop())
+      if (at === to) return true
+      if (seen.has(at)) continue
+      seen.add(at)
+      stack.push(...(before.get(at) ?? []))
+    }
+    return false
+  }
+  // 고리 안의 연결(서로 닿는 두 작업 사이의 연결)을 한꺼번에 찾아 버린다.
+  const looped = tasks.flatMap(({ id }) => (before.get(id) ?? []).filter((up) => reaches(up, id)).map((up) => [id, up]))
+  for (const [id, up] of looped) before.set(id, (before.get(id) ?? []).filter((one) => one !== up))
+
+  /** @type {Map<string, number>} */
+  const column = new Map()
+  /** @param {string} id @returns {number} */
+  const place = (id) => {
+    const known = column.get(id)
+    if (known !== undefined) return known
+    const ups = before.get(id) ?? []
+    const at = ups.length ? Math.max(...ups.map(place)) + 1 : 0
+    column.set(id, at)
+    return at
+  }
+  /** @type {OpenTask[][]} */
+  const columns = []
+  for (const task of tasks) (columns[place(task.id)] ??= []).push(task)
+  const links = tasks.flatMap(({ id }) => (before.get(id) ?? []).map((from) => ({ from, to: id })))
+  return { columns, links }
+}
+
+/** 흐름 보기의 열 제목 @param {number} index @param {number} count 열 수 */
+export function columnTitle(index, count) {
+  if (index === 0) return '지금 풀 일'
+  return index === count - 1 ? '마지막' : '그다음'
+}
+
 /** @param {Board} board */
 export function summary(board) {
   const steps = board.open.flatMap((task) => task.steps)

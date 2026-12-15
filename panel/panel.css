@@ -341,6 +341,23 @@ body {
   cursor: default;
 }
 /* 카드 둘째 줄(봇·프로젝트)의 오른쪽 끝에 「대시보드」. 줄이 넘치면 다음 줄의 오른쪽 끝으로 간다. */
+#board-root .rest-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 10px;
+  margin: 20px 0 8px;
+}
+#board-root .rest-head h2 {
+  margin: 0;
+}
+#board-root .rest-head .flow-open {
+  padding: 1px 8px;
+  font-size: 12px;
+}
+#board-root .rest-head + .open-result {
+  margin: 0 0 8px;
+}
 #board-root .labels .dashboard {
   margin-left: auto;
   padding: 1px 8px;

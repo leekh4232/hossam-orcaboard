@@ -5,6 +5,8 @@ import {
   askedText,
   cardPress,
   choices,
+  columnTitle,
+  flowColumns,
   colorOf,
   duration,
   etaText,
@@ -303,4 +305,54 @@ test('서로를 기다리는 순환은 그 연결을 버리고 따로 둔다', (
 test('선행이 없으면 받은 차례 그대로 따로 둔다', () => {
   const tasks = [task({ id: 'a' }), task({ id: 'b' })]
   assert.deepEqual(shape(waitTree(tasks)), { roots: ['a', 'b'], children: {}, count: {} })
+})
+
+/** @param {ReturnType<typeof flowColumns>} flow */
+const flowShape = (flow) => ({
+  columns: flow.columns.map((column) => column.map(({ id }) => id)),
+  links: flow.links.map(({ from, to }) => `${from}>${to}`)
+})
+
+test('흐름 보기는 선행이 없는 작업을 첫 열에, 기다리는 작업을 다음 열에 여러 단계로 놓는다', () => {
+  const tasks = [
+    task({ id: '43', after: ['42'] }),
+    task({ id: '49', status: 'needs_you' }),
+    task({ id: '42', after: ['49'] }),
+    task({ id: '44', after: ['42'] }),
+    task({ id: '45', after: ['42'] }),
+    task({ id: 'x' })
+  ]
+  assert.deepEqual(flowShape(flowColumns(tasks)), {
+    columns: [['49', 'x'], ['42'], ['43', '44', '45']],
+    links: ['42>43', '49>42', '42>44', '42>45']
+  })
+})
+
+test('흐름 보기는 선행이 여럿이면 가장 뒤 열의 다음에 두고 선은 선행마다 긋는다', () => {
+  const tasks = [task({ id: 'a' }), task({ id: 'b', after: ['a'] }), task({ id: 'c', after: ['a', 'b', 'a'] })]
+  assert.deepEqual(flowShape(flowColumns(tasks)), { columns: [['a'], ['b'], ['c']], links: ['a>b', 'a>c', 'b>c'] })
+})
+
+test('흐름 보기는 끝났거나 보드에 없는 선행을 없는 것으로 본다', () => {
+  const tasks = [task({ id: 'a', after: ['done'] }), task({ id: 'b', after: ['done', 'a'] })]
+  assert.deepEqual(flowShape(flowColumns(tasks)), { columns: [['a'], ['b']], links: ['a>b'] })
+})
+
+test('흐름 보기는 서로를 기다리는 고리의 연결을 버린다', () => {
+  const tasks = [
+    task({ id: 'a', after: ['b'] }),
+    task({ id: 'b', after: ['c'] }),
+    task({ id: 'c', after: ['a'] }),
+    task({ id: 'd', after: ['b'] }),
+    task({ id: 'e', after: ['e'] })
+  ]
+  assert.deepEqual(flowShape(flowColumns(tasks)), { columns: [['a', 'b', 'c', 'e'], ['d']], links: ['b>d'] })
+})
+
+test('흐름 보기는 선후관계가 없으면 한 열이고 제목은 「지금 풀 일」뿐이다', () => {
+  assert.deepEqual(flowShape(flowColumns([task({ id: 'a' }), task({ id: 'b' })])), { columns: [['a', 'b']], links: [] })
+  assert.deepEqual(flowShape(flowColumns([])), { columns: [], links: [] })
+  assert.equal(columnTitle(0, 1), '지금 풀 일')
+  assert.deepEqual([0, 1, 2, 3].map((index) => columnTitle(index, 4)), ['지금 풀 일', '그다음', '그다음', '마지막'])
+  assert.deepEqual([0, 1].map((index) => columnTitle(index, 2)), ['지금 풀 일', '마지막'])
 })

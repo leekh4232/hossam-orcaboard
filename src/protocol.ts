@@ -248,6 +248,8 @@ declare module 'orca' {
     'task.usage': { input: { id: string }; output: Spending }
     /** 작업의 대시보드를 Orca 내장 브라우저 탭에 연다. 이미 연 탭이 있으면 그 탭을 앞으로 보인다. 실패하면 까닭을 던진다 */
     'task.open': { input: { id: string; worker?: string }; output: null }
+    /** 「남은 작업」 옆 「흐름 보기」. 모든 봇의 남은 작업을 선행 순서의 열로 놓은 화면을 내장 브라우저 탭에 연다. 이미 연 탭이 있으면 앞으로 보인다 */
+    'flow.open': { input: null; output: null }
     /** 워커 줄을 누름. 그 워커의 작업 공간(살아 있는 터미널 워커면 그 터미널)을 Orca에 띄운다. 실패하면 까닭을 던진다 */
     'worker.open': { input: { id: string; worker: string }; output: null }
     /** 「채팅」 단추. 작업을 맡은 봇의 대화를 가운데 화면에 연다. 항목은 그 항목을 만든 대화, 모르면 봇의 홈 대화. 실패하면 까닭을 던진다 */

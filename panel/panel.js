@@ -66,14 +66,16 @@ let view = parseView(null)
 let wholeWeek = false
 /**
  * 대시보드(브라우저 탭), 맡은 봇의 대화(「채팅」 단추), 항목 카드나 항목 없는 대화(상자) 열기,
- * 워커 줄의 워커 열기(worker)와 그 워커를 강조한 대시보드(timeline에 worker를 붙임)
- * @typedef {'timeline' | 'chat' | 'worker'} Action
+ * 워커 줄의 워커 열기(worker)와 그 워커를 강조한 대시보드(timeline에 worker를 붙임), 「남은 작업」 옆의 흐름 보기(flow)
+ * @typedef {'timeline' | 'chat' | 'worker' | 'flow'} Action
  */
 /** 열었을 때 보일 글. 이미 보고 있던 화면이면 달라지는 것이 없어 글로 알린다 @param {string} id @param {Action} action */
 const openedText = (id, action) =>
   action === 'timeline'
     ? '대시보드를 열었습니다'
-    : action === 'worker'
+    : action === 'flow'
+      ? '흐름 보기를 열었습니다'
+      : action === 'worker'
       ? '워커의 작업 공간을 열었습니다'
       : '대화를 열었습니다'
 /** 여는 중인 작업. worker는 워커 줄에서 누른 워커 @type {{ id: string, action: Action, worker?: string } | null} */
@@ -333,6 +335,17 @@ function titleButton(id, title, action, label) {
 function dashboardButton(id, title) {
   const button = openButton(id, title, 'timeline', '대시보드')
   button.classList.add('dashboard')
+  return button
+}
+
+/** 흐름 보기는 작업 하나가 아니라 남은 작업 전체를 연다. 여는 중·결과 글을 다른 단추처럼 다루려고 id 자리에 둔다 */
+const FLOW = 'flow'
+
+/** 「남은 작업」 제목 오른쪽 끝의 단추. 모양은 「대시보드」와 같다 */
+function flowButton() {
+  const button = openButton(FLOW, '모든 봇의 남은 작업', 'flow', '흐름 보기')
+  button.classList.add('flow-open')
+  button.addEventListener('click', () => void open(FLOW, 'flow', openedText(FLOW, 'flow')))
   return button
 }
 
@@ -615,7 +628,8 @@ function draw() {
   drawAskingList(asking.filter(({ id }) => placed.has(id)), shown.waitingChats, now, tree)
   const restRoots = rest.filter(({ id }) => placed.has(id))
   redraw(get('rest', HTMLElement), [
-    el('h2', '', '남은 작업'),
+    el('div', 'rest-head', el('h2', '', '남은 작업'), flowButton()),
+    ...(opened?.id === FLOW ? [/** @type {HTMLElement} */ (drawOpened(FLOW))] : []),
     ...restRoots.flatMap((task) => drawBranch(task, now, tree, 0)),
     ...workingChats.map((chat) => drawWorkingChat(chat, now)),
     ...(rest.length || workingChats.length ? [] : [el('p', 'muted', '남은 작업이 없습니다')])
@@ -783,7 +797,8 @@ async function open(id, action, text, worker) {
   /** @type {Opened} */
   let result
   try {
-    if (action === 'timeline') await orca.plugin.request('task.open', worker ? { id, worker } : { id })
+    if (action === 'flow') await orca.plugin.request('flow.open', null)
+    else if (action === 'timeline') await orca.plugin.request('task.open', worker ? { id, worker } : { id })
     else if (action === 'worker' && worker) await orca.plugin.request('worker.open', { id, worker })
     else await orca.plugin.request('chat.open', { id })
     // 이미 보고 있던 화면이면 달라지는 것이 없으므로 눌린 것을 글로 알린다.

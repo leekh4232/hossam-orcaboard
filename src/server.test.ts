@@ -98,8 +98,14 @@ test('열린 연결이 모두 끊기고 유예가 지나면 서버를 끈다', a
   assert.equal(server.clients(), 1)
   // 다른 작업을 누르면 열린 탭에 알린다
   server.show('u2')
+  // 흐름 보기 단추를 다시 누르면 열린 탭에 다시 읽으라고 알린다
+  server.reread()
   await sleep(30)
   assert.match(tab.text(), /event: show\ndata: {"id":"u2"}/)
+  assert.match(tab.text(), /event: reread\ndata: {}/)
+  // 흐름 보기 화면도 같은 토큰 아래에서 내보낸다
+  assert.equal((await fetch(server.flowUrl())).status, 200)
+  assert.match(server.flowUrl(), /\/timeline\/flow\.html$/)
   await tab.close()
   await sleep(50)
   assert.equal(server.clients(), 0)
