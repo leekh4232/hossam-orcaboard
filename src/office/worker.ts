@@ -197,7 +197,8 @@ export function activateWith(deps: Deps) {
       return {
         warn5h: num(all.warn5h, 80),
         warnWeekly: num(all.warnWeekly, 90),
-        workerLimit: num(all.workerLimit, 4),
+        // 기본 0은 제한 없음(0.8.6). 숫자를 넣으면 그 수를 넘을 때 경고한다
+        workerLimit: num(all.workerLimit, 0),
         idleHours: num(all.idleHours, 24),
         autoUnregister: all.autoUnregister === true,
         autoRegister: all.autoRegister === true,

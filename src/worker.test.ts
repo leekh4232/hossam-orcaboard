@@ -77,4 +77,7 @@ test('편집기 탭에서 돌아가던 요청은 받지 않고, 대시보드는 
     await readFile(decodeURIComponent(new URL('../orca-plugin.json', import.meta.url).pathname), 'utf8')
   )
   assert.equal(manifest.contributes.customEditors, undefined)
+  // 워커 기준의 기본값은 office/worker.ts의 기본값과 같은 0(제한 없음)이다(0.8.6)
+  const limit = manifest.contributes.settings.find((s: { key: string }) => s.key === 'workerLimit')
+  assert.deepEqual([limit.default, limit.minimum], [0, 0])
 })

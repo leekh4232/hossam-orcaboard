@@ -118,6 +118,8 @@ test('조직·사용량·지침 복사', async () => {
   assert.deepEqual(org.drift, [])
   const usage = await worker.request('office.usage.read')
   assert.equal(usage.workers, 1)
+  // 워커 기준을 고르지 않았으면 기본 0(제한 없음)이다(0.8.6)
+  assert.equal(usage.workerLimit, 0)
   assert.deepEqual(usage.warnings, ['Codex 5시간 84% (기준 80%)'])
   const guides = await worker.request('guides.read')
   assert.deepEqual(guides.map((g) => g.id), ['chief', 'lead'])
