@@ -1,12 +1,29 @@
 // 대시보드를 Orca 내장 브라우저 탭에 연다. 플러그인 API에는 브라우저 탭을 여는 기능이 없어 CLI(`orca tab`)를 쓴다.
+import { basename } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { RunOrca } from './cli'
 
-/** 설치 방법에 따라 앞부분이 다르다(폴더는 local, GitHub는 저장소 주인) */
-export async function findPluginKey(runOrca: RunOrca): Promise<string> {
-  const { plugins } = (await runOrca(['plugin', 'list'])) as { plugins: { pluginKey: string }[] }
-  const key = plugins.find(({ pluginKey }) => pluginKey.endsWith('.hossam-orcaboard'))?.pluginKey
-  if (!key) throw new Error('작업 현황 플러그인을 찾지 못했습니다')
-  return key
+// 이 플러그인이 실행되는 폴더(src의 위). 설치본은 Orca의 plugins/<이름>/<내용 해시>/ 폴더다.
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+
+type ListedPlugin = { pluginKey: string; source?: { contentHash?: string | null; reference?: string | null } }
+
+const trimSlash = (path: string) => path.replace(/[\\/]+$/, '')
+
+/**
+ * 실행 중인 이 플러그인의 이름(pluginKey). 설치 방법에 따라 앞부분이 다르고(폴더는 local, GitHub는 저장소 주인)
+ * 옛 설치본이 꺼진 채 남아 있을 수 있으므로, 이름 대신 지금 실행 중인 폴더로 자기 항목을 찾는다.
+ * 설치본은 폴더 이름이 내용 해시이고, 개발 모드는 원본 폴더에서 바로 돈다
+ */
+export async function findPluginKey(runOrca: RunOrca, root = ROOT): Promise<string> {
+  const { plugins } = (await runOrca(['plugin', 'list'])) as { plugins: ListedPlugin[] }
+  const here = trimSlash(root)
+  const hash = basename(here)
+  const me =
+    plugins.find(({ source }) => source?.contentHash === hash) ??
+    plugins.find(({ source }) => source?.reference != null && trimSlash(source.reference) === here)
+  if (!me) throw new Error('실행 중인 작업 현황 플러그인을 플러그인 목록에서 찾지 못했습니다')
+  return me.pluginKey
 }
 
 /** 연 브라우저 탭. worktree는 탭을 연 작업 공간의 선택자이고, 모르면 null */

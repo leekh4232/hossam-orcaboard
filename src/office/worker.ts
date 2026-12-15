@@ -2,6 +2,7 @@
 // AI를 부르지 않는다. orca CLI는 cli.ts의 허용 목록을 거쳐서만 부른다.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { findAssets } from '../cli'
+import { findPluginKey } from '../tab'
 import { runOrca, type Run } from './cli'
 import { readAvatar } from './avatars'
 import {
@@ -1395,10 +1396,7 @@ export function activateWith(deps: Deps) {
       const tab = typeof saved === 'string' && saved !== 'board' ? saved : 'org'
       await orca.storage.set('tab', tab)
       orca.panels.post('panel.tab', { tab })
-      const { plugins } = (await deps.run(['plugin', 'list'])) as { plugins: { pluginKey: string }[] }
-      const key = plugins.find((p) => p.pluginKey.endsWith('.hossam-orcaboard'))?.pluginKey
-      if (!key) return '작업 현황 플러그인을 찾지 못했습니다.'
-      await deps.run(['plugin', 'open', key, '--panel', 'board'])
+      await deps.run(['plugin', 'open', await findPluginKey((args) => deps.run(args)), '--panel', 'board'])
       return null
     })
 

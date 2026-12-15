@@ -14,8 +14,13 @@ export type ItemEvent = {
 
 const MINUTE = 60_000
 
+/** 카드에 보일 첫 줄. Markdown 링크는 글자만 남기고, #은 제목 표시일 때만 지운다(주소의 #readme나 #48은 둔다) */
 export function firstLine(text: string): string {
-  return (text.split('\n').find((line) => line.trim()) ?? '').replace(/[*`#]/g, '').trim()
+  return (text.split('\n').find((line) => line.trim()) ?? '')
+    .replace(/\[([^\]]*)\]\([^)\s]*\)/g, '$1')
+    .replace(/^\s*#+\s*/, '')
+    .replace(/[*`]/g, '')
+    .trim()
 }
 
 function parseMinutes(text: string): number | null {

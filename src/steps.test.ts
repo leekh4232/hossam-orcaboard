@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'orca/testing'
-import { estimate, minutesIn, parseSteps, stepTimes, type ItemEvent } from './steps'
+import { estimate, firstLine, minutesIn, parseSteps, stepTimes, type ItemEvent } from './steps'
 
 const MIN = 60_000
 const T0 = 1_800_000_000_000
@@ -114,4 +114,12 @@ describe('estimate', () => {
     const text = plan('[x] 가 (10분)', '[x] 나')
     assert.deepEqual(run([made(0, text)], 5, text).eta, { kind: 'finishing' })
   })
+})
+
+test('첫 줄의 Markdown 링크는 글자만 남기고 주소의 #은 지우지 않는다', () => {
+  assert.equal(
+    firstLine('\n자세한 것은 [README](https://github.com/leekh4232/attention-kind-cards#readme) 참고'),
+    '자세한 것은 README 참고'
+  )
+  assert.equal(firstLine('## **새 저장소** 만듦 #48'), '새 저장소 만듦 #48')
 })

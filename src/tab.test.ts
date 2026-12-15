@@ -21,8 +21,18 @@ test('지금 보는 작업 공간을 선택자로 바꾼다. 묶음 폴더는 id
   assert.equal(await at([tree('r::/a', false), tree('r::/b')]), 'id:r::/b')
   assert.equal(await at([tree('folder:79ad')]), 'folder:79ad')
   assert.equal(await at([]), null)
-  const key = await findPluginKey(async () => ({ plugins: [{ pluginKey: 'a.b' }, { pluginKey: 'me.hossam-orcaboard' }] }))
-  assert.equal(key, 'me.hossam-orcaboard')
+})
+
+test('실행 중인 폴더로 자기 이름을 찾는다. 꺼진 옛 설치본이 먼저 나와도 고르지 않는다', async () => {
+  const plugins = [
+    { pluginKey: 'leekh4232.hossam-orcaboard', source: { kind: 'github', contentHash: null } },
+    { pluginKey: 'local.hossam-orcaboard', source: { kind: 'local-path', reference: '/src/board', contentHash: 'e191' } }
+  ]
+  const list = async () => ({ plugins })
+  assert.equal(await findPluginKey(list, '/orca/plugins/local.hossam-orcaboard/e191/'), 'local.hossam-orcaboard')
+  // 개발 모드는 원본 폴더에서 바로 돈다
+  assert.equal(await findPluginKey(list, '/src/board/'), 'local.hossam-orcaboard')
+  await assert.rejects(findPluginKey(list, '/somewhere/else/'))
 })
 
 test('대시보드는 지금 보는 작업 공간에 브라우저 탭으로 열고 앞으로 보인다', async () => {
