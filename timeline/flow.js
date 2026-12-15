@@ -64,13 +64,15 @@ function drawState(task) {
   const { steps } = task
   const done = steps.filter((step) => step.state === 'done').length
   const percent = steps.length && task.status === 'in_progress' ? ` · ${Math.floor((done / steps.length) * 100)}%` : ''
-  const text = task.status === 'waiting' && task.waitsOn ? `기다리는 것 ${task.waitsOn}` : STATUS[task.status]
   let spin = null
   if (task.status === 'in_progress') {
     spin = el('span', 'spinner')
     spin.setAttribute('aria-hidden', 'true')
   }
-  return el('p', 'state', spin, `${text}${percent}`)
+  const state = el('p', 'state', spin, `${STATUS[task.status]}${percent}`)
+  // 카드는 짧게 두고, 무엇을 기다리는지는 마우스를 올리면 보인다.
+  if (task.waitsOn) state.title = `기다리는 것: ${task.waitsOn}`
+  return state
 }
 
 /** @param {OpenTask} task */
