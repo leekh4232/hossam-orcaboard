@@ -41,3 +41,31 @@ declare const process: {
   platform: string
   env: Record<string, string | undefined>
 }
+declare module 'node:crypto' {
+  export function randomBytes(size: number): { toString(encoding: 'base64url'): string }
+}
+declare module 'node:http' {
+  export interface IncomingMessage extends AsyncIterable<Uint8Array> {
+    method?: string
+    url?: string
+  }
+  export interface ServerResponse {
+    readonly headersSent: boolean
+    readonly writableEnded: boolean
+    writeHead(status: number, headers: Record<string, string>): this
+    write(chunk: string): boolean
+    end(body?: string | Uint8Array): void
+    on(event: 'close', listener: () => void): this
+  }
+  export interface Server {
+    listen(port: number, host: string, callback: () => void): this
+    address(): { port: number } | string | null
+    close(callback?: () => void): this
+    closeAllConnections(): void
+    once(event: 'error', listener: (error: Error) => void): this
+  }
+  export function createServer(handler: (req: IncomingMessage, res: ServerResponse) => void): Server
+}
+declare module 'node:url' {
+  export function fileURLToPath(url: URL): string
+}

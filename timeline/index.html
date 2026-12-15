@@ -2,7 +2,8 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
-    <title>작업 타임라인</title>
+    <title>작업 대시보드</title>
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="timeline.css" />
   </head>
   <body>
@@ -11,8 +12,8 @@
         <h1 id="title">작업 타임라인</h1>
         <p id="meta" class="muted">읽는 중</p>
       </div>
-      <button id="back" type="button" hidden>이전 화면으로 <kbd>Esc</kbd></button>
     </header>
+    <p id="lost" class="warn" role="status" hidden>대시보드 서버와 연결이 끊겼습니다. 작업 현황 패널에서 「대시보드」 단추를 다시 눌러 주세요.</p>
     <p id="problem" class="warn" role="status"></p>
     <main hidden>
       <section id="summary" aria-label="요약"></section>

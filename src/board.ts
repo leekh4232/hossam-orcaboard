@@ -56,7 +56,7 @@ export type Known = {
  */
 export type Talking = Map<string, { botId: string; chatId: string | null }>
 
-/** 마지막으로 읽은, 이 컴퓨터에서 답할 항목 카드를 열 수 있는 답 대기 항목. 열쇠는 화면에 보낸 id */
+/** 마지막으로 읽은, 이 컴퓨터에서 항목 카드를 열 수 있는 남은 항목(답 대기 포함). 열쇠는 화면에 보낸 id */
 export type Answering = Map<string, { botId: string; item: number }>
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
@@ -230,7 +230,7 @@ export async function openChat(runOrca: RunOrca, talking: Talking, id: unknown, 
 }
 
 /**
- * 「내 답을 기다리는 일」에서 답할 곳을 연다. 답을 기다리는 항목은 열린 질문에 답하는 항목 카드를, 항목 없이 답을 기다리는 대화는 그 대화를 연다.
+ * 카드를 누르면 여는 곳. 항목은 그 항목 카드(답을 기다리면 열린 질문에 답하는 곳)를, 항목 없는 대화는 그 대화를 연다.
  * 항목 카드를 여는 CLI 명령은 없어서 Orca 주소를 쓴다. 주소에 넣는 값은 마지막으로 읽은 자료에서 꺼낸 것이다
  * 항목 카드는 Orca가 오른쪽 사이드바(bot-activity 탭)에 띄우므로, 그 뒤 작업 현황 패널을 다시 열면 카드가 덮인다.
  * 그래서 openBoard는 대화를 열었을 때만 부른다
@@ -252,7 +252,7 @@ export async function openAnswer(
   await openBoard()
 }
 
-/** @param talking 카드를 누르면 열 봇의 대화 @param answering 답을 기다리는 카드를 누르면 열 항목 카드 */
+/** @param talking 「채팅」 단추와 대화 카드가 열 봇의 대화 @param answering 카드를 누르면 열 항목 카드 */
 export function createBoardReader(
   runOrca: RunOrca,
   known: Known = { tasks: new Map(), owners: new Map(), away: new Map() },
@@ -515,10 +515,9 @@ export function createBoardReader(
             const on = bot.server ? ['--environment', bot.server.on] : []
             tasks.set(item.uid, { task, item, events, on, readAt: now })
             const { owner } = item
+            // 카드를 누르면 항목 카드를, 「채팅」 단추는 그 대화를 연다.
             if (task.chatAt.kind === 'item' && owner.botId) {
               talkable.set(item.uid, { botId: owner.botId, chatId: item.chat?.id ?? null })
-            }
-            if (task.answerAt?.kind === 'item' && owner.botId) {
               answerable.set(item.uid, { botId: owner.botId, item: item.number })
             }
           }

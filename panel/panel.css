@@ -325,18 +325,23 @@ dl dt,
   color: var(--warn);
   background: none;
 }
-.open-button.timeline {
+.open-button.timeline,
+.open-button.chat {
   border-color: var(--orca-border);
   color: var(--orca-foreground);
 }
 .open-button[aria-disabled] {
   cursor: default;
 }
-/* 카드 둘째 줄(봇·프로젝트)의 오른쪽 끝. 줄이 넘치면 다음 줄의 오른쪽 끝으로 간다. */
+/* 카드 둘째 줄(봇·프로젝트)의 오른쪽 끝에 「채팅」, 「대시보드」 순. 줄이 넘치면 다음 줄의 오른쪽 끝으로 간다. */
+.labels .chat-open,
 .labels .dashboard {
   margin-left: auto;
   padding: 1px 8px;
   font-size: 12px;
+}
+.labels .chat-open + .dashboard {
+  margin-left: 0;
 }
 .elsewhere,
 .open-result {

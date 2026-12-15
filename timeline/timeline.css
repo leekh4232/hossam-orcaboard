@@ -1,8 +1,16 @@
 [hidden] {
   display: none !important;
 }
+/* 브라우저 탭에는 Orca가 플러그인 화면에 넣어 주는 색과 글꼴 변수가 없어 직접 둔다. 밝기는 브라우저의 색 설정을 따른다. */
 :root {
   color-scheme: light;
+  --orca-background: #ffffff;
+  --orca-foreground: #0a0a0a;
+  --orca-card: #f5f5f5;
+  --orca-card-foreground: #0a0a0a;
+  --orca-muted-foreground: #6b6b6b;
+  --orca-border: #e2e2e2;
+  --orca-font-sans: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Segoe UI', 'Malgun Gothic', system-ui, sans-serif;
   --done: #15803d;
   --now: #2563eb;
   --now-soft: #93b4f5;
@@ -16,6 +24,12 @@
 }
 :root.dark {
   color-scheme: dark;
+  --orca-background: #141414;
+  --orca-foreground: #ededed;
+  --orca-card: #1f1f1f;
+  --orca-card-foreground: #ededed;
+  --orca-muted-foreground: #a3a3a3;
+  --orca-border: #2e2e2e;
   --done: #4ade80;
   --now: #60a5fa;
   --now-soft: #1e40af;
@@ -83,7 +97,6 @@ summary:focus-visible {
   outline: 2px solid var(--orca-foreground);
   outline-offset: 2px;
 }
-#back,
 #more,
 #read-spending {
   padding: 4px 10px;
@@ -92,15 +105,9 @@ summary:focus-visible {
   background: none;
   white-space: nowrap;
 }
-#back:hover,
 #more:hover,
 #read-spending:hover {
   background: var(--orca-card);
-}
-kbd {
-  margin-left: 4px;
-  font: inherit;
-  color: var(--orca-muted-foreground);
 }
 .icon::before {
   content: '';
@@ -165,6 +172,7 @@ header {
 .color-5 { --bot: #06b6d4; }
 .color-6 { --bot: #eab308; }
 .color-7 { --bot: #ef4444; }
+#lost,
 #problem:not(:empty) {
   margin-top: 12px;
 }

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { chatWorkTitle, createBoardReader, openAnswer, openChat, runnerOf, weekStart, writtenProjects, type Talking } from './board'
+import { chatWorkTitle, createBoardReader, openAnswer, openChat, runnerOf, weekStart, writtenProjects, type Answering, type Talking } from './board'
 import { openCommand } from './cli'
 
 const NOW = new Date(2026, 11, 16, 15, 0).getTime() // 수요일
@@ -638,7 +638,8 @@ test('남은 항목마다 맡은 봇의 대화를 알리고, 이 컴퓨터의 �
     remote: () => ({ items: [item(5, 'waiting', { owner: { name: '비서', botId: BOT } })], events: [] })
   })
   const talking: Talking = new Map()
-  const { open } = await createBoardReader(run, undefined, talking)(NOW)
+  const answering: Answering = new Map()
+  const { open } = await createBoardReader(run, undefined, talking, answering)(NOW)
   assert.deepEqual(Object.fromEntries(open.map(({ id, chatAt }) => [id, chatAt])), {
     u1: { kind: 'item' },
     u2: { kind: 'none' },
@@ -649,6 +650,11 @@ test('남은 항목마다 맡은 봇의 대화를 알리고, 이 컴퓨터의 �
   assert.deepEqual([...talking], [
     ['u1', { botId: BOT, chatId: 'c9' }],
     ['u4', { botId: BOT, chatId: null }]
+  ])
+  // 0.7.0: 답을 기다리지 않는 남은 항목도 카드를 누르면 항목 카드를 연다. 열 수 없는 항목은 넣지 않는다.
+  assert.deepEqual([...answering], [
+    ['u1', { botId: BOT, item: 1 }],
+    ['u4', { botId: BOT, item: 4 }]
   ])
 })
 

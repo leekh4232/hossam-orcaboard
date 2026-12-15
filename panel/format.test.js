@@ -194,14 +194,20 @@ test('일하는 대화는 남은 작업 수에 넣고, 진행률과 예상 시�
   assert.ok(choices(board, ALL).bots.some(({ value }) => value === '조교'))
 })
 
-test('상자를 누르면 맡은 봇의 대화를 열고, 대시보드 단추는 타임라인만 연다', () => {
-  assert.equal(cardPress(undefined, { kind: 'item' }), 'chat')
-  assert.equal(cardPress(undefined, { kind: 'chat' }), 'chat')
+// 0.7.0: 상자는 항목 카드를, 「채팅」 단추는 대화를, 「대시보드」 단추는 타임라인을 연다.
+test('상자를 누르면 항목 카드를 열고, 단추는 상자까지 전해져도 그 단추의 일만 한다', () => {
+  // 단추 밖이나 제목 단추(data-action="answer")를 누름: 항목 카드나 그 대화
+  assert.equal(cardPress(undefined, { kind: 'item' }), 'answer')
+  assert.equal(cardPress('answer', { kind: 'item' }), 'answer')
+  assert.equal(cardPress(undefined, { kind: 'chat' }), 'answer')
+  // 「채팅」 단추: 항목 카드를 열지 않고 대화만 연다
   assert.equal(cardPress('chat', { kind: 'item' }), 'chat')
-  // 대시보드 단추를 누른 것이 상자까지 전해져도 대화는 열지 않는다.
+  // 「대시보드」 단추: 항목 카드도 대화도 열지 않는다
   assert.equal(cardPress('timeline', { kind: 'item' }), 'timeline')
   assert.equal(cardPress('timeline', { kind: 'computer', name: '윈도우' }), 'timeline')
+  // 이 컴퓨터에서 열 수 없는 작업
   assert.equal(cardPress(undefined, { kind: 'computer', name: '윈도우' }), null)
+  assert.equal(cardPress('chat', { kind: 'computer', name: '윈도우' }), null)
   assert.equal(cardPress(undefined, { kind: 'none' }), null)
   assert.equal(cardPress(undefined, null), null)
 })
@@ -226,14 +232,4 @@ test('갱신이 주기보다 30초 넘게, 그리고 1분 넘게 멈추면 경�
   assert.equal(staleText(NOW - 330 * SEC, NOW, 300), null)
   assert.match(staleText(NOW - 331 * SEC, NOW, 300) ?? '', /^갱신이 멈췄습니다/)
   assert.match(staleText(NOW - 2 * 60 * SEC, NOW, 0) ?? '', /^자동 새로고침이 꺼져 있어/)
-})
-
-test('답을 기다리는 상자를 누르면 답할 곳을 열고, 대시보드 단추는 그대로 타임라인을 연다', () => {
-  assert.equal(cardPress(undefined, { kind: 'item' }, true), 'answer')
-  assert.equal(cardPress(undefined, { kind: 'chat' }, true), 'answer')
-  assert.equal(cardPress('answer', { kind: 'item' }, true), 'answer')
-  assert.equal(cardPress('timeline', { kind: 'item' }, true), 'timeline')
-  assert.equal(cardPress(undefined, { kind: 'computer', name: '윈도우' }, true), null)
-  // 같은 작업이 남은 작업에도 나오면 거기서는 대화를 연다
-  assert.equal(cardPress(undefined, { kind: 'item' }, false), 'chat')
 })

@@ -1,5 +1,6 @@
-// 가운데 탭의 타임라인 화면. 읽기만 하고, 보고 있는 작업의 id는 문서(파일)와 알림으로 받는다.
+// Orca 내장 브라우저 탭의 대시보드(타임라인) 화면. 읽기만 하고, 보고 있는 작업의 id는 주소와 서버 알림으로 받는다.
 // @ts-check
+import { connect, request } from './api.js'
 import { clock, colorOf, duration, etaText, startOfDay } from '../panel/format.js'
 import {
   costParts,
@@ -68,7 +69,7 @@ const avatars = new Map()
 function drawAvatar({ bot, botId }) {
   if (botId && !avatars.has(botId)) {
     avatars.set(botId, null)
-    orca.plugin.request('avatar.read', { id: botId }).then((found) => {
+    request('avatar.read', { id: botId }).then((found) => {
       avatars.set(botId, found)
       if (found) draw()
     }, () => undefined)
@@ -492,7 +493,7 @@ async function readSpending() {
   const asked = id
   spending = null
   draw()
-  const found = await orca.plugin.request('task.usage', { id: asked }).catch((error) => /** @type {Error} */ (error))
+  const found = await request('task.usage', { id: asked }).catch((error) => /** @type {Error} */ (error))
   if (asked !== id) return
   spending = found
   draw()
@@ -508,7 +509,7 @@ async function read() {
   const asked = id
   lastRead = Date.now()
   try {
-    const found = await orca.plugin.request('task.read', { id: asked })
+    const found = await request('task.read', { id: asked })
     if (asked !== id) return
     detail = found
     get('problem').textContent = ''
@@ -528,7 +529,6 @@ async function read() {
 /** @param {string} next */
 function show(next) {
   if (!next) return
-  void orca.plugin.request('task.canReturn', null).then((can) => (get('back').hidden = !can), () => undefined)
   if (next === id) {
     // 같은 작업을 다시 누르면 새로 읽기만 한다.
     if (Date.now() - lastRead > 1000) void read()
@@ -549,22 +549,30 @@ function show(next) {
   })
 }
 
-orca.document?.onDidChange(({ content }) => show(content.kind === 'text' ? content.text.trim() : ''))
-orca.plugin.on('task.changed', (change) => show(change.id))
+// 브라우저의 색 설정(prefers-color-scheme)을 따른다.
+const dark = matchMedia('(prefers-color-scheme: dark)')
+const paint = () => document.documentElement.classList.toggle('dark', dark.matches)
+dark.addEventListener('change', paint)
+paint()
+
+// 이미 열린 탭에서 다른 작업의 대시보드를 누르면 서버가 알린다. 새로고침해도 그 작업이 보이게 주소도 바꾼다.
+connect({
+  show(next) {
+    const url = new URL(location.href)
+    url.searchParams.set('id', next)
+    history.replaceState(null, '', url)
+    show(next)
+  },
+  lost(lost) {
+    get('lost').hidden = !lost
+  }
+})
+show(new URL(location.href).searchParams.get('id') ?? '')
 
 // ---------- 조작 ----------
 
-async function back() {
-  if (get('back').hidden) return
-  await orca.plugin.request('task.return', null).catch((error) => {
-    get('problem').textContent = `이전 화면으로 돌아가지 못했습니다. (${error.message})`
-  })
-}
-get('back').addEventListener('click', back)
 addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || event.isComposing) return
-  if (!tip.hidden) tip.hidden = true
-  void back()
+  if (event.key === 'Escape' && !event.isComposing) tip.hidden = true
 })
 get('more').addEventListener('click', () => {
   showAll = !showAll

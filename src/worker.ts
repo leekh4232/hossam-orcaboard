@@ -1,20 +1,21 @@
-// 패널과 탭이 물을 때만 자료를 읽는다. 화면을 닫으면 읽기도 멈춘다.
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+// 패널과 대시보드가 물을 때만 자료를 읽는다. 화면을 닫으면 읽기도 멈춘다.
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { createAvatarReader } from './avatars'
 import { createBoardReader, openAnswer, openChat, type Answering, type Known, type Talking } from './board'
 import { findAssets, openUrl, runOrca } from './cli'
 import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { createFinder } from './find'
-import { createCloseWatch, currentPlace, findPluginKey, goTo, openTab, type Place } from './tab'
+import { startDashboard, type Api, type Dashboard } from './server'
+import { findPluginKey, openBrowserTab, showBrowserTab, type BrowserTab } from './tab'
 import { createUsageReader } from './usage'
 import { countSpending, type Files } from './spending'
 
-// 저장소와 봇의 홈에 섞이지 않는 플러그인 전용 폴더. 파일에는 보고 있는 작업의 id만 적는다.
-const TAB_FOLDER = join(homedir(), '.orca', 'hossam-orcaboard')
-const TAB_FILE = join(TAB_FOLDER, 'current.hossam-work-timeline')
+// 대시보드 서버가 내보낼 파일이 있는 플러그인 폴더(src의 위)
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
 
 const FILES: Files = {
   list: async (dir) =>
@@ -32,7 +33,6 @@ export default function activate(orca: OrcaWorkerApi): void {
   const talking: Talking = new Map()
   const answering: Answering = new Map()
   const readBoard = createBoardReader(runOrca, known, talking, answering)
-  let cameFrom: Place | null = null
 
   const openBoard = async () => {
     await runOrca(['plugin', 'open', await findPluginKey(runOrca), '--panel', 'board'])
@@ -45,20 +45,21 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('usage.read', (_input, { signal }) => readUsage(signal))
 
   const readAvatar = createAvatarReader(join(homedir(), '.orca', 'bots'), findAssets())
-  orca.panels.handle('avatar.read', ({ id }) => readAvatar(id))
+  const avatarRead = ({ id }: { id: string }) => readAvatar(id)
+  orca.panels.handle('avatar.read', avatarRead)
 
-  // 플러그인은 항목을 쓰지 않는다(CLI는 봇 자신의 대화에서만 항목에 씀). 카드를 누르면 맡은 봇의 대화만 열어 준다.
-  // 대화를 열면 봇의 홈 작업 공간으로 옮겨 가 오른쪽 사이드바가 다른 탭으로 바뀌므로, 대시보드처럼 패널을 다시 연다(tab.ts의 openTab).
+  // 플러그인은 항목을 쓰지 않는다(CLI는 봇 자신의 대화에서만 항목에 씀). 카드의 「채팅」 단추는 맡은 봇의 대화만 열어 준다.
+  // 대화를 열면 봇의 홈 작업 공간으로 옮겨 가 오른쪽 사이드바가 다른 탭으로 바뀌므로 패널을 다시 연다.
   // 대화로 옮겨 가며 패널이 닫힐 수 있으므로, 패널이 닫히면 멈추는 signal을 넘기지 않는다.
   orca.panels.handle('chat.open', async ({ id }) => {
     await openChat(runOrca, talking, id, '지금 남은 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
     await openBoard()
     return null
   })
-  // 「내 답을 기다리는 일」의 카드는 답할 곳을 연다. 항목이면 열린 질문에 답하는 항목 카드, 항목 없는 대화면 그 대화
+  // 카드를 누르면 항목은 항목 카드(답을 기다리면 열린 질문에 답하는 곳), 항목 없는 대화는 그 대화를 연다.
   // 항목 카드는 오른쪽 사이드바에 열리므로 패널은 대화를 열었을 때만 다시 연다(openAnswer).
   orca.panels.handle('answer.open', async ({ id }) => {
-    const missing = '지금 답을 기다리는 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.'
+    const missing = '지금 남은 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.'
     await openAnswer(runOrca, openUrl, openBoard, talking, answering, id, missing)
     return null
   })
@@ -74,46 +75,54 @@ export default function activate(orca: OrcaWorkerApi): void {
     const workers = await readWorkers(id, shown.item.links, known.owners, on, !on.length, signal)
     return { ...found, ...workers }
   }
-  orca.panels.handle('task.read', async ({ id }, { signal }) => {
+  async function taskRead({ id }: { id: string }, signal: AbortSignal) {
     const { task, item, events, readAt, runs, unread } = await find(id, signal)
     const open = item.question?.eventId ?? null
     const closedAt = item.status === 'done' ? (item.closedAt ?? item.updatedAt) : null
     const detail = buildDetail(task, open, events, runs, closedAt ?? readAt, closedAt)
     return { ...detail, workersUnread: unread }
-  })
-  orca.panels.handle('task.usage', async ({ id }, { signal }) => {
+  }
+  async function taskUsage({ id }: { id: string }, signal: AbortSignal) {
     const { runs } = await find(id, signal)
     return countSpending(runs, PROJECTS, FILES, signal)
-  })
+  }
+  orca.panels.handle('task.read', (input, { signal }) => taskRead(input, signal))
+  orca.panels.handle('task.usage', (input, { signal }) => taskUsage(input, signal))
 
-  // 탭을 닫으면 빈 화면만 남으므로 보던 곳으로 돌아간다. 돌아가지 못해도 알릴 화면이 없어 기록만 남긴다.
-  const closeWatch = createCloseWatch({
-    run: runOrca,
-    tabFolder: TAB_FOLDER,
-    back: async () => {
-      if (!cameFrom) return
-      orca.log('타임라인 탭이 닫혀 보던 화면으로 돌아감')
-      await goTo(cameFrom, runOrca, openUrl)
-    },
-    stayAwake: () => orca.storage.get('view')
-  })
+  // 대시보드 페이지가 서버에 묻는 것. 페이지가 보낸 값은 패널 요청과 같게 id만 꺼내 쓴다.
+  const idOf = (input: unknown) => ({ id: String((input as { id?: unknown } | null)?.id ?? '') })
+  const api: Api = {
+    'avatar.read': async (input) => avatarRead(idOf(input)),
+    'task.read': (input, signal) => taskRead(idOf(input), signal),
+    'task.usage': (input, signal) => taskUsage(idOf(input), signal)
+  }
+
+  // 대시보드는 Orca 내장 브라우저 탭에 연다. 서버는 탭이 닫히면(연결이 모두 끊기고 10초 뒤) 스스로 꺼진다.
+  let dashboard: { server: Dashboard; tab: BrowserTab | null } | null = null
+  async function startServer() {
+    const server = await startDashboard({ root: ROOT, api, awake: () => orca.storage.get('view'), log: orca.log })
+    const entry = { server, tab: null as BrowserTab | null }
+    void server.closed.then(() => {
+      if (dashboard === entry) dashboard = null
+      orca.log('대시보드 탭이 닫혀 서버를 끔')
+    })
+    return entry
+  }
 
   orca.panels.handle('task.open', async ({ id }) => {
     await finder.check(id)
-    const place = await currentPlace(runOrca, TAB_FOLDER).catch(() => null)
-    if (place !== 'tab') cameFrom = place
-    await mkdir(TAB_FOLDER, { recursive: true })
-    await writeFile(TAB_FILE, `${id}\n`)
-    await openTab(runOrca, TAB_FILE)
-    orca.panels.post('task.changed', { id })
-    closeWatch.watch().catch((error) => orca.log(`탭을 닫은 뒤 보던 화면으로 돌아가지 못함: ${error}`))
-    return null
-  })
-  orca.panels.handle('task.canReturn', () => cameFrom !== null)
-  // 타임라인 탭의 「이전 화면으로」 단추와 Esc가 부른다.
-  orca.panels.handle('task.return', async () => {
-    if (!cameFrom) throw new Error('돌아갈 화면을 모릅니다')
-    await goTo(cameFrom, runOrca, openUrl)
+    const live = dashboard
+    if (live?.tab && live.server.clients() > 0) {
+      // 이미 열린 탭이 지금 보는 작업 공간에 있으면 그 탭을 앞으로 보이고 작업만 바꾼다.
+      if (await showBrowserTab(runOrca, live.tab).catch(() => false)) {
+        live.server.show(id)
+        return null
+      }
+      // 다른 작업 공간에 남은 옛 탭은 닫고 지금 보는 곳에 새로 연다.
+      await runOrca(['tab', 'close', '--page', live.tab.page]).catch(() => undefined)
+    }
+    const current = dashboard ?? (dashboard = await startServer())
+    current.tab = await openBrowserTab(runOrca, current.server.url(id))
     return null
   })
   orca.commands.register('open', () => {

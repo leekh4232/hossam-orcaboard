@@ -4,7 +4,8 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import activate from './worker'
 
 // 0.4.2에서 task.return 핸들러가 함께 지워져 Esc가 no panel handler 오류를 냈다.
-test('패널과 타임라인 탭이 부르는 요청을 worker가 모두 받는다', async () => {
+// 0.7.0부터 대시보드는 브라우저 탭이라 orca.plugin.request 대신 서버에 request('…')로 묻는다.
+test('패널과 대시보드가 부르는 요청을 worker가 모두 받는다', async () => {
   const handled = new Set<string>()
   const orca = {
     panels: { handle: (name: string) => void handled.add(name), post: () => undefined },
@@ -15,7 +16,7 @@ test('패널과 타임라인 탭이 부르는 요청을 worker가 모두 받는�
   activate(orca as unknown as OrcaWorkerApi)
   for (const file of ['../panel/panel.js', '../timeline/timeline.js']) {
     const code = await readFile(decodeURIComponent(new URL(file, import.meta.url).pathname), 'utf8')
-    const asked = [...code.matchAll(/plugin\.request\('([\w.]+)'/g)].map((match) => match[1])
+    const asked = [...code.matchAll(/(?:plugin\.request|\brequest)\('([\w.]+)'/g)].map((match) => match[1])
     assert.ok(asked.length > 0, file)
     for (const name of asked) assert.ok(handled.has(name), `${file}: ${name}`)
   }
@@ -53,4 +54,23 @@ test('답을 기다리는 카드는 answer.open으로 답할 곳을 연다', asy
   const code = await readFile(decodeURIComponent(new URL('../panel/panel.js', import.meta.url).pathname), 'utf8')
   assert.ok(handled.has('answer.open'))
   assert.match(code, /plugin\.request\('answer\.open'/)
+})
+
+// 0.7.0에서 대시보드를 가운데 편집기 탭에서 브라우저 탭으로 옮기며 「이전 화면으로」와 그 요청을 지웠다.
+test('편집기 탭에서 돌아가던 요청은 받지 않고, 대시보드는 Orca 객체 없이 서버에 묻는다', async () => {
+  const handled = new Set<string>()
+  const orca = {
+    panels: { handle: (name: string) => void handled.add(name), post: () => undefined },
+    commands: { register: () => undefined },
+    storage: { get: async () => null },
+    log: () => undefined
+  }
+  activate(orca as unknown as OrcaWorkerApi)
+  for (const name of ['task.return', 'task.canReturn']) assert.ok(!handled.has(name), name)
+  const code = await readFile(decodeURIComponent(new URL('../timeline/timeline.js', import.meta.url).pathname), 'utf8')
+  assert.ok(!/\borca\./.test(code))
+  const manifest = JSON.parse(
+    await readFile(decodeURIComponent(new URL('../orca-plugin.json', import.meta.url).pathname), 'utf8')
+  )
+  assert.equal(manifest.contributes.customEditors, undefined)
 })

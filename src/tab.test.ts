@@ -1,101 +1,72 @@
 import { assert, test } from 'orca/testing'
-import { createCloseWatch, currentPlace, findPluginKey, goTo, openTab } from './tab'
+import { activeWorktree, findPluginKey, openBrowserTab, showBrowserTab } from './tab'
 
-const FOLDER = '/Users/me/.orca/hossam-orcaboard'
-const tree = (more: Record<string, unknown>) => ({ worktreeId: 'r::/work/app', path: '/work/app', isActive: true, ...more })
-const orca = (worktrees: unknown[], bots: unknown[] = []) => async (args: string[]) =>
-  args[0] === 'bot' ? { bots } : { worktrees }
+const tree = (worktreeId: string, isActive = true) => ({ worktreeId, path: '/work', isActive })
 
-test('보던 곳이 작업 공간이면 그 id로, 봇의 홈이면 봇으로 돌아간다', async () => {
-  assert.deepEqual(await currentPlace(orca([tree({ isActive: false }), tree({ worktreeId: 'r::/b', path: '/b' })]), FOLDER), {
-    kind: 'workspace',
-    id: 'r::/b'
-  })
-  const home = [tree({ botHome: true, bot: '팀장' })]
-  const bots = [{ id: 'b9', name: '팀장', server: { name: 'windows' } }, { id: 'b1', name: '팀장' }]
-  assert.deepEqual(await currentPlace(orca(home, bots), FOLDER), { kind: 'bot', botId: 'b1' })
-  // 이름만으로 하나를 고를 수 없으면 짐작하지 않는다.
-  assert.equal(await currentPlace(orca(home, [...bots, { id: 'b2', name: '팀장' }]), FOLDER), null)
-})
-
-test('탭이 열린 작업 공간과 돌아갈 수 없는 곳을 가린다', async () => {
-  assert.equal(await currentPlace(orca([tree({ path: '/Users/me' })]), FOLDER), 'tab')
-  assert.equal(await currentPlace(orca([tree({ path: '/Users/m' })]), FOLDER) === 'tab', false)
-  assert.equal(await currentPlace(orca([tree({ worktreeId: 'folder:1' })]), FOLDER), null)
-  assert.equal(await currentPlace(orca([]), FOLDER), null)
-})
-
-test('읽은 id만 명령과 주소에 넣는다', async () => {
+/** 명령을 적어 두는 가짜 Orca. answer가 Error를 돌려주면 그 명령은 실패한다 */
+function fakeOrca(answer: (line: string) => unknown) {
   const calls: string[] = []
-  const run = async (args: string[]) => void calls.push(args.join(' '))
-  const openUrl = async (url: string) => void calls.push(url)
-  await goTo({ kind: 'bot', botId: 'b1' }, run, openUrl)
-  await goTo({ kind: 'workspace', id: 'r::/b' }, run, openUrl)
-  assert.deepEqual(calls, ['orca://bot/b1', 'worktree activate --worktree id:r::/b'])
+  const run = async (args: string[]) => {
+    const line = args.join(' ')
+    calls.push(line)
+    const result = answer(line)
+    if (result instanceof Error) throw result
+    return result
+  }
+  return { run, calls }
+}
+
+test('지금 보는 작업 공간을 선택자로 바꾼다. 묶음 폴더는 id 그대로 쓴다', async () => {
+  const at = (worktrees: unknown[]) => activeWorktree(fakeOrca(() => ({ worktrees })).run)
+  assert.equal(await at([tree('r::/a', false), tree('r::/b')]), 'id:r::/b')
+  assert.equal(await at([tree('folder:79ad')]), 'folder:79ad')
+  assert.equal(await at([]), null)
   const key = await findPluginKey(async () => ({ plugins: [{ pluginKey: 'a.b' }, { pluginKey: 'me.hossam-orcaboard' }] }))
   assert.equal(key, 'me.hossam-orcaboard')
 })
 
-/** 읽을 때마다 다음 화면을 내놓는 가짜 Orca. ''는 아무 작업 공간도 보이지 않는 빈 화면이다 */
-function screens(...paths: string[]) {
-  let at = 0
-  return async () => {
-    const path = paths[Math.min(at++, paths.length - 1)]
-    return { worktrees: path ? [tree({ path })] : [] }
-  }
-}
-const closeWatch = (run: ReturnType<typeof screens>, backs: string[]) =>
-  createCloseWatch({
-    run,
-    tabFolder: FOLDER,
-    back: async () => void backs.push('back'),
-    stayAwake: async () => backs.push('awake'),
-    wait: async () => undefined
-  })
-
-test('탭 폴더를 보다가 빈 화면이 되면 탭이 닫힌 것으로 보고 보던 곳으로 돌아간다', async () => {
-  const backs: string[] = []
-  await closeWatch(screens('/Users/me', '/Users/me', '/Users/me', '/Users/me', '', ''), backs).watch()
-  assert.deepEqual(backs, ['awake', 'back'])
-})
-
-test('다른 곳으로 옮겨 가거나 빈 화면이 잠깐만 보이면 화면을 바꾸지 않는다', async () => {
-  const backs: string[] = []
-  // 사람이 다른 작업 공간을 고름: 그만둔다.
-  await closeWatch(screens('/Users/me', '/work/app'), backs).watch()
-  // 화면을 옮기는 사이 잠깐 빈 화면: 다시 보니 다른 곳이면 두고 그만둔다.
-  await closeWatch(screens('/Users/me', '', '/work/app'), backs).watch()
-  // 탭 폴더를 본 적 없이 빈 화면: 탭이 닫힌 것인지 알 수 없어 두고, 다른 곳으로 가면 그만둔다.
-  await closeWatch(screens('', '', '/work/app'), backs).watch()
-  assert.deepEqual(backs, [])
-})
-
-test('새로 지켜보면 앞서 지켜보던 것은 화면을 바꾸지 않고 그만둔다', async () => {
-  const backs: string[] = []
-  let release: () => void = () => undefined
-  const watch = createCloseWatch({
-    run: screens('/Users/me', ''),
-    tabFolder: FOLDER,
-    back: async () => void backs.push('back'),
-    stayAwake: async () => undefined,
-    wait: () => new Promise<void>((resolve) => (release = resolve))
-  })
-  const first = watch.watch()
-  watch.stop()
-  release()
-  await first
-  assert.deepEqual(backs, [])
-})
-
-test('타임라인 탭을 연 뒤 사이드바를 작업 현황 패널로 다시 연다', async () => {
-  const calls: string[] = []
-  const run = async (args: string[]) => {
-    calls.push(args.join(' '))
-    return { plugins: [{ pluginKey: 'me.hossam-orcaboard' }] }
-  }
-  await openTab(run, '/tab/current.hossam-work-timeline')
-  assert.deepEqual(calls.slice(1), [
-    'plugin open me.hossam-orcaboard --editor /tab/current.hossam-work-timeline',
-    'plugin open me.hossam-orcaboard --panel board'
+test('대시보드는 지금 보는 작업 공간에 브라우저 탭으로 열고 앞으로 보인다', async () => {
+  const { run, calls } = fakeOrca((line) =>
+    line === 'worktree ps' ? { worktrees: [tree('folder:79ad')] } : { browserPageId: 'page-1' }
+  )
+  const tab = await openBrowserTab(run, 'http://127.0.0.1:5/t/timeline/index.html?id=u1')
+  assert.deepEqual(tab, { page: 'page-1', worktree: 'folder:79ad' })
+  assert.deepEqual(calls, [
+    'worktree ps',
+    'tab create --url http://127.0.0.1:5/t/timeline/index.html?id=u1 --worktree folder:79ad --focus'
   ])
+})
+
+test('작업 공간을 지정해 열지 못하면 Orca가 지금 보이는 곳을 고르게 한다', async () => {
+  const { run, calls } = fakeOrca((line) =>
+    line === 'worktree ps'
+      ? { worktrees: [tree('folder:79ad')] }
+      : line.includes('--worktree')
+        ? new Error('worktree not found')
+        : { browserPageId: 'page-2' }
+  )
+  assert.deepEqual(await openBrowserTab(run, 'http://x/'), { page: 'page-2', worktree: null })
+  assert.equal(calls.at(-1), 'tab create --url http://x/ --focus')
+})
+
+test('이미 연 탭은 지금 보는 작업 공간에 남아 있을 때만 앞으로 보인다', async () => {
+  const tab = { page: 'page-1', worktree: 'id:r::/a' }
+  const orca = (active: string, pages: string[]) =>
+    fakeOrca((line) =>
+      line === 'worktree ps'
+        ? { worktrees: [tree(active)] }
+        : line.startsWith('tab list')
+          ? { tabs: pages.map((browserPageId) => ({ browserPageId })) }
+          : { switched: 0 }
+    )
+  const here = orca('r::/a', ['page-1'])
+  assert.equal(await showBrowserTab(here.run, tab), true)
+  assert.equal(here.calls.at(-1), 'tab switch --page page-1 --worktree id:r::/a --focus')
+  // 다른 작업 공간을 보고 있음: Orca가 그 탭을 앞으로 가져오지 않는다.
+  const elsewhere = orca('r::/b', ['page-1'])
+  assert.equal(await showBrowserTab(elsewhere.run, tab), false)
+  assert.ok(!elsewhere.calls.some((line) => line.startsWith('tab switch')))
+  // 사람이 탭을 닫음
+  const closed = orca('r::/a', [])
+  assert.equal(await showBrowserTab(closed.run, tab), false)
 })

@@ -223,20 +223,13 @@ declare module 'orca' {
     'usage.read': { input: null; output: UsageReport }
     /** 작업의 요약과 타임라인. 마지막으로 읽은 현황이 오래됐으면 현황부터 다시 읽는다 */
     'task.read': { input: { id: string }; output: TaskDetail }
-    /** 대화 기록 파일을 훑으므로 탭을 열 때와 누를 때만 부른다 */
+    /** 대화 기록 파일을 훑으므로 대시보드를 열 때와 누를 때만 부른다 */
     'task.usage': { input: { id: string }; output: Spending }
-    /** 작업의 타임라인을 가운데 탭에 연다. 실패하면 까닭을 던진다 */
+    /** 작업의 대시보드를 Orca 내장 브라우저 탭에 연다. 이미 연 탭이 있으면 그 탭을 앞으로 보인다. 실패하면 까닭을 던진다 */
     'task.open': { input: { id: string }; output: null }
-    /** 탭에서 보기 전의 화면으로 돌아간다. 돌아갈 곳을 모르면 canReturn이 false다 */
-    'task.return': { input: null; output: null }
-    'task.canReturn': { input: null; output: boolean }
-    /** 작업을 맡은 봇의 대화를 가운데 화면에 연다. 항목은 그 항목을 만든 대화, 모르면 봇의 홈 대화. 실패하면 까닭을 던진다 */
+    /** 「채팅」 단추. 작업을 맡은 봇의 대화를 가운데 화면에 연다. 항목은 그 항목을 만든 대화, 모르면 봇의 홈 대화. 실패하면 까닭을 던진다 */
     'chat.open': { input: { id: string }; output: null }
-    /** 「내 답을 기다리는 일」에서 답할 곳을 연다. 항목은 열린 질문에 답하는 항목 카드, 항목 없는 대화는 그 대화. 실패하면 까닭을 던진다 */
+    /** 카드를 누름. 항목은 그 항목 카드(답을 기다리면 답할 곳), 항목 없는 대화는 그 대화를 연다. 실패하면 까닭을 던진다 */
     'answer.open': { input: { id: string }; output: null }
-  }
-  interface PluginPanelEvents {
-    /** 열려 있는 탭이 보여 줄 작업이 바뀜 */
-    'task.changed': { id: string }
   }
 }

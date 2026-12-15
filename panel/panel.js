@@ -61,11 +61,16 @@ let board = null
 let view = parseView(null)
 let wholeWeek = false
 /**
- * 타임라인(대시보드), 맡은 봇의 대화, 답할 곳(항목 카드나 답을 기다리는 대화) 열기
+ * 대시보드(브라우저 탭), 맡은 봇의 대화(「채팅」 단추), 항목 카드나 항목 없는 대화(상자) 열기
  * @typedef {'timeline' | 'chat' | 'answer'} Action
  */
-/** 열었을 때 보일 글. 이미 보고 있던 화면이면 달라지는 것이 없어 글로 알린다 */
-const OPENED = { timeline: '타임라인을 열었습니다', chat: '대화를 열었습니다', answer: '답할 곳을 열었습니다' }
+/** 열었을 때 보일 글. 이미 보고 있던 화면이면 달라지는 것이 없어 글로 알린다 @param {string} id @param {Action} action */
+const openedText = (id, action) =>
+  action === 'timeline'
+    ? '대시보드를 열었습니다'
+    : action === 'chat' || id.startsWith('chat:')
+      ? '대화를 열었습니다'
+      : '항목 카드를 열었습니다'
 /** 여는 중인 작업 @type {{ id: string, action: Action } | null} */
 let opening = null
 /** @typedef {{ id: string, text: string, failed: boolean }} Opened */
@@ -221,18 +226,18 @@ function drawWaitingChat(chat) {
 }
 
 /**
- * 작업 상자. 상자 어디를 눌러도 맡은 봇의 대화(「내 답을 기다리는 일」이면 답할 곳)를 열고, 둘째 줄 오른쪽 끝의 대시보드 단추만 타임라인을 연다.
- * 제목이 키보드 초점을 받는 단추다
+ * 작업 상자. 상자 어디를 눌러도 항목 카드(답을 기다리면 답할 곳, 항목 없는 대화면 그 대화)를 연다.
+ * 둘째 줄 오른쪽 끝의 「채팅」 단추는 맡은 봇의 대화를, 「대시보드」 단추는 타임라인을 연다. 제목이 키보드 초점을 받는 단추다
  * @param {{ id: string, labels: Labels }} task @param {string} title
  * @param {import('../src/protocol').AnswerAt | null} at 대화를 열 곳
- * @param {string} className @param {(Node | null)[]} side 제목 옆 @param {boolean} dashboard 대시보드 단추를 둘지
+ * @param {string} className @param {(Node | null)[]} side 제목 옆 @param {boolean} dashboard 「채팅」·「대시보드」 단추를 둘지
  * @param {...(Node | null)} body
  */
 function taskBox(task, title, at, className, side, dashboard, ...body) {
   const { id } = task
-  // 「내 답을 기다리는 일」의 상자는 답할 곳을, 그 밖은 봇의 대화를 연다.
   const asking = className.split(' ').includes('asking')
-  const press = cardPress(undefined, at, asking)
+  const press = cardPress(undefined, at)
+  const label = asking ? '답할 곳 열기' : id.startsWith('chat:') ? '대화 열기' : '항목 카드 열기'
   const elsewhere = answerText(at)
   const box = el(
     'article',
@@ -240,17 +245,24 @@ function taskBox(task, title, at, className, side, dashboard, ...body) {
     el(
       'div',
       'head',
-      el('h3', '', press ? titleButton(id, title, press, press === 'answer' ? '답할 곳 열기' : '대화 열기') : title),
+      el('h3', '', press ? titleButton(id, title, press, label) : title),
       ...side
     ),
-    el('div', 'labels', ...drawLabels(task.labels), dashboard ? dashboardButton(id, title) : null),
+    el(
+      'div',
+      'labels',
+      ...drawLabels(task.labels),
+      // 대화는 이 컴퓨터의 항목일 때만 열 수 있다.
+      dashboard && cardPress('chat', at) ? chatButton(id, title) : null,
+      dashboard ? dashboardButton(id, title) : null
+    ),
     ...body,
     elsewhere ? el('p', 'elsewhere', elsewhere) : null,
     drawOpened(id)
   )
   return onPress(box, (button) => {
-    const action = cardPress(button, at, asking)
-    if (action) void open(id, action, OPENED[action])
+    const action = cardPress(button, at)
+    if (action) void open(id, action, openedText(id, action))
   })
 }
 
@@ -300,10 +312,17 @@ function titleButton(id, title, action, label) {
   return button
 }
 
-/** 카드 둘째 줄 오른쪽 끝의 단추. 누르면 타임라인만 열고 대화는 열지 않는다 @param {string} id @param {string} title */
+/** 카드 둘째 줄 오른쪽 끝의 단추. 누르면 타임라인만 열고 항목 카드나 대화는 열지 않는다 @param {string} id @param {string} title */
 function dashboardButton(id, title) {
   const button = openButton(id, title, 'timeline', '대시보드')
   button.classList.add('dashboard')
+  return button
+}
+
+/** 대시보드 단추 왼쪽의 단추. 누르면 맡은 봇의 대화만 연다 @param {string} id @param {string} title */
+function chatButton(id, title) {
+  const button = openButton(id, title, 'chat', '채팅')
+  button.classList.add('chat-open')
   return button
 }
 
@@ -405,7 +424,7 @@ function drawDone(data) {
       el('div', 'labels', ...drawLabels(task.labels), el('small', '', openingTimeline(task.id) ? '여는 중' : when)),
       drawOpened(task.id)
     )
-    return onPress(row, () => void open(task.id, 'timeline', '타임라인을 열었습니다'))
+    return onPress(row, () => void open(task.id, 'timeline', openedText(task.id, 'timeline')))
   })
   redraw(doneList, [
     items.length ? el('ul', 'finished', ...items) : el('p', 'muted', '아직 없습니다')
