@@ -177,15 +177,15 @@ body {
   gap: 6px;
   padding: 1px 0;
 }
-.detail .steps .name {
+.detail .steps .step-name {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.detail .steps .done .name {
+.detail .steps .done .step-name {
   color: var(--orca-muted-foreground);
 }
-.detail .steps .now .name {
+.detail .steps .now .step-name {
   font-weight: 600;
 }
 .detail .steps .estimate {
@@ -236,7 +236,7 @@ body {
 .detail .workers .w2 {
   padding-left: 14px;
 }
-.detail .workers .dot {
+.detail .workers .tone-dot {
   flex: none;
   width: 8px;
   height: 8px;

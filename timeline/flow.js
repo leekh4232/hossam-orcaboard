@@ -135,7 +135,7 @@ function drawDetail(task) {
             'li',
             step.state,
             mark,
-            el('span', 'name', step.name),
+            el('span', 'step-name', step.name),
             step.estimate === null ? null : el('span', 'estimate', duration(step.estimate))
           )
         })
@@ -150,7 +150,8 @@ function drawDetail(task) {
         'workers',
         ...task.workers.map((worker) => {
           const { tone, state, meta } = workerLines(worker, now, aiName)
-          const dot = el('span', `dot ${tone}`)
+          // timeline.css의 .dot(타임라인 점)과 겹치지 않게 이름을 따로 둔다
+          const dot = el('span', `tone-dot ${tone}`)
           dot.setAttribute('aria-hidden', 'true')
           return el(
             'li',
