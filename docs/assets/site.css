@@ -161,11 +161,39 @@ dd { margin-top: 6px; color: var(--soft); }
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 40px; padding-block: 40px 56px; font-size: 0.95rem; color: var(--soft); }
 footer ul { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 
+/* 흐름 보기: 넓은 그림 두 장. 화면 폭 그대로 크게 둔다. */
+.flow { padding-block: clamp(88px, 11vw, 150px); background: var(--raise); }
+.flow .shot { background: var(--page); }
+.parts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px clamp(32px, 5vw, 64px); margin-top: 44px; }
+.pick { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 40px clamp(32px, 5vw, 64px); align-items: start; margin-top: 88px; }
+.pick h3, .bot h3 { font-size: 1.35rem; letter-spacing: -0.02em; }
+.pick p, .bot p { margin-top: 6px; color: var(--soft); }
+.pick ul, .bot ul { display: grid; gap: 14px; margin: 24px 0; }
+.pick b, .bot b { display: block; color: var(--ink); }
+.pick li, .bot li { color: var(--soft); }
+.pick .small { margin-top: 0; }
+
+.cards { padding-top: clamp(88px, 11vw, 150px); }
+
+/* 사무실 관리: 패널 그림은 좁고 길어 타일로 나란히 둔다. 봇 상세는 따로 길게 둔다. */
+.office { padding-block: clamp(88px, 11vw, 150px); border-top: 1px solid var(--line); }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 56px clamp(28px, 4vw, 56px); align-items: start; }
+.tile h3 { font-size: 1.35rem; letter-spacing: -0.02em; }
+.tile p { margin: 6px 0 20px; color: var(--soft); }
+.tile.setting ul { display: grid; gap: 10px; color: var(--soft); }
+.tile.setting li { position: relative; padding-left: 20px; }
+.tile.setting li::before { content: ''; position: absolute; left: 0; top: 0.65em; width: 9px; height: 7px; border-radius: 2px; background: var(--left); }
+.bot { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 40px clamp(48px, 9vw, 130px); align-items: start; margin-top: 88px; }
+.bot > div { position: sticky; top: 96px; }
+
 @media (max-width: 960px) {
   .hero-text, .demo { grid-template-columns: minmax(0, 1fr); }
   .board { grid-template-columns: 1fr 320px; gap: 40px; }
   .answer-in { grid-template-columns: minmax(0, 1fr); }
   .ways { grid-template-columns: minmax(0, 1fr); }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pick, .parts { grid-template-columns: minmax(0, 1fr); }
+  .bot { grid-template-columns: 1fr 320px; gap: 40px; }
 }
 @media (max-width: 700px) {
   body { font-size: 16px; }
@@ -181,7 +209,8 @@ footer ul { display: flex; flex-wrap: wrap; gap: 8px 24px; }
   .giant .now { background: repeating-linear-gradient(135deg, var(--now) 0 14px, var(--now-soft) 14px 24px); }
   .hero .shot { aspect-ratio: 350 / 540; object-fit: cover; object-position: top; }
   .board { grid-template-columns: minmax(0, 1fr); }
-  .pair, .access-in { grid-template-columns: minmax(0, 1fr); }
+  .pair, .access-in, .tiles, .bot { grid-template-columns: minmax(0, 1fr); }
+  .bot > div { position: static; }
   .note { font-size: 0.86rem; }
   .command { flex-direction: column; align-items: stretch; padding: 20px; }
 }
