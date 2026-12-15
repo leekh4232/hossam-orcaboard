@@ -250,7 +250,5 @@ declare module 'orca' {
     'worker.open': { input: { id: string; worker: string }; output: null }
     /** 「채팅」 단추. 작업을 맡은 봇의 대화를 가운데 화면에 연다. 항목은 그 항목을 만든 대화, 모르면 봇의 홈 대화. 실패하면 까닭을 던진다 */
     'chat.open': { input: { id: string }; output: null }
-    /** 카드를 누름. 항목은 그 항목 카드(답을 기다리면 답할 곳), 항목 없는 대화는 그 대화를 연다. 실패하면 까닭을 던진다 */
-    'answer.open': { input: { id: string }; output: null }
   }
 }

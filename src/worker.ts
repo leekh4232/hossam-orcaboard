@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { createAvatarReader } from './avatars'
-import { createBoardReader, openAnswer, openChat, openWorker, type Answering, type Known, type Opening, type Talking } from './board'
-import { findAssets, openUrl, runOrca } from './cli'
+import { createBoardReader, openChat, openWorker, type Known, type Opening, type Talking } from './board'
+import { findAssets, runOrca } from './cli'
 import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { createFinder } from './find'
 import { startDashboard, type Api, type Dashboard } from './server'
@@ -42,9 +42,8 @@ export default function activate(orca: OrcaWorkerApi): void {
 export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) => void): void {
   const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
   const talking: Talking = new Map()
-  const answering: Answering = new Map()
   const opening: Opening = new Map()
-  const readBoard = createBoardReader(runOrca, known, talking, answering, opening)
+  const readBoard = createBoardReader(runOrca, known, talking, opening)
 
   const openBoard = async () => {
     await runOrca(['plugin', 'open', await findPluginKey(runOrca), '--panel', 'board'])
@@ -66,13 +65,6 @@ export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) =
   orca.panels.handle('chat.open', async ({ id }) => {
     await openChat(runOrca, talking, id, '지금 남은 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
     await openBoard()
-    return null
-  })
-  // 카드를 누르면 항목은 항목 카드(답을 기다리면 열린 질문에 답하는 곳), 항목 없는 대화는 그 대화를 연다.
-  // 항목 카드는 오른쪽 사이드바에 열리므로 패널은 대화를 열었을 때만 다시 연다(openAnswer).
-  orca.panels.handle('answer.open', async ({ id }) => {
-    const missing = '지금 남은 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.'
-    await openAnswer(runOrca, openUrl, openBoard, talking, answering, id, missing)
     return null
   })
 

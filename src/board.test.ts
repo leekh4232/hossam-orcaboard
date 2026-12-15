@@ -1,6 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { chatWorkTitle, createBoardReader, openAnswer, openChat, openWorker, runnerOf, weekStart, writtenProjects, type Answering, type Opening, type Talking } from './board'
-import { openCommand } from './cli'
+import { chatWorkTitle, createBoardReader, openChat, openWorker, runnerOf, weekStart, writtenProjects, type Opening, type Talking } from './board'
 
 const NOW = new Date(2026, 11, 16, 15, 0).getTime() // 수요일
 const MIN = 60_000
@@ -256,6 +255,25 @@ test('작업마다 지금 일하는 워커의 AI를 실제 실행값으로 알�
   assert.deepEqual(unread[2].ai, { computer: null, runners: [], unread: false })
 })
 
+test('처음 맡긴 일이 끝나도 같은 워커에게 이어서 맡긴 일이 일하면 그 AI를 알린다', async () => {
+  const { run } = fakeOrca({
+    open: [item(1, 'in_progress', { links: [{ kind: 'dispatch', ref: 'c0', latest: 'c1' }] })],
+    workers: {
+      workers: [
+        { dispatchId: 'c0', workspace: null, liveness: 'exited' },
+        { dispatchId: 'c1', workspace: null, liveness: 'live', agent: 'claude/claude-opus-5-5' }
+      ]
+    },
+    shows: { c1: { settings: { runtime: { model: 'claude-opus-5-5', effort: 'medium' } } } }
+  })
+  const { open } = await createBoardReader(run)(NOW)
+  assert.deepEqual(open[0].ai, {
+    computer: null,
+    runners: [{ agent: 'claude', model: 'claude-opus-5-5', effort: 'medium', configured: false }],
+    unread: false
+  })
+})
+
 test('워커 목록의 AI 이름과 실행값을 나누어 읽는다', () => {
   assert.deepEqual(runnerOf('claude/claude-opus-5-5', null), {
     agent: 'claude', model: 'claude-opus-5-5', effort: null, configured: true
@@ -440,15 +458,6 @@ test('마지막으로 읽은 이 컴퓨터의 작업만 맡은 봇의 대화를 
   await read(NOW + MIN)
   await assert.rejects(press('u1'), /새로고침/)
   assert.equal(opened().length, 2)
-})
-
-test('주소는 셸을 거치지 않는 실행 파일에 인자 하나로 넘긴다', () => {
-  const url = `orca://bot/${BOT}?botItem=1`
-  assert.deepEqual(openCommand(url, 'darwin'), ['/usr/bin/open', [url]])
-  const [file, args] = openCommand(url, 'win32')
-  assert.match(file, /\\System32\\rundll32\.exe$/)
-  assert.deepEqual(args, ['url.dll,FileProtocolHandler', url])
-  assert.throws(() => openCommand(url, 'linux'), /열 수 없습니다/)
 })
 
 const agent = (id: string | null, state: string, kind = 'chat') => ({
@@ -640,8 +649,7 @@ test('남은 항목마다 맡은 봇의 대화를 알리고, 이 컴퓨터의 �
     remote: () => ({ items: [item(5, 'waiting', { owner: { name: '비서', botId: BOT } })], events: [] })
   })
   const talking: Talking = new Map()
-  const answering: Answering = new Map()
-  const { open } = await createBoardReader(run, undefined, talking, answering)(NOW)
+  const { open } = await createBoardReader(run, undefined, talking)(NOW)
   assert.deepEqual(Object.fromEntries(open.map(({ id, chatAt }) => [id, chatAt])), {
     u1: { kind: 'item' },
     u2: { kind: 'none' },
@@ -652,11 +660,6 @@ test('남은 항목마다 맡은 봇의 대화를 알리고, 이 컴퓨터의 �
   assert.deepEqual([...talking], [
     ['u1', { botId: BOT, chatId: 'c9' }],
     ['u4', { botId: BOT, chatId: null }]
-  ])
-  // 0.7.0: 답을 기다리지 않는 남은 항목도 카드를 누르면 항목 카드를 연다. 열 수 없는 항목은 넣지 않는다.
-  assert.deepEqual([...answering], [
-    ['u1', { botId: BOT, item: 1 }],
-    ['u4', { botId: BOT, item: 4 }]
   ])
 })
 
@@ -724,33 +727,6 @@ test('메일로 깨어난 대화는 머리글 대신 Subject나 본문 첫 줄�
   assert.equal(title('그냥 요청 "──── From: X" 이런 글'), '그냥 요청 "──── From: X" 이런 글')
 })
 
-// 0.6.1은 항목 카드를 연 뒤 작업 현황 패널을 다시 열어, 오른쪽 사이드바의 항목 카드가 바로 덮였다.
-test('답 대기 항목은 항목 카드만 열고 패널을 다시 열지 않는다. 대화는 연 뒤 패널을 다시 연다', async () => {
-  const calls: string[] = []
-  const run = async (args: string[]) => {
-    calls.push(args.join(' '))
-    return args[2] === 'open' ? { focused: true } : { chats: [] }
-  }
-  const urls: string[] = []
-  const openUrl = async (url: string) => void urls.push(url)
-  let boards = 0
-  const openBoard = async () => void boards++
-  const talking: Talking = new Map([['chat:c1', { botId: 'b1', chatId: 'c1' }]])
-  const answering = new Map([['u7', { botId: 'b1', item: 7 }]])
-
-  await openAnswer(run, openUrl, openBoard, talking, answering, 'u7', '없음')
-  assert.deepEqual(urls, ['orca://bot/b1?botItem=7'])
-  assert.equal(boards, 0)
-  assert.equal(calls.length, 0)
-
-  await openAnswer(run, openUrl, openBoard, talking, answering, 'chat:c1', '없음')
-  assert.ok(calls.includes('bot chats open c1 --bot b1 --focus'))
-  assert.equal(boards, 1)
-
-  await assert.rejects(openAnswer(run, openUrl, openBoard, talking, answering, 'u9', '없음'), /없음/)
-  assert.equal(boards, 1)
-})
-
 test('카드마다 맡긴 워커를 상태·시간·AI·작업 공간과 함께 보내고, 이 컴퓨터에서 열 수 있는 것만 연다', async () => {
   const full = (id: string, more: { state: string; completedAt?: string | null; worktreeId?: string | null; handle?: string; released?: string }) => ({
     dispatch: { id, runId: 'run1', taskId: `t_${id}`, followUpOf: null, processIncarnation: null, hostScope: { kind: 'local' }, createdAt: '2026-12-16 05:30:00', completedAt: more.completedAt ?? null },
@@ -782,7 +758,7 @@ test('카드마다 맡긴 워커를 상태·시간·AI·작업 공간과 함께 
     return base.run(args)
   }
   const opening: Opening = new Map()
-  const { open } = await createBoardReader(run, undefined, undefined, undefined, opening)(NOW)
+  const { open } = await createBoardReader(run, undefined, undefined, opening)(NOW)
   const [first, second] = open
   assert.deepEqual(second.workers, [])
   assert.deepEqual(
@@ -842,7 +818,7 @@ test('다른 컴퓨터 작업의 워커는 보이기만 하고 열지 않는다'
     return {}
   }
   const opening: Opening = new Map()
-  const { open } = await createBoardReader(run, undefined, undefined, undefined, opening)(NOW)
+  const { open } = await createBoardReader(run, undefined, undefined, opening)(NOW)
   assert.equal(open[0].workers[0].title, '원격 일')
   assert.equal(open[0].workers[0].openable, false)
   assert.equal(opening.size, 0)

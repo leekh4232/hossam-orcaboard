@@ -44,8 +44,8 @@ test('지운 요청은 받지도 부르지도 않고, 카드는 chat.open으로 
   assert.match(code, /plugin\.request\('chat\.open'/)
 })
 
-// 0.8.2: 카드를 누르면 맡은 봇의 대화를 연다(옛 「채팅」 단추). 항목 카드는 오른쪽 사이드바를 덮으므로 패널은 answer.open을 부르지 않는다.
-test('카드 누름은 chat.open으로 대화를 열고, 패널은 answer.open을 부르지 않는다', async () => {
+// 0.8.2: 카드를 누르면 맡은 봇의 대화를 연다(옛 「채팅」 단추). 항목 카드는 오른쪽 사이드바를 덮으므로 쓰지 않고, 0.8.3에서 answer.open을 지웠다.
+test('카드 누름은 chat.open으로 대화를 열고, answer.open은 패널에도 worker에도 없다', async () => {
   const handled = new Set<string>()
   const orca = {
     panels: { handle: (name: string) => void handled.add(name), post: () => undefined },
@@ -57,6 +57,7 @@ test('카드 누름은 chat.open으로 대화를 열고, 패널은 answer.open�
   const code = await readFile(decodeURIComponent(new URL('../panel/panel.js', import.meta.url).pathname), 'utf8')
   assert.ok(handled.has('chat.open'))
   assert.ok(!code.includes("plugin.request('answer.open'"))
+  assert.ok(!handled.has('answer.open'))
 })
 
 // 0.7.0에서 대시보드를 가운데 편집기 탭에서 브라우저 탭으로 옮기며 「이전 화면으로」와 그 요청을 지웠다.

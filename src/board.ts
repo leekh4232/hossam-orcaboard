@@ -1,4 +1,4 @@
-// 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 봇의 대화를 여는 openChat과 답할 곳을 여는 openAnswer만 예외다.
+// 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 봇의 대화를 여는 openChat만 예외다.
 import type { RunOrca } from './cli'
 import type { Ai, AnswerAt, Board, CardWorker, DoneTask, Labels, OpenTask, Runner, WaitingChat, WorkingChat } from './protocol'
 import { createWorkerReader, type DispatchLink, type Owners, type WorkerRun } from './detail'
@@ -55,9 +55,6 @@ export type Known = {
  * chatId는 항목을 만든 대화. 모르면 null이고 그 봇의 홈 대화를 연다
  */
 export type Talking = Map<string, { botId: string; chatId: string | null }>
-
-/** 마지막으로 읽은, 이 컴퓨터에서 항목 카드를 열 수 있는 남은 항목(답 대기 포함). 열쇠는 화면에 보낸 id */
-export type Answering = Map<string, { botId: string; item: number }>
 
 /** 마지막으로 읽은, 이 컴퓨터의 Orca에서 열 수 있는 워커. 열쇠는 「작업 id 워커 id」(openingKey) */
 export type Opening = Map<string, { workspace: string | null; terminal: string | null }>
@@ -147,6 +144,14 @@ export function writtenProjects(description: string | null): string[] {
 
 function dispatches(item: Item): string[] {
   return item.links.flatMap((link) => (link.kind === 'dispatch' ? link.ref : []))
+}
+
+/**
+ * 일하고 있을 수 있는 일들. 같은 워커에게 이어서 맡긴 일(latest)은 처음 맡긴 일(ref)이 끝난 뒤에도 일하므로
+ * 둘 다 본다. 워커 줄(readRuns)도 latest부터 따라간다.
+ */
+function workingDispatches(item: Item): string[] {
+  return [...new Set(item.links.flatMap((link) => (link.kind === 'dispatch' ? [link.latest ?? link.ref, link.ref] : [])))]
 }
 
 function workedMinutes(events: ItemEvent[], to: number): number | null {
@@ -266,37 +271,13 @@ export async function openChat(runOrca: RunOrca, talking: Talking, id: unknown, 
 }
 
 /**
- * 카드를 누르면 여는 곳. 항목은 그 항목 카드(답을 기다리면 열린 질문에 답하는 곳)를, 항목 없는 대화는 그 대화를 연다.
- * 항목 카드를 여는 CLI 명령은 없어서 Orca 주소를 쓴다. 주소에 넣는 값은 마지막으로 읽은 자료에서 꺼낸 것이다
- * 항목 카드는 Orca가 오른쪽 사이드바(bot-activity 탭)에 띄우므로, 그 뒤 작업 현황 패널을 다시 열면 카드가 덮인다.
- * 그래서 openBoard는 대화를 열었을 때만 부른다
- */
-export async function openAnswer(
-  runOrca: RunOrca,
-  openUrl: (url: string) => Promise<void>,
-  openBoard: () => Promise<void>,
-  talking: Talking,
-  answering: Answering,
-  id: unknown,
-  missing: string
-): Promise<void> {
-  const card = typeof id === 'string' ? answering.get(id) : undefined
-  if (card) return openUrl(`orca://bot/${card.botId}?botItem=${card.item}`)
-  // 대화로 답하는 것은 대화 상자의 id(chat:…)뿐이다. 항목인데 카드를 열 수 없으면 대화로 대신하지 않는다.
-  if (typeof id !== 'string' || !id.startsWith('chat:')) throw new Error(missing)
-  await openChat(runOrca, talking, id, missing)
-  await openBoard()
-}
-
-/**
- * @param talking 「채팅」 단추와 대화 카드가 열 봇의 대화 @param answering 카드를 누르면 열 항목 카드
+ * @param talking 카드를 누르면 열 봇의 대화
  * @param opening 카드의 워커 줄을 누르면 열 작업 공간과 터미널
  */
 export function createBoardReader(
   runOrca: RunOrca,
   known: Known = { tasks: new Map(), owners: new Map(), away: new Map() },
   talking: Talking = new Map(),
-  answering: Answering = new Map(),
   opening: Opening = new Map()
 ) {
   // 카드의 워커 줄. 대시보드와 같은 방법으로 읽고, 끝난 워커는 다시 묻지 않는다.
@@ -444,7 +425,6 @@ export function createBoardReader(
     const open = new Map<string, OpenTask>()
     const done = new Map<string, DoneTask>()
     const talkable: Talking = new Map()
-    const answerable: Answering = new Map()
     const openable: Opening = new Map()
     const tasks: Known['tasks'] = new Map()
     const owners: Owners = new Map()
@@ -461,7 +441,7 @@ export function createBoardReader(
     /** 열린 항목마다 일하는 AI. 워커 기록이 없는 항목에는 묻지 않는다 */
     async function learnAis(items: Item[], on: string[], computer: string | null) {
       const ais = new Map<string, Ai>()
-      const refs = items.filter(({ status }) => status !== 'done').flatMap(dispatches)
+      const refs = items.filter(({ status }) => status !== 'done').flatMap(workingDispatches)
       if (!refs.length) return ais
       const key = on.join(' ')
       if (!liveOn.has(key)) liveOn.set(key, readLive(on, signal).catch(() => null))
@@ -475,7 +455,7 @@ export function createBoardReader(
         )
       }
       for (const item of items) {
-        const refs = dispatches(item)
+        const refs = workingDispatches(item)
         const mine = refs.filter((ref) => runners.has(ref))
         ais.set(item.uid, {
           computer,
@@ -598,10 +578,9 @@ export function createBoardReader(
             const on = bot.server ? ['--environment', bot.server.on] : []
             tasks.set(item.uid, { task, item, events, on, readAt: now })
             const { owner } = item
-            // 카드를 누르면 항목 카드를, 「채팅」 단추는 그 대화를 연다.
+            // 카드를 누르면 그 대화를 연다.
             if (task.chatAt.kind === 'item' && owner.botId) {
               talkable.set(item.uid, { botId: owner.botId, chatId: item.chat?.id ?? null })
-              answerable.set(item.uid, { botId: owner.botId, item: item.number })
             }
           }
         }
@@ -656,8 +635,6 @@ export function createBoardReader(
     cache = kept
     talking.clear()
     for (const [id, target] of talkable) talking.set(id, target)
-    answering.clear()
-    for (const [id, target] of answerable) answering.set(id, target)
     opening.clear()
     for (const [id, target] of openable) opening.set(id, target)
     known.tasks = tasks
