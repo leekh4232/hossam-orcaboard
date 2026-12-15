@@ -195,6 +195,9 @@ export function summary(board) {
 export const NO_PROJECT = ''
 /** 자동 새로고침 주기(초). 0은 끔 */
 export const PERIODS = [
+  { value: 5, label: '5초' },
+  { value: 10, label: '10초' },
+  { value: 15, label: '15초' },
   { value: 30, label: '30초' },
   { value: 60, label: '1분' },
   { value: 300, label: '5분' },
@@ -214,7 +217,8 @@ export function parseView(stored) {
   return {
     bot: typeof saved.bot === 'string' ? saved.bot : null,
     project: typeof saved.project === 'string' ? saved.project : null,
-    every: PERIODS.find(({ value }) => value === saved.every)?.value ?? 30
+    // 저장된 주기가 없거나 선택지에 없을 때만 기본 10초를 쓴다.
+    every: PERIODS.find(({ value }) => value === saved.every)?.value ?? 10
   }
 }
 

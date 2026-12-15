@@ -12,6 +12,7 @@ import {
   NO_PROJECT,
   offlineText,
   parseView,
+  PERIODS,
   range,
   staleText,
   summary,
@@ -135,7 +136,11 @@ test('선택지는 자료에 있는 것만 보이되, 고른 값은 사라져도
 })
 
 test('저장된 값이 깨졌으면 기본값을 쓴다', () => {
-  assert.deepEqual(ALL, { bot: null, project: null, every: 30 })
+  assert.deepEqual(ALL, { bot: null, project: null, every: 10 })
+  assert.deepEqual(PERIODS.map(({ label }) => label), ['5초', '10초', '15초', '30초', '1분', '5분', '끔'])
+  // 이미 골라 둔 주기는 기본값이 바뀌어도 그대로 둔다.
+  assert.equal(parseView({ every: 30 }).every, 30)
+  assert.equal(parseView({ every: 5 }).every, 5)
   assert.deepEqual(parseView('엉뚱한 값'), ALL)
   assert.deepEqual(parseView({ bot: 3, project: '', every: 7 }), { ...ALL, project: NO_PROJECT })
   assert.deepEqual(parseView({ bot: '팀장', every: 0 }), { ...ALL, bot: '팀장', every: 0 })
