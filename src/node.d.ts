@@ -33,6 +33,15 @@ declare module 'node:fs/promises' {
   export function appendFile(path: string, data: string, encoding: 'utf8'): Promise<void>
   export function lstat(path: string): Promise<{ isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean; size: number }>
   export function realpath(path: string): Promise<string>
+  export function writeFile(path: string, data: Uint8Array, options: { flag: 'wx' }): Promise<void>
+  export function open(
+    path: string,
+    flags: 'r'
+  ): Promise<{ read(buffer: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesRead: number }>; close(): Promise<void> }>
+}
+declare module 'node:zlib' {
+  export function deflateRawSync(data: Uint8Array): Uint8Array
+  export function inflateRawSync(data: Uint8Array, options?: { maxOutputLength?: number }): Uint8Array
 }
 declare module 'node:os' {
   export function homedir(): string

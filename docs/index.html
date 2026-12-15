@@ -230,7 +230,7 @@
         </div>
         <div class="tile">
           <h3>백업·복원</h3>
-          <p>「내보내기」는 이 컴퓨터의 사무실 설정을 폴더에 저장하고, 「가져오기」는 고른 백업을 이 컴퓨터와 비교해 새로 만듦·바뀜·같음·손으로 해야 함으로 나눕니다. 비밀값은 담지 않습니다. 경로는 직접 적거나 「찾아보기」로 고르고, 내보내기에 성공한 폴더는 다음부터 쓸 백업 폴더로 저장합니다.</p>
+          <p>「내보내기」는 이 컴퓨터의 사무실 설정을 zip 파일 하나(<code>orcaboard-backup-….zip</code>)로 저장하고, 「가져오기」는 고른 백업을 이 컴퓨터와 비교해 새로 만듦·바뀜·같음·손으로 해야 함으로 나눕니다. 비밀값은 담지 않습니다. 경로는 직접 적거나 「찾아보기」로 고르고, 내보내기에 성공한 폴더는 다음부터 쓸 백업 폴더로 저장합니다. 0.8.8이 만든 zip은 0.8.7 이하에서 가져오지 못하며, 0.8.7까지 만든 백업 폴더는 계속 가져올 수 있습니다.</p>
           <picture>
             <source media="(prefers-color-scheme: dark)" srcset="assets/backup-dark.webp">
             <img class="shot" src="assets/backup-light.webp" width="800" height="1588" loading="lazy" alt="백업·복원 탭에서 가져오기를 연 화면. 경로 칸 아래의 찾아보기와 비교 단추, 고른 백업을 이 컴퓨터와 비교한 표와 고른 줄의 SOUL.md 차이">
@@ -238,10 +238,10 @@
         </div>
         <div class="tile">
           <h3>폴더 찾아보기</h3>
-          <p>내보내기와 가져오기의 경로 칸 아래 「찾아보기」를 누르면 탭 안에 폴더 목록이 열립니다. 폴더를 눌러 들어가거나 「상위 폴더로」「홈으로」로 옮기고, 「이 폴더 고르기」로 경로를 칸에 넣습니다. 윈도우에서는 드라이브를 골라 옮깁니다. 숨김 폴더는 감춥니다.</p>
+          <p>내보내기와 가져오기의 경로 칸 아래 「찾아보기」를 누르면 탭 안에 폴더 목록이 열립니다. 폴더를 눌러 들어가거나 「상위 폴더로」「홈으로」로 옮기고, 「이 폴더 고르기」로 경로를 칸에 넣습니다. 가져오기에서는 그 폴더의 백업 zip 파일을 눌러 바로 고릅니다. 윈도우에서는 드라이브를 골라 옮깁니다. 숨김 폴더는 감춥니다.</p>
           <picture>
             <source media="(prefers-color-scheme: dark)" srcset="assets/backup-browse-dark.webp">
-            <img class="shot" src="assets/backup-browse-light.webp" width="800" height="1302" loading="lazy" alt="내보내기의 찾아보기를 연 화면. 지금 폴더 경로, 상위 폴더로와 홈으로 단추, 아래 폴더 목록, 숨김 폴더를 감췄다는 안내, 이 폴더 고르기와 취소 단추">
+            <img class="shot" src="assets/backup-browse-light.webp" width="800" height="1284" loading="lazy" alt="가져오기의 찾아보기를 연 화면. 지금 폴더 경로, 상위 폴더로와 홈으로 단추, 옛 백업 폴더 하나, 눌러서 고르는 백업 zip 파일 두 개, 이 폴더 고르기와 취소 단추">
           </picture>
         </div>
         <div class="tile">

@@ -46,17 +46,25 @@ export async function browse(input: string, opts: { home: string; platform: stri
   const p = platform === 'win32' ? win32 : posix
   const roots = platform === 'win32' ? await fs.drives().catch(() => []) : ['/']
   const path = resolvePath(input, home, platform)
-  if (path === null) return { path: input.trim(), parent: null, home, roots, folders: [], hidden: 0, error: '전체 경로로 적어 주세요.' }
+  if (path === null) return { path: input.trim(), parent: null, home, roots, folders: [], zips: [], hidden: 0, error: '전체 경로로 적어 주세요.' }
   const up = p.dirname(path)
   const base = { path, parent: up === path ? null : up, home, roots }
   try {
-    const entries = (await fs.list(path)).filter((e) => e.dir)
+    const all = await fs.list(path)
+    const entries = all.filter((e) => e.dir)
     const shown = entries.filter((e) => !isHidden(e.name, platform))
     shown.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
-    return { ...base, folders: shown.map((e) => ({ name: e.name, path: p.join(path, e.name) })), hidden: entries.length - shown.length, error: '' }
+    const zips = all.filter((e) => !e.dir && /\.zip$/i.test(e.name) && !isHidden(e.name, platform)).sort((a, b) => b.name.localeCompare(a.name))
+    return {
+      ...base,
+      folders: shown.map((e) => ({ name: e.name, path: p.join(path, e.name) })),
+      zips: zips.map((e) => ({ name: e.name, path: p.join(path, e.name) })),
+      hidden: entries.length - shown.length,
+      error: ''
+    }
   } catch (error) {
     const code = (error as { code?: string })?.code ?? ''
-    return { ...base, folders: [], hidden: 0, error: REASONS[code] ?? `폴더를 읽지 못했습니다(${code || String(error)}).` }
+    return { ...base, folders: [], zips: [], hidden: 0, error: REASONS[code] ?? `폴더를 읽지 못했습니다(${code || String(error)}).` }
   }
 }
 

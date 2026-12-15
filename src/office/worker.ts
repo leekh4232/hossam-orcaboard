@@ -21,8 +21,8 @@ import {
 } from './changes'
 import { browse, nodeBrowseFs, type BrowseFs } from './browse'
 import { copyText } from './clipboard'
-import { backupFolderName, HOM_VERSION, remoteOf, safeName as safeFolderName, versionNotes, type BackupSettings } from './backup'
-import { collectBot, hashBytes, listBundles, makeBundle, nodeFs, readBundle, toBytes, toText, writeBundle, type Bundle, type Fs, type ReadBundle } from './backupfs'
+import { backupFolderName, computerName, HOM_VERSION, stamp, remoteOf, safeName as safeFolderName, versionNotes, type BackupSettings } from './backup'
+import { collectBot, hashBytes, listBundles, makeBundle, nodeFs, readBundle, toBytes, toText, writeBundle, writeZip, type Bundle, type Fs, type ReadBundle } from './backupfs'
 import { buildCleanupRows, performCleanup, undoCleanup, type RawWorkerRow, type RawWorkspaceRow } from './cleanup'
 import { buildOffice, type RawFullAutomation, type RawGoogle, type RawMcp, type RawPlugin } from './office'
 import { orgFileText } from './orgfile'
@@ -1091,7 +1091,8 @@ export function activateWith(deps: Deps) {
       return {
         bundle,
         stats: {
-          folder: bundle.folder,
+          // 만들 zip 파일 이름. 같은 이름이 있으면 내보낼 때 -2 등이 붙음
+          folder: `${bundle.folder}.zip`,
           bots: office.bots.length,
           automations: office.automations.length,
           projects: office.projects.length,
@@ -1157,11 +1158,12 @@ export function activateWith(deps: Deps) {
     const doExport = async (target: string, bundle: Bundle, source: JournalEntry['source']) => {
       const entry = baseEntry('backup-export', bundle.folder, { source, now: deps.now(), id: newId('j') })
       try {
-        const dir = await writeBundle(fs, target, bundle)
-        entry.target.path = dir
-        entry.change = { kind: 'export', dir, files: bundle.files.size + 1, removed: bundle.manifest.filtered.lines }
+        // 0.8.8부터 zip 파일 하나로 씀. change.dir에는 만든 파일 경로가 들어감(기록 모양은 그대로)
+        const file = await writeZip(fs, target, bundle)
+        entry.target.path = file
+        entry.change = { kind: 'export', dir: file, files: bundle.files.size + 1, removed: bundle.manifest.filtered.lines }
         entry.ok = true
-        entry.message = `내보냈습니다: ${dir}${bundle.manifest.filtered.lines > 0 ? ` (비밀값처럼 보인 ${bundle.manifest.filtered.lines}줄 뺌)` : ''}`
+        entry.message = `내보냈습니다: ${file}${bundle.manifest.filtered.lines > 0 ? ` (비밀값처럼 보인 ${bundle.manifest.filtered.lines}줄 뺌)` : ''}`
       } catch (error) {
         entry.message = error instanceof Error ? error.message : String(error)
       }
@@ -1174,7 +1176,9 @@ export function activateWith(deps: Deps) {
       exportPlans.delete(planId)
       if (!saved || deps.now() - saved.plan.createdAt > PLAN_TTL_MS) throw new Error('미리보기가 오래되었거나 없습니다. 다시 미리보기 해 주세요.')
       const entry = await doExport(saved.plan.dir, saved.bundle, 'panel')
-      const out: Outcome[] = [{ name: saved.bundle.folder, ok: entry.ok, message: entry.message }]
+      // 결과 줄 이름은 실제로 만든 zip 파일 이름(-2 등이 붙었으면 그것)
+      const made = entry.ok ? entry.target.path.split(/[\\/]/).pop() || saved.plan.folder : saved.plan.folder
+      const out: Outcome[] = [{ name: made, ok: entry.ok, message: entry.message }]
       // 패널에서 내보내기에 성공한 폴더를 설정의 백업 폴더로 기억함(0.8.7, 주인 결정). 미리보기·찾아보기·자동 내보내기는 바꾸지 않음.
       // backup.setDir처럼 설정만 바꾸고 변경 기록에는 따로 남기지 않음. 같은 폴더면(~ 풀이 포함) 그대로 둠
       if (entry.ok) {
@@ -1264,7 +1268,7 @@ export function activateWith(deps: Deps) {
     /** 고른 항목 적용. 적용 직전 이 컴퓨터 상태를 복구 지점으로 남기고, 단계를 한 기록에 모음 */
     async function applyPlanned(planned: Planned[], title: string, action: 'restore' | 'bot-copy', target: string, backupDir: string): Promise<Outcome[]> {
       const at = deps.now()
-      const pointDir = join(deps.backup.homDir, 'restore-points', `${backupFolderName(deps.backup.hostname, at).replace(/^hom-backup-/, '')}-${newId('p')}`)
+      const pointDir = join(deps.backup.homDir, 'restore-points', `${computerName(deps.backup.hostname)}-${stamp(at)}-${newId('p')}`)
       const entry = baseEntry(action, target, { source: 'panel', now: at, id: newId('j') })
       const outcomes: Outcome[] = []
       try {

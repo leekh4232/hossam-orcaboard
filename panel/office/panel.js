@@ -905,7 +905,7 @@ function journalView() {
 
 function backupView() {
   const info = state.backup
-  const intro = el('p', { class: 'lead' }, '이 컴퓨터의 봇·자동화·프로젝트·사무실 설정을 폴더로 저장하고, 다른 컴퓨터에서 그 폴더로 똑같이 맞춥니다.')
+  const intro = el('p', { class: 'lead' }, '이 컴퓨터의 봇·자동화·프로젝트·사무실 설정을 zip 파일 하나로 저장하고, 다른 컴퓨터에서 그 파일로 똑같이 맞춥니다.')
   if (!info) return el('div', {}, intro, el('p', { class: 'muted' }, '읽는 중'))
   const mode = state.backupMode
   const pickMode = (m) => { state.backupMode = mode === m ? null : m; state.browse = null; draw() }
@@ -931,8 +931,8 @@ function backupView() {
     el(
       'div',
       { class: 'bigs' },
-      el('button', { type: 'button', class: `big${mode === 'export' ? ' on' : ''}`, 'aria-expanded': String(mode === 'export'), onClick: () => pickMode('export') }, el('strong', {}, '내보내기'), el('span', { class: 'small muted' }, '이 컴퓨터 → 폴더')),
-      el('button', { type: 'button', class: `big${mode === 'import' ? ' on' : ''}`, 'aria-expanded': String(mode === 'import'), onClick: () => pickMode('import') }, el('strong', {}, '가져오기'), el('span', { class: 'small muted' }, '폴더 → 이 컴퓨터'))
+      el('button', { type: 'button', class: `big${mode === 'export' ? ' on' : ''}`, 'aria-expanded': String(mode === 'export'), onClick: () => pickMode('export') }, el('strong', {}, '내보내기'), el('span', { class: 'small muted' }, '이 컴퓨터 → zip 파일')),
+      el('button', { type: 'button', class: `big${mode === 'import' ? ' on' : ''}`, 'aria-expanded': String(mode === 'import'), onClick: () => pickMode('import') }, el('strong', {}, '가져오기'), el('span', { class: 'small muted' }, 'zip 파일 → 이 컴퓨터'))
     ),
     info.error ? el('div', { class: 'box warn small' }, info.error) : null,
     mode === 'export' ? exportPart(info, plan, run) : null,
@@ -965,17 +965,18 @@ async function browseTo(path) {
     b.data = data
   } catch (error) {
     if (state.browse !== b) return
-    b.data = { path, parent: null, home: '', roots: [], folders: [], hidden: 0, error: errorText(error) }
+    b.data = { path, parent: null, home: '', roots: [], folders: [], zips: [], hidden: 0, error: errorText(error) }
   }
   b.loading = false
   draw()
 }
 
-function pickBrowsed() {
+/** @param {string} [file] 가져오기에서 누른 zip 파일 경로. 없으면 지금 폴더 */
+function pickBrowsed(file) {
   const b = state.browse
   if (!b?.data || b.data.error) return
   if (b.target === 'export') state.dir = b.data.path
-  else state.importPath = b.data.path
+  else state.importPath = typeof file === 'string' ? file : b.data.path
   state.browse = null
   draw()
 }
@@ -1004,11 +1005,15 @@ function browsePart() {
       : d.folders.length
         ? el('ul', { class: 'folders' }, d.folders.map((f) => el('li', {}, el('button', { type: 'button', class: 'folder', disabled: busy, onClick: () => browseTo(f.path) }, f.name))))
         : el('p', { class: 'small muted' }, '아래 폴더가 없습니다'),
+    // 가져오기는 백업 zip 파일을 눌러 바로 고름(0.8.8). 옛 백업 폴더는 그 폴더에 들어가 「이 폴더 고르기」
+    b.target === 'import' && !d.error && d.zips?.length
+      ? el('div', {}, el('p', { class: 'small muted' }, 'zip 파일(눌러서 고르기)'), el('ul', { class: 'folders' }, d.zips.map((f) => el('li', {}, el('button', { type: 'button', class: 'folder zip', disabled: busy, onClick: () => pickBrowsed(f.path) }, f.name)))))
+      : null,
     d.hidden > 0 ? el('p', { class: 'small muted' }, `숨김 폴더 ${d.hidden}개는 감췄습니다. 그 안을 고르려면 경로를 직접 적어 주세요.`) : null,
     el(
       'div',
       { class: 'row' },
-      button('이 폴더 고르기', pickBrowsed, { class: 'primary', disabled: busy || Boolean(d.error) }),
+      button('이 폴더 고르기', () => pickBrowsed(), { class: 'primary', disabled: busy || Boolean(d.error) }),
       button('취소', () => { state.browse = null; draw() }, { class: 'link' })
     )
   )
@@ -1037,7 +1042,7 @@ function exportPart(info, plan, run) {
           el('div', { class: 'row' }, button('내보내기', () => act('내보내기', () => orca.plugin.request('backup.export', { planId: plan.id }, LONG), async () => { state.exportPlan = null; await loaders.backup() }), { class: 'primary' }), button('취소', () => { state.exportPlan = null; draw() }, { class: 'link' }))
         )
       : null,
-    el('p', { class: 'small muted' }, '토큰·비밀번호·대화 기록은 담지 않습니다. 미리보기로 담길 것을 먼저 봅니다.')
+    el('p', { class: 'small muted' }, '이 폴더 안에 zip 파일 하나를 새로 만듭니다. 토큰·비밀번호·대화 기록은 담지 않습니다. 미리보기로 담길 것을 먼저 봅니다.')
   )
 }
 
@@ -1052,7 +1057,7 @@ function importPart(info, rp, focus, run) {
           select([{ value: '', label: '백업 고르기' }, ...info.backups.map((b) => ({ value: b.path, label: `${b.computer} · ${b.createdAt ? new Date(b.createdAt).toLocaleString('ko-KR') : b.name}` }))], state.importPath, (v) => { state.importPath = v; draw() }, '백업')
         )
       : null,
-    el('input', { class: 'path-input', value: state.importPath, placeholder: '또는 백업 폴더 경로', 'aria-label': '백업 폴더 경로', onInput: (ev) => (state.importPath = ev.target.value) }),
+    el('input', { class: 'path-input', value: state.importPath, placeholder: '또는 백업 zip 파일 경로(옛 백업 폴더도 됨)', 'aria-label': '백업 zip 파일 경로', onInput: (ev) => (state.importPath = ev.target.value) }),
     el(
       'div',
       { class: 'row' },

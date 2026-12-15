@@ -91,12 +91,32 @@ export function fakeOrca(answers: Record<string, unknown> = CLI_ANSWERS): { run:
 /** 글 파일만 담는 메모리 Fs. files 맵을 그대로 쓰므로 시험이 내용을 바로 보고 고칠 수 있음 */
 export function memoryFs(files: Map<string, string>, dirs: Set<string> = new Set()): Fs {
   const enc = new TextEncoder()
-  const dec = new TextDecoder()
-  const isDir = (p: string) => dirs.has(p) || [...files.keys(), ...dirs].some((k) => k.startsWith(p + '/'))
+  const dec = new TextDecoder('utf-8', { fatal: true })
+  // 글로 돌아오지 않는 내용(zip 등)은 따로 둠. files에는 글 파일만 보임
+  const bins = new Map<string, Uint8Array>()
+  const keys = () => [...files.keys(), ...bins.keys()]
+  const has = (p: string) => files.has(p) || bins.has(p)
+  const isDir = (p: string) => dirs.has(p) || [...keys(), ...dirs].some((k) => k.startsWith(p + '/'))
+  const get = (p: string) => bins.get(p) ?? (files.has(p) ? enc.encode(files.get(p)!) : null)
+  const put = (p: string, data: Uint8Array) => {
+    let text: string | null = null
+    try {
+      text = dec.decode(data)
+      const back = enc.encode(text)
+      if (back.length !== data.length || back.some((b, i) => b !== data[i])) text = null
+    } catch {}
+    if (text === null) {
+      files.delete(p)
+      bins.set(p, data.slice())
+    } else {
+      bins.delete(p)
+      files.set(p, text)
+    }
+  }
   return {
     async list(dir) {
       const out = new Map<string, Entry>()
-      for (const key of [...files.keys(), ...dirs]) {
+      for (const key of [...keys(), ...dirs]) {
         if (!key.startsWith(dir + '/')) continue
         const [name, ...rest] = key.slice(dir.length + 1).split('/')
         if (!out.has(name)) out.set(name, { name, kind: rest.length || dirs.has(key) ? 'dir' : 'file' })
@@ -104,18 +124,29 @@ export function memoryFs(files: Map<string, string>, dirs: Set<string> = new Set
       return [...out.values()]
     },
     async read(path) {
-      const text = files.get(path)
-      return text === undefined ? null : enc.encode(text)
+      return get(path)
     },
     async write(path, data) {
-      files.set(path, dec.decode(data))
+      put(path, data)
     },
     async mkdirNew(path) {
-      if (files.has(path) || isDir(path)) throw new Error(`EEXIST ${path}`)
+      if (has(path) || isDir(path)) throw new Error(`EEXIST ${path}`)
       dirs.add(path)
     },
     async real(path) {
-      return files.has(path) || isDir(path) ? path : null
+      return has(path) || isDir(path) ? path : null
+    },
+    async writeNew(path, data) {
+      if (has(path) || isDir(path)) throw new Error(`EEXIST ${path}`)
+      put(path, data)
+    },
+    async size(path) {
+      return get(path)?.length ?? null
+    },
+    async readPart(path, start, length) {
+      const data = get(path)
+      if (!data) throw new Error(`ENOENT ${path}`)
+      return data.slice(start, start + length)
     }
   }
 }

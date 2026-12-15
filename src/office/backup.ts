@@ -131,8 +131,14 @@ export function stamp(at: number): string {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`
 }
 
+/** 내보내기가 만드는 백업 파일 이름의 머리말(0.8.8, 주인이 고름). 이 한 곳만 바꾸면 이름과 「찾은 백업」 목록이 함께 바뀜 */
+export const BACKUP_PREFIX = 'orcaboard-backup'
+/** 0.8.7까지 만든 백업 폴더 이름의 머리말. 가져오기 목록에 계속 보이려고만 둠 */
+export const OLD_BACKUP_PREFIX = 'hom-backup'
+
+/** 백업 이름(확장자 없음): <머리말>-<컴퓨터>-<YYYYMMDD-HHMM>. 내보내기는 뒤에 .zip을 붙임 */
 export function backupFolderName(computer: string, at: number): string {
-  return `hom-backup-${computerName(computer)}-${stamp(at)}`
+  return `${BACKUP_PREFIX}-${computerName(computer)}-${stamp(at)}`
 }
 
 // ── MEMORY.md·노트 합치기 ──────────────────────────────────

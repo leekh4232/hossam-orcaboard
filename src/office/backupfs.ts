@@ -1,9 +1,10 @@
-// 백업 폴더 만들기·읽기와 봇 파일 모으기. 파일 접근은 넘겨받은 Fs로만 한다(시험에서는 메모리 Fs).
-// 지우는 동작은 없다. 쓰기는 새로 만든 백업 폴더 안과, 허용 검사를 통과한 봇 홈 파일에만 한다.
+// 백업 zip 파일 만들기와 백업(zip 파일·옛 폴더) 읽기, 봇 파일 모으기. 파일 접근은 넘겨받은 Fs로만 한다(시험에서는 메모리 Fs).
+// 지우는 동작은 없다. 쓰기는 새로 만든 백업 zip 파일·복구 지점 폴더 안과, 허용 검사를 통과한 봇 홈 파일에만 한다.
 import { createHash } from 'node:crypto'
-import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { cleanText, FORMAT, FORMAT_VERSION, isSecretFile, type Manifest, type Office } from './backup'
+import { BACKUP_PREFIX, cleanText, FORMAT, FORMAT_VERSION, isSecretFile, OLD_BACKUP_PREFIX, type Manifest, type Office } from './backup'
+import { makeZip, unzip, zipEntries, zipRead, type ZipSource } from './zip'
 
 export type Entry = { name: string; kind: 'file' | 'dir' | 'link' }
 
@@ -16,6 +17,12 @@ export type Fs = {
   write(path: string, data: Uint8Array): Promise<void>
   /** 새 폴더 만들기. 이미 있으면 실패 */
   mkdirNew(path: string): Promise<void>
+  /** 새 파일 쓰기(부모 폴더는 만듦). 이미 있으면 EEXIST로 실패 */
+  writeNew(path: string, data: Uint8Array): Promise<void>
+  /** 파일 크기. 파일이 아니면 null */
+  size(path: string): Promise<number | null>
+  /** 파일의 start부터 length바이트 */
+  readPart(path: string, start: number, length: number): Promise<Uint8Array>
   /** 실제 경로(심볼릭 링크를 따라감). 없으면 null */
   real(path: string): Promise<string | null>
 }
@@ -136,11 +143,37 @@ export async function writeBundle(fs: Fs, parent: string, bundle: Bundle): Promi
     if (rel.split('/').some((p) => p === '..' || p === '')) throw new Error(`잘못된 파일 경로: ${rel}`)
     await fs.write(join(dir, ...rel.split('/')), data)
   }
-  await fs.write(join(dir, 'manifest.json'), toBytes(JSON.stringify(bundle.manifest, null, 2) + '\n'))
+  await fs.write(join(dir, 'manifest.json'), manifestBytes(bundle))
   return dir
 }
 
+const manifestBytes = (bundle: Bundle) => toBytes(JSON.stringify(bundle.manifest, null, 2) + '\n')
+
+/**
+ * 백업 zip 파일 하나를 새로 씀(0.8.8). 안의 모양은 옛 백업 폴더와 같음(manifest.json, office.json, bots/…).
+ * 같은 이름이 있으면 -2, -3…을 붙이고 덮어쓰지 않음. 만든 파일 경로를 돌려줌
+ */
+export async function writeZip(fs: Fs, parent: string, bundle: Bundle): Promise<string> {
+  for (const rel of bundle.files.keys()) if (rel.split('/').some((p) => p === '..' || p === '')) throw new Error(`잘못된 파일 경로: ${rel}`)
+  const data = makeZip([['manifest.json', manifestBytes(bundle)], ...bundle.files], bundle.manifest.createdAtMs)
+  for (let n = 1; n < 100; n++) {
+    const candidate = join(parent, `${n === 1 ? bundle.folder : `${bundle.folder}-${n}`}.zip`)
+    try {
+      await fs.writeNew(candidate, data)
+      return candidate
+    } catch (error) {
+      if (!String(error).includes('EEXIST')) throw error
+    }
+  }
+  throw new Error('백업 파일 이름을 정하지 못했습니다.')
+}
+
 export type ReadBundle = Bundle & { dir: string; problems: string[]; extra: string[] }
+
+/** 백업 안 파일을 읽는 곳: 옛 백업 폴더나 zip 파일 */
+type Source = { read(rel: string): Promise<Uint8Array | null>; all(): Promise<string[]> }
+
+export const isZipPath = (path: string) => /\.zip$/i.test(path)
 
 async function listAll(fs: Fs, dir: string, rel: string, out: string[]): Promise<void> {
   for (const e of await fs.list(dir)) {
@@ -150,12 +183,34 @@ async function listAll(fs: Fs, dir: string, rel: string, out: string[]): Promise
   }
 }
 
-/** 백업 폴더를 읽고 manifest의 해시와 맞춰 봄. 맞지 않는 파일은 problems에 */
+async function zipSource(fs: Fs, path: string): Promise<Source> {
+  const data = await fs.read(path)
+  if (!data) throw new Error(`백업 zip 파일이 없습니다: ${path}`)
+  const files = await unzip(data)
+  return { read: async (rel) => files.get(rel) ?? null, all: async () => [...files.keys()] }
+}
+
+function folderSource(fs: Fs, dir: string): Source {
+  return {
+    read: (rel) => fs.read(join(dir, ...rel.split('/'))),
+    all: async () => {
+      const out: string[] = []
+      await listAll(fs, dir, '', out)
+      return out
+    }
+  }
+}
+
+/**
+ * 백업을 읽고 manifest의 해시와 맞춰 봄. 맞지 않는 파일은 problems에.
+ * 경로가 .zip으로 끝나면 zip 파일(0.8.8~), 아니면 옛 백업 폴더(0.8.7까지)로 읽음
+ */
 export async function readBundle(fs: Fs, dir: string): Promise<ReadBundle> {
-  const raw = await fs.read(join(dir, 'manifest.json'))
-  if (!raw) throw new Error('manifest.json이 없습니다. 사무실 관리 백업 폴더를 골라 주세요.')
+  const src = isZipPath(dir) ? await zipSource(fs, dir) : folderSource(fs, dir)
+  const raw = await src.read('manifest.json')
+  if (!raw) throw new Error('manifest.json이 없습니다. 사무실 관리 백업(zip 파일이나 옛 백업 폴더)을 골라 주세요.')
   const manifest = JSON.parse(toText(raw)) as Manifest
-  if (manifest.format !== FORMAT || typeof manifest.files !== 'object') throw new Error('사무실 관리 백업 폴더가 아닙니다(manifest.json 형식이 다름).')
+  if (manifest.format !== FORMAT || typeof manifest.files !== 'object') throw new Error('사무실 관리 백업이 아닙니다(manifest.json 형식이 다름).')
   const files = new Map<string, Uint8Array>()
   const problems: string[] = []
   for (const [rel, hash] of Object.entries(manifest.files)) {
@@ -163,13 +218,12 @@ export async function readBundle(fs: Fs, dir: string): Promise<ReadBundle> {
       problems.push(`잘못된 경로: ${rel}`)
       continue
     }
-    const data = await fs.read(join(dir, ...rel.split('/')))
+    const data = await src.read(rel)
     if (!data) problems.push(`없음: ${rel}`)
     else if (hashBytes(data) !== hash) problems.push(`해시 다름: ${rel}`)
     else files.set(rel, data)
   }
-  const all: string[] = []
-  await listAll(fs, dir, '', all)
+  const all = await src.all()
   const extra = all.filter((rel) => rel !== 'manifest.json' && !(rel in manifest.files) && !rel.endsWith('.DS_Store'))
   const officeBytes = files.get('office.json')
   if (!officeBytes) throw new Error(`office.json을 읽지 못했습니다. ${problems.join(', ')}`)
@@ -177,15 +231,26 @@ export async function readBundle(fs: Fs, dir: string): Promise<ReadBundle> {
   return { folder: dir, dir, manifest, office, files, problems, extra }
 }
 
-/** 백업 폴더 목록: manifest.json이 있는 hom-backup-* 폴더 */
+/** zip 파일 안 manifest.json만 읽음. 파일 전체를 읽지 않고 끝의 목록과 그 항목만 읽음 */
+async function zipManifest(fs: Fs, path: string): Promise<Uint8Array | null> {
+  const size = await fs.size(path)
+  if (size === null) return null
+  const src: ZipSource = { size, read: (start, length) => fs.readPart(path, start, length) }
+  const entry = (await zipEntries(src)).find((e) => e.name === 'manifest.json')
+  return entry ? zipRead(src, entry) : null
+}
+
+/** 백업 목록: <BACKUP_PREFIX>-*.zip 파일(0.8.8~)과 manifest.json이 있는 옛 hom-backup-* 폴더 */
 export async function listBundles(fs: Fs, parent: string): Promise<{ path: string; name: string; manifest: Manifest | null }[]> {
   const out: { path: string; name: string; manifest: Manifest | null }[] = []
   for (const e of await fs.list(parent)) {
-    if (e.kind !== 'dir' || !e.name.startsWith('hom-backup-')) continue
+    const zip = e.kind === 'file' && isZipPath(e.name) && e.name.startsWith(`${BACKUP_PREFIX}-`)
+    const old = e.kind === 'dir' && e.name.startsWith(`${OLD_BACKUP_PREFIX}-`)
+    if (!zip && !old) continue
     const path = join(parent, e.name)
-    const raw = await fs.read(join(path, 'manifest.json'))
     let manifest: Manifest | null = null
     try {
+      const raw = zip ? await zipManifest(fs, path) : await fs.read(join(path, 'manifest.json'))
       manifest = raw ? (JSON.parse(toText(raw)) as Manifest) : null
     } catch {}
     out.push({ path, name: e.name, manifest })
@@ -275,6 +340,29 @@ export const nodeFs: Fs = {
       return await realpath(path)
     } catch {
       return null
+    }
+  },
+  async writeNew(path, data) {
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, data, { flag: 'wx' })
+  },
+  async size(path) {
+    try {
+      const st = await lstat(path)
+      return st.isFile() ? st.size : null
+    } catch (error) {
+      if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return null
+      throw error
+    }
+  },
+  async readPart(path, start, length) {
+    const handle = await open(path, 'r')
+    try {
+      const buf = new Uint8Array(length)
+      const { bytesRead } = await handle.read(buf, 0, length, start)
+      return buf.subarray(0, bytesRead)
+    } finally {
+      await handle.close()
     }
   }
 }

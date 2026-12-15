@@ -46,7 +46,7 @@ test('폴더 이름: 컴퓨터 이름과 시각, 쓸 수 없는 글자는 바꿈
   assert.equal(computerName('Kim MacBook'), 'Kim-MacBook')
   assert.equal(safeName('a/b:c'), 'a_b_c')
   assert.equal(safeName('...'), '_')
-  assert.match(backupFolderName('Studio.local', Date.UTC(2026, 11, 15, 6, 0)), /^hom-backup-Studio-\d{8}-\d{4}$/)
+  assert.match(backupFolderName('Studio.local', Date.UTC(2026, 11, 15, 6, 0)), /^orcaboard-backup-Studio-\d{8}-\d{4}$/)
 })
 
 test('MEMORY.md: 없는 줄만 더하고 줄바꿈은 원래 파일을 따름', () => {

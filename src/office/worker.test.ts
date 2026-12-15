@@ -4,6 +4,8 @@ import type { FolderCandidate, JournalEntry } from './protocol'
 import type { OfficeProfile } from './profile'
 import { CLI_ANSWERS, fakeOrca, memoryFs, NOW, TEST_PROFILE } from './testdata'
 import { activateWith } from './worker'
+import { makeBundle, writeBundle } from './backupfs'
+import { makeZip, unzip } from './zip'
 
 const SOUL_PATH = '/home/me/.orca/bots/bot-1/SOUL.md'
 const SOUL_TEXT = '# 개발팀장\n\n주인 글\n'
@@ -23,6 +25,7 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
   const orgFiles: string[] = []
   const writes: string[] = []
   const backups: string[] = []
+  const fs = memoryFs(files)
   const activate = activateWith({
     run: orca.run,
     now: () => NOW,
@@ -42,7 +45,7 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
       backup: async (_bot, _at, text) => void backups.push(text)
     },
     backup: {
-      fs: memoryFs(files),
+      fs,
       botsDir: '/home/me/.orca/bots',
       homDir: '/home/me/.orca/hossam-office-manager',
       hostname: 'test-mac',
@@ -57,7 +60,7 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
   })
   const host = mockHost({ capabilities: ['storage:own', 'settings:own', 'notifications:show'] })
   const worker = await mountWorker({ default: activate }, { host })
-  return { worker, host, calls: orca.calls, written, copied, files, writes, backups, orgFiles }
+  return { worker, host, calls: orca.calls, written, copied, files, writes, backups, orgFiles, fs }
 }
 
 test('프로젝트: 40시간 안 쓴 old-notes만 후보, 워커가 일하는 busy-app은 보호', async () => {
@@ -296,7 +299,7 @@ test('봇 추가: 대상 봇이 없으면 만드는 법을 알리고 아무것�
 })
 
 test('백업: 내보내기(비밀값 줄 뺌) → 비교 → 고른 것 적용(복구 지점) → 되돌리기', async () => {
-  const { worker, files, calls } = await start()
+  const { worker, files, calls, fs } = await start()
   files.set(MEMORY_PATH, '# Memory\n- 첫 사실\n- token: abcdef1234567890\n')
   files.set(`${HOME1}/skills/review/SKILL.md`, '# review\n')
   const plan = await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/hom' })
@@ -306,12 +309,18 @@ test('백업: 내보내기(비밀값 줄 뺌) → 비교 → 고른 것 적용(�
   const [done, saved] = await worker.request('backup.export', { planId: plan.id })
   assert.equal(done.ok, true, done.message)
   assert.deepEqual([saved?.name, saved?.message], ['백업 폴더', '이 폴더를 백업 폴더로 저장했습니다.'])
+  // 0.8.8: 머리말 orcaboard-backup, 날짜·시각 꼬리는 그대로, zip 파일 하나. 결과 줄 이름은 만든 파일 이름
+  assert.match(plan.folder, /^orcaboard-backup-test-mac-\d{8}-\d{4}\.zip$/)
+  assert.equal(done.name, plan.folder)
   const dir = `/home/me/Dropbox/hom/${plan.folder}`
-  const exported = [...files.keys()].filter((k) => k.startsWith(dir + '/'))
-  assert.ok(exported.includes(`${dir}/manifest.json`))
-  assert.ok(exported.includes(`${dir}/bots/개발팀장/skills/review/SKILL.md`))
+  assert.equal(done.message, `내보냈습니다: ${dir} (비밀값처럼 보인 1줄 뺌)`)
+  assert.equal([...files.keys()].filter((k) => k.startsWith('/home/me/Dropbox/hom/')).length, 0)
+  const inside = await unzip((await fs.read(dir))!)
+  const exported = [...inside.keys()]
+  assert.ok(exported.includes('manifest.json'))
+  assert.ok(exported.includes('bots/개발팀장/skills/review/SKILL.md'))
   assert.ok(!exported.some((k) => k.endsWith('bot.json')))
-  assert.ok(exported.every((k) => !files.get(k)!.includes('abcdef1234567890')))
+  assert.ok([...inside.values()].every((v) => !new TextDecoder().decode(v).includes('abcdef1234567890')))
   // 처음 내보낸 폴더가 설정으로 남음
   assert.equal((await worker.request('backup.read')).backups.length, 1)
 
@@ -367,12 +376,59 @@ test('백업 찾아보기: 비우면 홈의 아래 폴더를 읽어 줌(읽기�
   assert.equal(calls.length, n)
 })
 
+test('0.8.8 백업: 내보낸 zip을 바로 비교하면 모두 「같음」이고, 같은 이름이 있으면 -2를 붙임', async () => {
+  const { worker } = await start()
+  const plan = await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/hom' })
+  const [done] = await worker.request('backup.export', { planId: plan.id })
+  const restore = await worker.request('backup.inspect', { path: `/home/me/Dropbox/hom/${done.name}` })
+  assert.deepEqual([restore.problems, restore.extra], [[], []])
+  assert.ok(restore.items.length > 5)
+  // 시험 자료의 비서실장은 이 컴퓨터에 봇 홈이 없어(soul.home이 null) 처음부터 「손으로 해야 함」. 그 밖은 모두 같음
+  assert.deepEqual(restore.items.filter((i) => i.status !== 'same').map((i) => `${i.group} ${i.name} ${i.what} ${i.status}`), ['봇 비서실장 봇 파일 manual'])
+  // 같은 분에 또 내보내면 덮어쓰지 않고 -2
+  const again = await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/hom' })
+  const [second] = await worker.request('backup.export', { planId: again.id })
+  assert.equal(second.name, plan.folder.replace(/\.zip$/, '-2.zip'))
+  const info = await worker.request('backup.read')
+  assert.deepEqual(info.backups.map((b) => b.name).sort(), [plan.folder, second.name].sort())
+  assert.ok(info.backups.every((b) => b.computer === 'test-mac' && b.createdAt === NOW))
+})
+
+test('0.8.8 백업: 0.8.7까지의 hom-backup 폴더도 목록에 보이고 비교·복원됨(옛 폴더는 그대로)', async () => {
+  const { worker, files, fs } = await start()
+  const plan = await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/hom' })
+  const [done] = await worker.request('backup.export', { planId: plan.id })
+  // 같은 내용을 옛 모양(폴더)으로 둠
+  const inside = await unzip((await fs.read(`/home/me/Dropbox/hom/${done.name}`))!)
+  const manifest = JSON.parse(new TextDecoder().decode(inside.get('manifest.json')!))
+  inside.delete('manifest.json')
+  const old = makeBundle('hom-backup-old-mac-20261201-0900', JSON.parse(new TextDecoder().decode(inside.get('office.json')!)), new Map([...inside].filter(([k]) => k !== 'office.json')), {
+    hom: manifest.hom, orca: manifest.orca, computer: 'old-mac', os: 'darwin', at: NOW - 86_400_000, removed: {}, skipped: []
+  })
+  const oldDir = await writeBundle(fs, '/home/me/Dropbox/hom', old)
+  const before = new Map(files)
+  const info = await worker.request('backup.read')
+  assert.deepEqual(info.backups.map((b) => [b.name, b.computer]), [[done.name, 'test-mac'], ['hom-backup-old-mac-20261201-0900', 'old-mac']])
+  files.set(SOUL_PATH, SOUL_TEXT + '고친 줄\n')
+  const restore = await worker.request('backup.inspect', { path: oldDir })
+  assert.deepEqual(restore.problems, [])
+  const soul = restore.items.find((i) => i.name === '개발팀장' && i.what === 'SOUL.md')!
+  assert.equal(soul.status, 'changed')
+  assert.ok((await worker.request('backup.apply', { planId: restore.id, keys: [soul.key] })).every((o) => o.ok))
+  assert.equal(files.get(SOUL_PATH), SOUL_TEXT)
+  // 옛 백업 폴더의 파일은 지우거나 바꾸지 않음
+  for (const [k, v] of before) if (k.startsWith(oldDir)) assert.equal(files.get(k), v, k)
+})
+
 test('백업: 해시가 맞지 않으면 적용하지 않음', async () => {
-  const { worker, files } = await start()
+  const { worker, fs } = await start()
   const plan = await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/hom' })
   await worker.request('backup.export', { planId: plan.id })
   const dir = `/home/me/Dropbox/hom/${plan.folder}`
-  files.set(`${dir}/bots/개발팀장/SOUL.md`, '# 바뀐 글\n')
+  // zip 안 SOUL.md만 바꿔 다시 묶음(manifest 해시는 그대로)
+  const inside = await unzip((await fs.read(dir))!)
+  inside.set('bots/개발팀장/SOUL.md', new TextEncoder().encode('# 바뀐 글\n'))
+  await fs.write(dir, makeZip([...inside], NOW))
   const restore = await worker.request('backup.inspect', { path: dir })
   assert.ok(restore.problems.length > 0)
   await assert.rejects(worker.request('backup.apply', { planId: restore.id, keys: restore.items.map((i) => i.key) }), /해시 검사/)
@@ -572,12 +628,12 @@ test('0.8.0 둘러보기·봇 도구: 고른 것만 Orca 명령으로 넘기고 
 })
 
 test('0.8.0 백업: guides.json을 settings/guides.json으로 담고, 복원·되돌리기는 이 컴퓨터 경로에', async () => {
-  const { worker, files } = await start()
+  const { worker, files, fs } = await start()
   files.set(GUIDES_PATH, '{"version":1}\n')
   const plan = await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/hom' })
   assert.equal((await worker.request('backup.export', { planId: plan.id }))[0].ok, true)
   const dir = `/home/me/Dropbox/hom/${plan.folder}`
-  assert.equal(files.get(`${dir}/settings/guides.json`), '{"version":1}\n')
+  assert.equal(new TextDecoder().decode((await unzip((await fs.read(dir))!)).get('settings/guides.json')), '{"version":1}\n')
   files.set(GUIDES_PATH, '{"version":2}\n')
   const restore = await worker.request('backup.inspect', { path: dir })
   const item = restore.items.find((i) => i.name === 'guides.json')!

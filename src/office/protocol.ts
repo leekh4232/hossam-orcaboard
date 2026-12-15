@@ -138,6 +138,7 @@ export type Change =
       point: string
       steps: RestoreStep[]
     }
+  /** dir: 만든 백업. 0.8.8부터 zip 파일 경로, 0.8.7까지는 폴더 경로 */
   | { kind: 'export'; dir: string; files: number; removed: number }
   | { kind: 'cleanup'; worktreeId: string; dispatches: string[]; statusBefore: string | null; released: string[] }
 
@@ -238,6 +239,7 @@ export type BackupInfo = {
   dir: string
   autoHours: number
   lastAuto: number | null
+  /** 백업 폴더 안의 orcaboard-backup-*.zip(0.8.8~)과 옛 hom-backup-* 폴더 */
   backups: { path: string; name: string; computer: string; createdAt: number; hom: string }[]
   error: string
 }
@@ -252,6 +254,8 @@ export type BrowseResult = {
   /** 맨 위 자리: 윈도우는 드라이브들, 그 밖은 / */
   roots: string[]
   folders: { name: string; path: string }[]
+  /** 이 폴더의 .zip 파일(가져오기에서 백업 파일을 바로 고를 때, 0.8.8). 숨김 파일은 뺌 */
+  zips: { name: string; path: string }[]
   /** 감춘 숨김 폴더 수 */
   hidden: number
   /** 읽지 못한 까닭. 읽었으면 '' */
@@ -261,6 +265,7 @@ export type BrowseResult = {
 export type ExportPlan = {
   id: string
   dir: string
+  /** 만들 zip 파일 이름(0.8.8). 같은 이름이 있으면 내보낼 때 -2 등이 붙음 */
   folder: string
   bots: number
   automations: number

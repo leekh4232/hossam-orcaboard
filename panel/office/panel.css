@@ -529,6 +529,10 @@ nav#tabs button.journal-link[aria-pressed='true'] {
   float: right;
   color: var(--orca-muted-foreground);
 }
+/* zip 파일은 들어가는 곳이 아니라 고르는 것이라 › 대신 아무것도 붙이지 않음(0.8.8) */
+#office-root button.folder.zip::after {
+  content: none;
+}
 #office-root button.folder:hover:not(:disabled) {
   background: var(--orca-accent);
 }

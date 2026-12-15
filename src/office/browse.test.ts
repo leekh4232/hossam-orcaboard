@@ -8,7 +8,7 @@ function fakeFs(tree: Record<string, string[] | string>, drives: string[] = []):
       const entry = tree[dir]
       if (entry === undefined) throw Object.assign(new Error('없음'), { code: 'ENOENT' })
       if (typeof entry === 'string') throw Object.assign(new Error(entry), { code: entry })
-      return entry.map((name) => ({ name, dir: !name.endsWith('.txt') }))
+      return entry.map((name) => ({ name, dir: !/\.(txt|zip)$/i.test(name) }))
     },
     async drives() {
       return drives
@@ -37,6 +37,12 @@ test('찾아보기: 아래 폴더만 이름순으로, 숨김 폴더는 감추고
   const out = await browse('/home/me', { home: '/home/me', platform: 'darwin', fs })
   assert.deepEqual(out.folders.map((f) => f.path), ['/home/me/Apps', '/home/me/Dropbox'])
   assert.deepEqual([out.parent, out.hidden, out.roots, out.error], ['/home', 2, ['/'], ''])
+  assert.deepEqual(out.zips, [])
+  // 0.8.8: 가져오기에서 고를 zip 파일(새 것부터, 숨김 파일은 뺌)
+  const zipFs = fakeFs({ '/b': ['orcaboard-backup-mac-20261216-0900.zip', 'orcaboard-backup-mac-20261217-0900.ZIP', '.x.zip', 'hom-backup-old', 'a.txt'] })
+  const z = await browse('/b', { home: '/home/me', platform: 'darwin', fs: zipFs })
+  assert.deepEqual(z.zips.map((f) => f.path), ['/b/orcaboard-backup-mac-20261217-0900.ZIP', '/b/orcaboard-backup-mac-20261216-0900.zip'])
+  assert.deepEqual(z.folders.map((f) => f.name), ['hom-backup-old'])
   const top = await browse('/', { home: '/home/me', platform: 'darwin', fs: fakeFs({ '/': ['home'] }) })
   assert.equal(top.parent, null)
 })
