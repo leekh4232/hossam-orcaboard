@@ -376,23 +376,19 @@ function taskActions(task, at, chat) {
     if (writing) document.querySelector(`textarea[data-task="${CSS.escape(id)}"]`)?.closest('textarea')?.focus()
   })
   comment.setAttribute('aria-expanded', String(open))
+  // 워커를 읽지 못한 것은 일하는 AI가 없다는 뜻이 아니라 내지 않는다.
+  const idle = !chat && !task.ai.runners.length && !task.ai.unread
+  // 한 줄에 놓고, 폭이 모자랄 때만 줄을 바꾼다(.actions의 flex-wrap).
   return [
     el(
       'div',
       'actions',
       actionButton(id, 'timeline', '대시보드', '대시보드 열기', chat ? '대화 작업은 항목이 없어 대시보드가 없습니다' : null),
       comment,
-      chat ? null : actionButton(id, 'card', '완료', '완료하기', doneBlocked(at))
+      chat ? null : actionButton(id, 'card', '완료', '완료하기', doneBlocked(at)),
+      idle ? actionButton(id, 'resume', '재개 요청', '재개 요청', null, () => void copyComment(id, at, 'resume', ASKS.resume)) : null,
+      idle ? actionButton(id, 'report', '상태 보고 요청', '상태 보고 요청', null, () => void copyComment(id, at, 'report', ASKS.report)) : null
     ),
-    // 워커를 읽지 못한 것은 일하는 AI가 없다는 뜻이 아니라 내지 않는다.
-    chat || task.ai.runners.length || task.ai.unread
-      ? null
-      : el(
-          'div',
-          'actions',
-          actionButton(id, 'resume', '재개 요청', '재개 요청', null, () => void copyComment(id, at, 'resume', ASKS.resume)),
-          actionButton(id, 'report', '상태 보고 요청', '상태 보고 요청', null, () => void copyComment(id, at, 'report', ASKS.report))
-        ),
     open ? commentBox(id, at) : null
   ]
 }
