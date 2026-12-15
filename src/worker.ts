@@ -62,11 +62,13 @@ export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) =
   // 플러그인은 항목을 쓰지 않는다(CLI는 봇 자신의 대화에서만 항목에 씀). 카드의 「채팅」 단추는 맡은 봇의 대화만 열어 준다.
   // 대화를 열면 봇의 홈 작업 공간으로 옮겨 가 오른쪽 사이드바가 다른 탭으로 바뀌므로 패널을 다시 연다.
   // 대화로 옮겨 가며 패널이 닫힐 수 있으므로, 패널이 닫히면 멈추는 signal을 넘기지 않는다.
-  orca.panels.handle('chat.open', async ({ id }) => {
+  // 흐름 보기의 「채팅」 단추도 같은 함수를 부른다(0.8.6).
+  async function chatOpen(id: unknown) {
     await openChat(runOrca, talking, id, '지금 남은 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
     await openBoard()
     return null
-  })
+  }
+  orca.panels.handle('chat.open', async ({ id }) => chatOpen(id))
 
   // 워커 줄을 누름. 플러그인 API(workspace:write)로 그 워커의 작업 공간이나 터미널을 띄운다.
   // 작업 공간이 바뀌면 오른쪽 사이드바도 그 작업 공간의 것으로 바뀌므로, 채팅처럼 패널을 다시 연다(0.8.2).
@@ -108,7 +110,9 @@ export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) =
     'task.read': (input, signal) => taskRead(idOf(input), signal),
     'task.usage': (input, signal) => taskUsage(idOf(input), signal),
     // 흐름 보기가 읽는다. 패널과 같은 자료다
-    'board.read': (_input, signal) => readBoard(Date.now(), signal)
+    'board.read': (_input, signal) => readBoard(Date.now(), signal),
+    // 흐름 보기 상세의 「채팅」 단추. 패널의 chat.open과 같다. 대화로 옮겨 가며 멈추지 않게 signal을 넘기지 않는다
+    'chat.open': (input) => chatOpen(idOf(input).id)
   }
 
   // 대시보드는 Orca 내장 브라우저 탭에 연다. 서버는 탭이 닫히면(연결이 모두 끊기고 10초 뒤) 스스로 꺼진다.

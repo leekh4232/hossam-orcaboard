@@ -325,6 +325,18 @@ test('선행 번호를 보드의 작업으로 잇고, 없는 번호와 자기 �
   })
 })
 
+test('단계마다 적힌 예상 시간을 함께 보낸다', async () => {
+  const { run } = fakeOrca({
+    open: [item(1, 'in_progress', { description: '## 단계\n- [x] 읽기 (5분)\n- [ ] 고치기 (40분, 진행 중)\n- [ ] 확인' })]
+  })
+  const { open } = await createBoardReader(run)(NOW)
+  assert.deepEqual(open[0].steps, [
+    { name: '읽기', state: 'done', estimate: 5 },
+    { name: '고치기', state: 'now', estimate: 40 },
+    { name: '확인', state: 'left', estimate: null }
+  ])
+})
+
 test('프로젝트를 찾지 못해도 작업은 보이고, 다음에 다시 묻는다', async () => {
   const { run, calls } = fakeOrca({
     open: [item(1, 'in_progress', { links: [worker('c1')] })],

@@ -249,7 +249,7 @@ function openTask(
     title: item.title,
     status: item.status as OpenTask['status'],
     labels,
-    steps: steps.map(({ name, state }) => ({ name, state })),
+    steps: steps.map(({ name, state, estimate }) => ({ name, state, estimate })),
     ...estimate(steps, events, now),
     minutes: workedMinutes(events, now),
     waitsOn: item.status === 'waiting' ? (item.wait?.text ?? null) : null,

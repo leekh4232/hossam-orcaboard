@@ -30,7 +30,8 @@ export type OpenTask = {
   title: string
   status: 'planned' | 'in_progress' | 'waiting' | 'needs_you'
   labels: Labels
-  steps: { name: string; state: StepState }[]
+  /** estimate는 단계 줄에 적힌 예상 시간(분). 적지 않았으면 null */
+  steps: { name: string; state: StepState; estimate: number | null }[]
   eta: Eta
   lateMinutes: number | null
   /** 일한 시간(답을 기다린 시간은 뺌). 시작 전이면 null */

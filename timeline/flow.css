@@ -131,3 +131,132 @@ body {
 .empty {
   margin-top: 18px;
 }
+/* 카드 누름(0.8.6). 누를 수 있다는 표시는 커서뿐이고, 고른 카드와 이어지지 않은 카드와 선은 흐리게 둔다 */
+.card {
+  cursor: pointer;
+}
+.card:focus-visible {
+  outline: 2px solid var(--orca-foreground);
+  outline-offset: 2px;
+}
+.card.dim {
+  opacity: 0.35;
+}
+.wires path.dim {
+  opacity: 0.2;
+}
+/* 고른 카드가 제자리에서 아래로 늘어나 보이는 상세 */
+.detail {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--orca-border);
+  font-size: 12px;
+  cursor: auto;
+}
+.detail .part + .part,
+.detail .part + .facts,
+.detail .facts + .part,
+.detail .actions {
+  margin-top: 8px;
+}
+.detail h4 {
+  margin: 0 0 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--orca-muted-foreground);
+}
+.detail ol,
+.detail ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.detail .steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 1px 0;
+}
+.detail .steps .name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.detail .steps .done .name {
+  color: var(--orca-muted-foreground);
+}
+.detail .steps .now .name {
+  font-weight: 600;
+}
+.detail .steps .estimate {
+  flex: none;
+  color: var(--orca-muted-foreground);
+}
+/* 단계 표시: 끝남은 채운 원, 하는 중은 파란 원, 남음은 빈 원 */
+.detail .mark {
+  flex: none;
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--orca-muted-foreground);
+}
+.detail .mark.done {
+  border-color: var(--done);
+  background: var(--done);
+}
+.detail .mark.now {
+  border-color: var(--now);
+  background: var(--now);
+}
+.detail .facts li {
+  overflow-wrap: anywhere;
+}
+.detail .facts li + li {
+  margin-top: 2px;
+}
+.detail .workers li + li {
+  margin-top: 6px;
+}
+.detail .workers .w1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.detail .workers .worker-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.detail .workers .when,
+.detail .workers .w2 {
+  color: var(--orca-muted-foreground);
+}
+.detail .workers .w2 {
+  padding-left: 14px;
+}
+.detail .workers .dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.detail .workers .run { --tone: var(--now); }
+.detail .workers .ok { --tone: var(--done); }
+.detail .workers .bad { --tone: var(--bad); }
+.detail .workers .off { --tone: var(--orca-muted-foreground); }
+.detail .chat {
+  padding: 3px 10px;
+  border: 1px solid var(--orca-border);
+  border-radius: 6px;
+  background: var(--orca-background);
+  font-size: 12px;
+}
+.detail .chat:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--orca-foreground) 8%, var(--orca-background));
+}
+.detail .said {
+  margin: 4px 0 0;
+}

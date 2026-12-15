@@ -16,7 +16,9 @@ const FILES: Record<string, string> = {
   'timeline/flow.html': 'text/html; charset=utf-8',
   'timeline/flow.js': 'text/javascript; charset=utf-8',
   'timeline/flow.css': 'text/css; charset=utf-8',
-  'panel/format.js': 'text/javascript; charset=utf-8'
+  'panel/format.js': 'text/javascript; charset=utf-8',
+  // 흐름 보기의 워커 줄이 패널과 같은 AI 이름(aiName)을 쓴다
+  'panel/usage.js': 'text/javascript; charset=utf-8'
 }
 const HEADERS = {
   'Cache-Control': 'no-store',

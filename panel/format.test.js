@@ -7,6 +7,8 @@ import {
   choices,
   columnTitle,
   flowColumns,
+  flowLinked,
+  nowText,
   colorOf,
   duration,
   etaText,
@@ -70,9 +72,9 @@ test('상태에 맞는 종료 문구를 고른다', () => {
 
 test('단계가 없는 항목은 전체 진행률에서 빼고 그 수를 센다', () => {
   const steps = /** @type {OpenTask['steps']} */ ([
-    { name: '가', state: 'done' },
-    { name: '나', state: 'now' },
-    { name: '다', state: 'left' }
+    { name: '가', state: 'done', estimate: null },
+    { name: '나', state: 'now', estimate: null },
+    { name: '다', state: 'left', estimate: null }
   ])
   const eta = /** @type {const} */ ({ kind: 'range', low: 8, high: 12 })
   const open = [task({ steps, eta }), task({}), task({ status: 'needs_you' })]
@@ -96,8 +98,8 @@ const mixed = {
   offline: [],
   ...NO_CHATS,
   open: [
-    task({ id: 'a', labels: labels('팀장', 'soriamp', 'blog'), steps: [{ name: '가', state: 'done' }] }),
-    task({ id: 'b', labels: labels('비서(윈도우)', 'soriamp'), steps: [{ name: '나', state: 'now' }], eta }),
+    task({ id: 'a', labels: labels('팀장', 'soriamp', 'blog'), steps: [{ name: '가', state: 'done', estimate: null }] }),
+    task({ id: 'b', labels: labels('비서(윈도우)', 'soriamp'), steps: [{ name: '나', state: 'now', estimate: null }], eta }),
     task({ id: 'c', labels: labels('팀장'), status: 'needs_you' })
   ],
   done: [{ id: 'd', title: '끝', labels: labels('팀장', 'blog'), closedAt: NOW, minutes: 1 }]
@@ -355,4 +357,30 @@ test('흐름 보기는 선후관계가 없으면 한 열이고 제목은 「지�
   assert.equal(columnTitle(0, 1), '지금 풀 일')
   assert.deepEqual([0, 1, 2, 3].map((index) => columnTitle(index, 4)), ['지금 풀 일', '그다음', '그다음', '마지막'])
   assert.deepEqual([0, 1].map((index) => columnTitle(index, 2)), ['지금 풀 일', '마지막'])
+})
+
+test('흐름 보기에서 고른 작업의 선행 전부와 후속 전부를 찾는다', () => {
+  // a → b → c → d, x → c, b → e. y는 따로 있다
+  const links = [
+    { from: 'a', to: 'b' },
+    { from: 'b', to: 'c' },
+    { from: 'c', to: 'd' },
+    { from: 'x', to: 'c' },
+    { from: 'b', to: 'e' }
+  ]
+  const sorted = (/** @type {Set<string>} */ set) => [...set].sort()
+  assert.deepEqual(sorted(flowLinked(links, 'b')), ['a', 'b', 'c', 'd', 'e'])
+  // 후속의 다른 선행(x)은 이어진 것이 아니다
+  assert.deepEqual(sorted(flowLinked(links, 'a')), ['a', 'b', 'c', 'd', 'e'])
+  assert.deepEqual(sorted(flowLinked(links, 'c')), ['a', 'b', 'c', 'd', 'x'])
+  assert.deepEqual(sorted(flowLinked(links, 'y')), ['y'])
+})
+
+test('지금 하는 일은 하는 단계, 없으면 남은 첫 단계다', () => {
+  /** @param {...[string, 'done' | 'now' | 'left']} steps */
+  const of = (...steps) => steps.map(([name, state]) => ({ name, state, estimate: null }))
+  assert.deepEqual(nowText(of(['가', 'done'], ['나', 'now'], ['다', 'now'])), ['지금', '나, 다'])
+  assert.deepEqual(nowText(of(['가', 'done'], ['나', 'left'], ['다', 'left'])), ['다음', '나'])
+  assert.equal(nowText(of(['가', 'done'])), null)
+  assert.equal(nowText([]), null)
 })

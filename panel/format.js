@@ -206,6 +206,45 @@ export function flowColumns(tasks) {
   return { columns, links }
 }
 
+/**
+ * 흐름 보기에서 고른 작업과 이어진 것. 선을 거슬러 올라간 선행 전부와 따라 내려간 후속 전부, 그리고 고른 작업 자신.
+ * 선은 두 끝이 모두 들어 있을 때만 밝게 둔다(0.8.6)
+ * @param {{ from: string, to: string }[]} links flowColumns의 선 @param {string} id 고른 작업
+ * @returns {Set<string>}
+ */
+export function flowLinked(links, id) {
+  const linked = new Set([id])
+  /** @param {'from' | 'to'} near @param {'from' | 'to'} far */
+  const walk = (near, far) => {
+    const stack = [id]
+    const seen = new Set([id])
+    while (stack.length) {
+      const at = stack.pop()
+      for (const link of links) {
+        if (link[near] !== at || seen.has(link[far])) continue
+        seen.add(link[far])
+        linked.add(link[far])
+        stack.push(link[far])
+      }
+    }
+  }
+  walk('to', 'from')
+  walk('from', 'to')
+  return linked
+}
+
+/**
+ * 카드의 「지금 하는 일」 한 줄. 진행 중인 단계가 있으면 「지금」, 없으면 남은 첫 단계를 「다음」으로 적고, 둘 다 없으면 null.
+ * 작업 현황 카드와 흐름 보기 상세가 같은 기준을 쓴다
+ * @param {OpenTask['steps']} steps @returns {[string, string] | null}
+ */
+export function nowText(steps) {
+  const current = steps.filter((step) => step.state === 'now').map((step) => step.name)
+  if (current.length) return ['지금', current.join(', ')]
+  const next = steps.find((step) => step.state === 'left')
+  return next ? ['다음', next.name] : null
+}
+
 /** 흐름 보기의 열 제목 @param {number} index @param {number} count 열 수 */
 export function columnTitle(index, count) {
   if (index === 0) return '지금 풀 일'

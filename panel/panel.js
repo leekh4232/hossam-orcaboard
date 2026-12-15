@@ -9,6 +9,7 @@ import {
   duration,
   etaText,
   filterBoard,
+  nowText,
   offlineText,
   parseView,
   PERIODS,
@@ -420,8 +421,7 @@ function drawWaiters(task, children, now, tree, depth) {
 function drawTask(task, now) {
   const { steps } = task
   const done = steps.filter((step) => step.state === 'done').length
-  const current = steps.filter((step) => step.state === 'now').map((step) => step.name)
-  const next = steps.find((step) => step.state === 'left')
+  const doing = nowText(steps)
   return taskBox(
     task,
     task.title,
@@ -444,7 +444,7 @@ function drawTask(task, now) {
         ? fact('', STATUS[task.status])
         : null,
       task.waitsOn ? fact('기다리는 것', task.waitsOn) : null,
-      current.length ? fact('지금', current.join(', ')) : next ? fact('다음', next.name) : null,
+      doing ? fact(...doing) : null,
       etaFact(task, now),
       task.lateMinutes ? fact('', `예상보다 ${duration(task.lateMinutes)} 늦음`, 'warn') : null,
       task.minutes === null ? null : fact('', `${duration(task.minutes)}째`)

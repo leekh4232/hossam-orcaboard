@@ -106,6 +106,8 @@ test('열린 연결이 모두 끊기고 유예가 지나면 서버를 끈다', a
   // 흐름 보기 화면도 같은 토큰 아래에서 내보낸다
   assert.equal((await fetch(server.flowUrl())).status, 200)
   assert.match(server.flowUrl(), /\/timeline\/flow\.html$/)
+  // 흐름 보기 상세의 워커 줄이 쓰는 AI 이름표(0.8.6)
+  assert.equal((await fetch(new URL('../panel/usage.js', server.flowUrl()))).status, 200)
   await tab.close()
   await sleep(50)
   assert.equal(server.clients(), 0)
