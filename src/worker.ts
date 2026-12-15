@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { createAvatarReader } from './avatars'
 import { createBoardReader, openAsking, type Asking, type Known } from './board'
-import { findAssets, openUrl, runOrca } from './cli'
+import { copyText, findAssets, openUrl, runOrca } from './cli'
 import { createComeback } from './comeback'
 import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { createFinder } from './find'
@@ -32,7 +32,8 @@ const PROJECTS = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'
 export default function activate(orca: OrcaWorkerApi): void {
   const asking: Asking = new Map()
   const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
-  const readBoard = createBoardReader(runOrca, asking, known)
+  const commenting: Asking = new Map()
+  const readBoard = createBoardReader(runOrca, asking, known, commenting)
   let cameFrom: Place | null = null
 
   const openBoard = async () => {
@@ -68,6 +69,28 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (target && !('working' in target && target.working)) {
       comeback.watch(target, panel.id, since).catch((error) => orca.log(`작업 현황으로 돌아오지 못함: ${error}`))
     }
+    return null
+  })
+
+  // 플러그인은 항목을 쓰지 않는다(CLI는 봇 자신의 대화에서만 항목에 씀). 덧글은 주인이 쓴 글을 복사해
+  // 항목 카드나 대화를 열어 주고, 완료는 카드만 열어 준다. 붙여 넣고 누르는 것은 주인이 Orca 화면에서 한다.
+  // 답을 기다리는 일이 아니므로 돌아오기는 지켜보지 않는다.
+  const MISSING = '지금 남은 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.'
+  orca.panels.handle('comment.copy', async ({ id, text }) => {
+    if (typeof text !== 'string' || !text.trim()) throw new Error('덧글이 비어 있습니다.')
+    if (text.length > 20_000) throw new Error('덧글이 너무 깁니다. 2만 자 안으로 줄여 주세요.')
+    await copyText(text)
+    // 다른 컴퓨터의 작업은 여기서 열 수 없어 복사만 한다.
+    if (typeof id !== 'string' || !commenting.has(id)) return { opened: false }
+    comeback.stop()
+    await openAsking(runOrca, openUrl, commenting, id, MISSING)
+    return { opened: true }
+  })
+  orca.panels.handle('card.open', async ({ id }) => {
+    const target = typeof id === 'string' ? commenting.get(id) : undefined
+    if (!target || !('item' in target)) throw new Error(MISSING)
+    comeback.stop()
+    await openAsking(runOrca, openUrl, commenting, id, MISSING)
     return null
   })
 

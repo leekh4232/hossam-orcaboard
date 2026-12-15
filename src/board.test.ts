@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { createBoardReader, openAsking, runnerOf, weekStart, writtenProjects, type Asking } from './board'
-import { openCommand } from './cli'
+import { copyCommand, openCommand } from './cli'
 
 const NOW = new Date(2026, 11, 16, 15, 0).getTime() // 수요일
 const MIN = 60_000
@@ -591,4 +591,46 @@ test('그림을 찾을 봇은 이름이 아니라 id로 알리고, 주인과 다
     remote: () => ({ items: [item(5, 'in_progress')], events: [] })
   }
   assert.deepEqual(await botIds(null, away), [null])
+})
+
+test('남은 항목마다 덧글과 완료를 할 카드를 알리고, 이 컴퓨터의 것만 열 수 있게 둔다', async () => {
+  const { run } = fakeOrca({
+    roster: { bots: [local, remote], unreachable: [] },
+    open: [
+      item(1, 'in_progress', { owner: { name: '팀장', botId: BOT } }),
+      item(2, 'planned', { owner: { name: '팀장', botId: '../x' } })
+    ],
+    done: [item(3, 'done', { owner: { name: '팀장', botId: BOT }, closedAt: NOW })],
+    remote: () => ({ items: [item(5, 'waiting', { owner: { name: '비서', botId: BOT } })], events: [] })
+  })
+  const commenting: Asking = new Map()
+  const { open } = await createBoardReader(run, new Map(), undefined, commenting)(NOW)
+  assert.deepEqual(Object.fromEntries(open.map(({ id, commentAt }) => [id, commentAt])), {
+    u1: { kind: 'item' },
+    u2: { kind: 'none' },
+    u5: { kind: 'computer', name: '윈도우' }
+  })
+  assert.deepEqual([...commenting], [['u1', { botId: BOT, item: 1 }]])
+
+  const urls: string[] = []
+  await openAsking(run, async (url) => void urls.push(url), commenting, 'u1')
+  assert.deepEqual(urls, [`orca://bot/${BOT}?botItem=1`])
+  await assert.rejects(openAsking(run, async () => {}, commenting, 'u3', '없음'), /없음/)
+})
+
+test('이 컴퓨터에서 일하는 대화만 덧글을 붙여 넣을 대화로 둔다', async () => {
+  const commenting: Asking = new Map()
+  const { run, asking } = cards({ 'agent list --environment windows': { agents: [agent('w1', 'working')] } })
+  await createBoardReader(run, asking, undefined, commenting)(NOW)
+  assert.deepEqual([...commenting].filter(([id]) => id.startsWith('chat:')), [
+    ['chat:c3', { botId: 'b1', chatId: 'c3', working: true }]
+  ])
+})
+
+test('클립보드 명령은 글을 인자가 아니라 표준 입력으로 받는다', () => {
+  assert.deepEqual(copyCommand('darwin'), ['/usr/bin/pbcopy', []])
+  const [file, args] = copyCommand('win32')
+  assert.match(file, /\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/)
+  assert.match(args.at(-1) ?? '', /Set-Clipboard/)
+  assert.throws(() => copyCommand('linux'), /복사할 수 없습니다/)
 })

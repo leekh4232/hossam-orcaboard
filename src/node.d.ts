@@ -11,7 +11,7 @@ declare module 'node:child_process' {
       signal?: AbortSignal
     },
     callback: (error: Error | null, stdout: string, stderr: string) => void
-  ): unknown
+  ): { stdin: { end(text: string, encoding: 'utf8'): void } | null }
 }
 declare module 'node:fs' {
   export function existsSync(path: string): boolean

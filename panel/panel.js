@@ -4,6 +4,8 @@ import {
   choices,
   clock,
   colorOf,
+  copiedText,
+  doneBlocked,
   duration,
   etaText,
   filterBoard,
@@ -26,6 +28,11 @@ import { ageText, aiLines, meters, usageGroups } from './usage.js'
 const STATUS = { planned: '시작 전', in_progress: '진행 중', waiting: '기다리는 중', needs_you: '' }
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
 const VIEW = 'view'
+/** 일하는 워커가 없는 작업에 미리 채워 복사하는 글. 항목 카드에 붙여 넣으므로 작업 이름은 넣지 않는다 */
+const ASKS = {
+  resume: '이 작업을 마지막으로 진행한 지점부터 이어서 해 주세요. 막힌 것이 있으면 무엇이 막혔는지 알려 주세요.',
+  report: '이 작업이 지금 어디까지 왔는지, 무엇을 기다리는지, 다음에 무엇을 할지 짧게 보고해 주세요.'
+}
 
 /** @template {HTMLElement} T @param {string} id @param {new () => T} type @returns {T} */
 function get(id, type) {
@@ -56,12 +63,17 @@ const EMPTY = { readAt: 0, open: [], waitingChats: [], workingChats: [], chatsUn
 let board = null
 let view = parseView(null)
 let wholeWeek = false
-/** @typedef {'answer' | 'timeline'} Action 답할 곳 열기, 타임라인 열기 */
+/**
+ * 답할 곳, 타임라인, 완료할 카드 열기, 덧글·재개 요청·상태 보고 요청 글을 복사하고 열기
+ * @typedef {'answer' | 'timeline' | 'card' | 'comment' | 'resume' | 'report'} Action
+ */
 /** 여는 중인 작업 @type {{ id: string, action: Action } | null} */
 let opening = null
 /** @typedef {{ id: string, text: string, failed: boolean }} Opened */
 /** 마지막으로 누른 결과 @type {Opened | null} */
 let opened = null
+/** 덧글을 쓰고 있는 작업과 글. 다시 그려도 글이 남게 여기에 둔다 @type {{ id: string, text: string } | null} */
+let writing = null
 
 /**
  * 항목 제목과 질문은 글자로만 넣는다(innerHTML을 쓰지 않음).
@@ -316,11 +328,11 @@ function drawTask(task, now) {
   const next = steps.find((step) => step.state === 'left')
   const box = el(
     'article',
-    'task openable',
+    'task',
     el(
       'div',
       'head',
-      el('h3', '', titleButton(task)),
+      el('h3', '', task.title),
       openingTimeline(task.id)
         ? el('span', '', '여는 중')
         : steps.length
@@ -344,28 +356,119 @@ function drawTask(task, now) {
       task.minutes === null ? null : fact('', `${duration(task.minutes)}째`)
     ),
     drawAi(task.ai, now),
+    ...taskActions(task, task.commentAt, false),
     drawOpened(task.id)
   )
-  return onPress(box, () => void open(task.id, 'timeline', '타임라인을 열었습니다'))
+  return box
 }
 
-/** 항목 없이 대화에서 일하는 봇. 누르면 그 대화를 연다 @param {WorkingChat} chat @param {number} now */
+/**
+ * 남은 작업 카드의 단추와 덧글 칸. 상자를 눌러서는 열지 않고 단추로만 연다
+ * @param {OpenTask | WorkingChat} task @param {import('../src/protocol').AnswerAt | null} at 덧글과 완료를 할 곳
+ * @param {boolean} chat 항목 없는 대화 작업인지. 대시보드와 완료가 없다
+ */
+function taskActions(task, at, chat) {
+  const { id } = task
+  const open = writing?.id === id
+  const comment = actionButton(id, 'comment', '덧글', '덧글 달기', null, () => {
+    writing = open ? null : { id, text: '' }
+    draw()
+    if (writing) document.querySelector(`textarea[data-task="${CSS.escape(id)}"]`)?.closest('textarea')?.focus()
+  })
+  comment.setAttribute('aria-expanded', String(open))
+  return [
+    el(
+      'div',
+      'actions',
+      actionButton(id, 'timeline', '대시보드', '대시보드 열기', chat ? '대화 작업은 항목이 없어 대시보드가 없습니다' : null),
+      comment,
+      chat ? null : actionButton(id, 'card', '완료', '완료하기', doneBlocked(at))
+    ),
+    // 워커를 읽지 못한 것은 일하는 AI가 없다는 뜻이 아니라 내지 않는다.
+    chat || task.ai.runners.length || task.ai.unread
+      ? null
+      : el(
+          'div',
+          'actions',
+          actionButton(id, 'resume', '재개 요청', '재개 요청', null, () => void copyComment(id, at, 'resume', ASKS.resume)),
+          actionButton(id, 'report', '상태 보고 요청', '상태 보고 요청', null, () => void copyComment(id, at, 'report', ASKS.report))
+        ),
+    open ? commentBox(id, at) : null
+  ]
+}
+
+/**
+ * 플러그인은 덧글을 직접 보내지 않는다. 글을 복사하고 붙여 넣을 카드나 대화를 열어 준다
+ * @param {string} id @param {import('../src/protocol').AnswerAt | null} at
+ */
+function commentBox(id, at) {
+  const here = at?.kind === 'item' || at?.kind === 'chat'
+  const text = el('textarea', 'comment-text')
+  text.setAttribute('aria-label', '덧글 내용')
+  text.setAttribute('rows', '3')
+  text.dataset.task = id
+  if (!(text instanceof HTMLTextAreaElement)) throw new Error('textarea')
+  text.value = writing?.text ?? ''
+  text.addEventListener('input', () => {
+    if (writing?.id === id) writing.text = text.value
+  })
+  const busy = opening?.id === id && opening.action === 'comment'
+  const send = el('button', 'open-button comment-send', busy ? '복사하는 중' : here ? '복사하고 열기' : '복사')
+  send.setAttribute('type', 'button')
+  send.dataset.task = id
+  send.dataset.action = 'comment-send'
+  if (busy) send.setAttribute('aria-disabled', 'true')
+  send.addEventListener('click', () => {
+    if (writing?.id === id) void copyComment(id, at, 'comment', writing.text)
+  })
+  const cancel = el('button', 'open-button', '취소')
+  cancel.setAttribute('type', 'button')
+  cancel.addEventListener('click', () => {
+    writing = null
+    draw()
+  })
+  return el('div', 'comment-box', text, el('div', 'actions', send, cancel))
+}
+
+/**
+ * @param {string} id @param {Action} action @param {string} label @param {string} name 화면 읽기 이름
+ * @param {string | null} blocked 쓸 수 없는 까닭. 툴팁으로 보인다 @param {() => void} [press] 없으면 open을 부른다
+ */
+function actionButton(id, action, label, name, blocked, press) {
+  const busy = opening?.id === id && opening.action === action
+  const button = el('button', `open-button ${action}`, busy ? '여는 중' : label)
+  button.setAttribute('type', 'button')
+  button.setAttribute('aria-label', name)
+  // 키보드로도 까닭을 들을 수 있게 disabled 대신 aria-disabled를 쓴다.
+  if (blocked) {
+    button.setAttribute('aria-disabled', 'true')
+    button.title = blocked
+    button.setAttribute('aria-description', blocked)
+  } else if (busy) button.setAttribute('aria-disabled', 'true')
+  button.dataset.task = id
+  button.dataset.action = action
+  const opened = {
+    timeline: '타임라인을 열었습니다',
+    card: '카드를 열었습니다. 카드 위쪽 상태 단추에서 「완료」를 고르세요'
+  }
+  button.addEventListener('click', () => {
+    if (blocked || busy) return
+    if (press) press()
+    else void open(id, action, action === 'card' ? opened.card : opened.timeline)
+  })
+  return button
+}
+
+/** 항목 없이 대화에서 일하는 봇. 덧글 단추로 그 대화를 연다 @param {WorkingChat} chat @param {number} now */
 function drawWorkingChat(chat, now) {
-  const canOpen = chat.answerAt.kind === 'chat'
   const elsewhere = answerText(chat.answerAt)
-  const title = canOpen
-    ? Object.assign(openButton(chat.id, chat.title, 'answer', '대화 열기'), {
-        className: 'title-button',
-        textContent: chat.title
-      })
-    : chat.title
   const box = el(
     'article',
-    canOpen ? 'task openable' : 'task',
+    'task',
     el(
       'div',
       'head',
-      el('h3', '', title),
+      el('h3', '', chat.title),
       opening?.id === chat.id ? el('span', '', '여는 중') : null,
       spinner()
     ),
@@ -373,11 +476,10 @@ function drawWorkingChat(chat, now) {
     el('ul', 'facts', fact('', '대화 작업'), fact('', '단계 기록 없음')),
     drawAi(chat.ai, now),
     elsewhere ? el('p', 'elsewhere', elsewhere) : null,
+    ...taskActions(chat, chat.answerAt, true),
     drawOpened(chat.id)
   )
-  return onPress(box, () => {
-    if (canOpen) void open(chat.id, 'answer', '대화를 열었습니다')
-  })
+  return box
 }
 
 /** @param {Board} data */
@@ -441,7 +543,9 @@ function draw() {
 
   get('summary', HTMLElement).replaceChildren(...drawSummary(shown))
   drawAskingList(asking, shown.waitingChats, now)
-  redraw(get('rest', HTMLElement), [
+  // 덧글을 쓰는 동안 다시 그리면 한글 조합이 끊기므로, 칸을 떠난 뒤 다음에 그린다.
+  const typing = document.activeElement instanceof HTMLTextAreaElement && document.activeElement.dataset.task
+  if (!typing) redraw(get('rest', HTMLElement), [
     el('h2', '', '남은 작업'),
     ...rest.map((task) => drawTask(task, now)),
     ...workingChats.map((chat) => drawWorkingChat(chat, now)),
@@ -589,7 +693,9 @@ async function open(id, action, text) {
   /** @type {Opened} */
   let result
   try {
-    await orca.plugin.request(action === 'timeline' ? 'task.open' : 'asking.open', { id })
+    if (action === 'timeline') await orca.plugin.request('task.open', { id })
+    else if (action === 'card') await orca.plugin.request('card.open', { id })
+    else await orca.plugin.request('asking.open', { id })
     // 이미 보고 있던 화면이면 달라지는 것이 없으므로 눌린 것을 글로 알린다.
     result = { id, text, failed: false }
     setTimeout(() => {
@@ -604,6 +710,41 @@ async function open(id, action, text) {
   opened = result
   openStatus.textContent = result.text
   opening = null
+  draw()
+}
+
+/**
+ * 글을 복사하고 붙여 넣을 곳을 연다
+ * @param {string} id @param {import('../src/protocol').AnswerAt | null} at
+ * @param {'comment' | 'resume' | 'report'} action @param {string} text
+ */
+async function copyComment(id, at, action, text) {
+  if (opening) return
+  if (!text.trim()) {
+    show({ id, text: '덧글을 적어 주세요', failed: true })
+    return
+  }
+  opening = { id, action }
+  opened = null
+  draw()
+  /** @type {Opened} */
+  let result
+  try {
+    const { opened: shown } = await orca.plugin.request('comment.copy', { id, text })
+    result = { id, text: copiedText(at, shown), failed: false }
+    if (action === 'comment' && writing?.id === id) writing = null
+  } catch (error) {
+    const reason = /** @type {Error} */ (error).message
+    result = { id, text: `복사하지 못했습니다. (${reason})`, failed: true }
+  }
+  opening = null
+  show(result)
+}
+
+/** 결과를 상자와 화면 읽기에 알린다 @param {Opened} result */
+function show(result) {
+  opened = result
+  openStatus.textContent = result.text
   draw()
 }
 

@@ -63,6 +63,27 @@ export function answerText(at) {
   return null
 }
 
+/**
+ * 덧글을 복사한 뒤 보일 글. 붙여 넣을 곳을 알려 준다
+ * @param {import('../src/protocol').AnswerAt | null} at @param {boolean} opened 카드나 대화를 열었는지
+ */
+export function copiedText(at, opened) {
+  const where = at?.kind === 'chat' ? '대화' : '항목 카드'
+  if (opened) return `복사했습니다. 열린 ${where}에 붙여 넣어 보내세요`
+  if (at?.kind === 'computer') return `복사했습니다. ${at.name}에서 그 ${where}에 붙여 넣어 보내세요`
+  return `복사했습니다. 봇의 ${where}에 붙여 넣어 보내세요`
+}
+
+/**
+ * 완료 단추를 쓸 수 없는 까닭. 쓸 수 있으면 null
+ * @param {import('../src/protocol').AnswerAt | null} at
+ */
+export function doneBlocked(at) {
+  if (at?.kind === 'item') return null
+  if (at?.kind === 'computer') return `${at.name}의 작업은 여기서 열 수 없어 ${at.name}에서 완료해야 합니다`
+  return '이 작업의 카드를 찾지 못해 여기서 완료할 수 없습니다'
+}
+
 /** @param {import('../src/protocol').OfflineComputer} computer @param {number} now */
 export function offlineText({ name, doneReadAt }, now) {
   return doneReadAt === null

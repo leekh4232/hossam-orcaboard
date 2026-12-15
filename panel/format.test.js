@@ -4,6 +4,8 @@ import {
   answerText,
   choices,
   colorOf,
+  copiedText,
+  doneBlocked,
   duration,
   etaText,
   filterBoard,
@@ -33,6 +35,7 @@ const task = (more) => ({
   question: null,
   askedAt: null,
   answerAt: null,
+  commentAt: { kind: 'item' },
   ai: { computer: null, runners: [], unread: false },
   ...more
 })
@@ -187,4 +190,21 @@ test('일하는 대화는 남은 작업 수에 넣고, 진행률과 예상 시�
   assert.equal(summary(filterBoard(board, { ...ALL, bot: '조교' })).workingChats.length, 1)
   assert.equal(summary(filterBoard(board, { ...ALL, project: 'soriamp' })).workingChats.length, 0)
   assert.ok(choices(board, ALL).bots.some(({ value }) => value === '조교'))
+})
+
+test('덧글을 복사한 뒤 붙여 넣을 곳을 알린다', () => {
+  assert.equal(copiedText({ kind: 'item' }, true), '복사했습니다. 열린 항목 카드에 붙여 넣어 보내세요')
+  assert.equal(copiedText({ kind: 'chat' }, true), '복사했습니다. 열린 대화에 붙여 넣어 보내세요')
+  assert.equal(
+    copiedText({ kind: 'computer', name: '윈도우' }, false),
+    '복사했습니다. 윈도우에서 그 항목 카드에 붙여 넣어 보내세요'
+  )
+  assert.match(copiedText({ kind: 'none' }, false), /봇의 항목 카드에/)
+})
+
+test('여기서 열 수 있는 항목만 완료 단추를 쓴다', () => {
+  assert.equal(doneBlocked({ kind: 'item' }), null)
+  assert.match(doneBlocked({ kind: 'chat' }) ?? '', /완료할 수 없습니다/)
+  assert.match(doneBlocked({ kind: 'computer', name: '윈도우' }) ?? '', /윈도우에서 완료해야/)
+  assert.match(doneBlocked(null) ?? '', /완료할 수 없습니다/)
 })

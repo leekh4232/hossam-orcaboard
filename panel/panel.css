@@ -327,6 +327,10 @@ dl dt,
 .open-button[aria-disabled] {
   cursor: default;
 }
+/* 쓸 수 없는 단추. 까닭은 툴팁으로 보인다. */
+.open-button[title][aria-disabled] {
+  opacity: 0.5;
+}
 .elsewhere,
 .open-result {
   margin-top: 8px;
@@ -565,4 +569,25 @@ dl dt,
   font-size: 12px;
   color: var(--orca-muted-foreground);
   font-variant-numeric: tabular-nums;
+}
+/* 덧글 칸. 좁은 사이드바에서도 카드 폭을 넘지 않는다. */
+.comment-box {
+  margin-top: 8px;
+}
+.comment-text {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 8px;
+  border: 1px solid var(--orca-border);
+  border-radius: 6px;
+  font: inherit;
+  color: inherit;
+  background: var(--orca-background, transparent);
+  resize: vertical;
+}
+.comment-text:focus-visible {
+  outline: 2px solid var(--orca-ring);
+  outline-offset: 1px;
 }

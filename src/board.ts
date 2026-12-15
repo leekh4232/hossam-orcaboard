@@ -1,4 +1,4 @@
-// 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 답할 곳을 여는 openAsking만 예외다.
+// 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 답하거나 덧글을 쓸 곳을 여는 openAsking만 예외다.
 import type { RunOrca } from './cli'
 import type { Ai, AnswerAt, Board, DoneTask, Labels, OpenTask, Runner, WaitingChat, WorkingChat } from './protocol'
 import type { DispatchLink, Owners } from './detail'
@@ -168,6 +168,7 @@ function openTask(
     question: item.status === 'needs_you' ? questionOf(item, events) : null,
     askedAt: item.status === 'needs_you' ? askedAt(events) : null,
     answerAt: item.status === 'needs_you' ? answerAt(item, computer) : null,
+    commentAt: answerAt(item, computer),
     ai
   }
 }
@@ -180,10 +181,11 @@ export async function openAsking(
   runOrca: RunOrca,
   openUrl: (url: string) => Promise<void>,
   asking: Asking,
-  id: unknown
+  id: unknown,
+  missing = '지금 답을 기다리는 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.'
 ): Promise<void> {
   const target = typeof id === 'string' ? asking.get(id) : undefined
-  if (!target) throw new Error('지금 답을 기다리는 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+  if (!target) throw new Error(missing)
   // 항목 화면을 여는 CLI 명령은 없어서 Orca 주소를 쓴다.
   if ('item' in target) return openUrl(`orca://bot/${target.botId}?botItem=${target.item}`)
   const { focused } = (await runOrca([
@@ -192,10 +194,14 @@ export async function openAsking(
   if (!focused) throw new Error('대화를 열었지만 화면 앞으로 가져오지 못했습니다. 봇의 탭에서 확인하세요.')
 }
 
+/**
+ * @param commenting 덧글을 쓸 항목 카드와 대화. 주인 덧글은 Orca 화면에서만 쓸 수 있어 쓸 곳을 열어 준다
+ */
 export function createBoardReader(
   runOrca: RunOrca,
   asking: Asking = new Map(),
-  known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
+  known: Known = { tasks: new Map(), owners: new Map(), away: new Map() },
+  commenting: Asking = new Map()
 ) {
   // 바뀌지 않은 항목의 기록은 다시 읽지 않는다. 화면에 보이는 항목만 남긴다.
   let cache = new Map<string, { stamp: string; events: ItemEvent[] }>()
@@ -339,6 +345,7 @@ export function createBoardReader(
     const open = new Map<string, OpenTask>()
     const done = new Map<string, DoneTask>()
     const openable: Asking = new Map()
+    const writable: Asking = new Map()
     const tasks: Known['tasks'] = new Map()
     const owners: Owners = new Map()
     const doneBy = new Map<string, DoneTask[]>()
@@ -455,6 +462,9 @@ export function createBoardReader(
             if (task.answerAt?.kind === 'item' && owner.botId) {
               openable.set(item.uid, { botId: owner.botId, item: number })
             }
+            if (task.commentAt?.kind === 'item' && owner.botId) {
+              writable.set(item.uid, { botId: owner.botId, item: number })
+            }
           }
         }
       }
@@ -496,6 +506,7 @@ export function createBoardReader(
         if (working && (busyChats.has(chat.id) || busyBots.has(bot.id))) continue
         const id = `chat:${chat.id}`
         if (!computer) openable.set(id, { botId: bot.id, chatId: chat.id, ...(working && { working }) })
+        if (!computer && working) writable.set(id, { botId: bot.id, chatId: chat.id, working })
         const labels = { bot: botLabel(bot.name, computer), botId: computer ? null : bot.id, projects: [] }
         const answerAt: AnswerAt = computer ? { kind: 'computer', name: computer } : { kind: 'chat' }
         // 대화는 Orca가 AI 이름만 알려 준다. 모델과 추론 강도는 모른다.
@@ -508,6 +519,8 @@ export function createBoardReader(
     cache = kept
     asking.clear()
     for (const [id, target] of openable) asking.set(id, target)
+    commenting.clear()
+    for (const [id, target] of writable) commenting.set(id, target)
     known.tasks = tasks
     known.owners = owners
     known.away = new Map()
