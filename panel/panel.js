@@ -15,6 +15,7 @@ import {
   staleText,
   startOfDay,
   summary,
+  waitTree,
   workerLines,
   workerSummary
 } from './format.js'
@@ -79,6 +80,8 @@ const openedText = (id, action) =>
 let opening = null
 /** 워커 줄을 펼친 작업. 새로 읽어 다시 그려도 펼친 채로 둔다 @type {Set<string>} */
 const workersOpen = new Set()
+/** 「이 일을 기다리는 작업」 줄을 접은 작업. 기본은 펼침이고, 다시 그려도 접은 채로 둔다 @type {Set<string>} */
+const waitersClosed = new Set()
 /** @typedef {{ id: string, text: string, failed: boolean }} Opened */
 /** 마지막으로 누른 결과 @type {Opened | null} */
 let opened = null
@@ -352,13 +355,52 @@ function redraw(list, children) {
   })
 }
 
-/** @param {OpenTask[]} tasks @param {WaitingChat[]} chats @param {number} now */
-function drawAskingList(tasks, chats, now) {
+/**
+ * @param {OpenTask[]} tasks 이 구역에 따로 놓일 작업 @param {WaitingChat[]} chats @param {number} now
+ * @param {ReturnType<typeof waitTree>} tree
+ */
+function drawAskingList(tasks, chats, now, tree) {
   redraw(askingList, [
     ...(tasks.length || chats.length ? [el('h2', '', '내 답을 기다리는 일')] : []),
     ...chats.map(drawWaitingChat),
-    ...tasks.map((task) => drawAsking(task, now))
+    ...tasks.flatMap((task) => drawBranch(task, now, tree, 0))
   ])
+}
+
+/**
+ * 카드 하나와, 그 작업이 끝나기를 기다리는 작업들. 카드는 구역과 상관없이 자기 상태의 모양으로 그린다
+ * @param {OpenTask} task @param {number} now @param {ReturnType<typeof waitTree>} tree @param {number} depth 몇 단계 들어갔는지
+ * @returns {HTMLElement[]}
+ */
+function drawBranch(task, now, tree, depth) {
+  const card = task.status === 'needs_you' ? drawAsking(task, now) : drawTask(task, now)
+  const children = tree.children.get(task.id)
+  if (!children) return [card]
+  return [card, drawWaiters(task, children, now, tree, depth)]
+}
+
+/**
+ * 「이 일을 기다리는 작업 N」 접는 줄과 연결선으로 이은 아래 카드들. 워커 줄과 같은 누름 방식이다.
+ * 좁은 사이드바에서 카드가 너무 좁아지지 않게 세 단계 넘게 들어가면 더 들여 쓰지 않는다
+ * @param {OpenTask} task @param {OpenTask[]} children @param {number} now @param {ReturnType<typeof waitTree>} tree @param {number} depth
+ */
+function drawWaiters(task, children, now, tree, depth) {
+  const { id } = task
+  const expanded = !waitersClosed.has(id)
+  const toggle = el('button', 'waiters-toggle', el('span', 'chev'), el('strong', '', `이 일을 기다리는 작업 ${tree.count.get(id) ?? children.length}`))
+  toggle.setAttribute('type', 'button')
+  toggle.setAttribute('aria-expanded', String(expanded))
+  toggle.dataset.task = id
+  toggle.dataset.action = 'waiters'
+  toggle.addEventListener('click', () => {
+    if (expanded) waitersClosed.add(id)
+    else waitersClosed.delete(id)
+    draw()
+  })
+  const list = expanded
+    ? el('ul', depth >= 2 ? 'tree flat' : 'tree', ...children.map((child) => el('li', '', ...drawBranch(child, now, tree, depth + 1))))
+    : null
+  return el('div', expanded ? 'waiters open' : 'waiters', toggle, list)
 }
 
 /** @param {OpenTask} task @param {number} now */
@@ -567,10 +609,14 @@ function draw() {
   ].join(' ')
 
   get('summary', HTMLElement).replaceChildren(...drawSummary(shown))
-  drawAskingList(asking, shown.waitingChats, now)
+  // 먼저 끝나야 하는 작업 아래에 놓인 작업은 자기 구역에 다시 그리지 않는다.
+  const tree = waitTree(shown.open)
+  const placed = new Set(tree.roots.map(({ id }) => id))
+  drawAskingList(asking.filter(({ id }) => placed.has(id)), shown.waitingChats, now, tree)
+  const restRoots = rest.filter(({ id }) => placed.has(id))
   redraw(get('rest', HTMLElement), [
     el('h2', '', '남은 작업'),
-    ...rest.map((task) => drawTask(task, now)),
+    ...restRoots.flatMap((task) => drawBranch(task, now, tree, 0)),
     ...workingChats.map((chat) => drawWorkingChat(chat, now)),
     ...(rest.length || workingChats.length ? [] : [el('p', 'muted', '남은 작업이 없습니다')])
   ])

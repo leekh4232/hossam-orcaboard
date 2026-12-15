@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { chatWorkTitle, createBoardReader, openChat, openWorker, runnerOf, weekStart, writtenProjects, type Opening, type Talking } from './board'
+import { chatWorkTitle, createBoardReader, openChat, openWorker, runnerOf, weekStart, writtenAfter, writtenProjects, type Opening, type Talking } from './board'
 
 const NOW = new Date(2026, 11, 16, 15, 0).getTime() // 수요일
 const MIN = 60_000
@@ -295,6 +295,34 @@ test('설명에 적은 프로젝트를 먼저 쓴다', async () => {
     workers: { workers: [{ dispatchId: 'c1', workspace: 'r1::/work/soriamp' }] }
   })
   assert.deepEqual((await createBoardReader(run)(NOW)).open[0].labels.projects, ['블로그'])
+})
+
+test('설명의 선행 줄을 번호로 읽는다', () => {
+  assert.deepEqual(writtenAfter('선행: 49'), [49])
+  assert.deepEqual(writtenAfter('배경\n프로젝트: a\n- 선행 :  42 ,#49, `7`\n## 단계'), [42, 49, 7])
+  assert.deepEqual(writtenAfter('선행: 42, 42, 없음, 4a'), [42])
+  assert.deepEqual(writtenAfter('선행:\n49'), [])
+  assert.deepEqual(writtenAfter('이 일의 선행: 49'), [])
+  assert.deepEqual(writtenAfter(null), [])
+})
+
+test('선행 번호를 보드의 작업으로 잇고, 없는 번호와 자기 번호는 뺀다', async () => {
+  const { run } = fakeOrca({
+    open: [
+      item(42, 'in_progress', { description: '프로젝트: a\n선행: 99, 49' }),
+      item(43, 'planned', { description: '선행: 42, 43' }),
+      item(49, 'needs_you', { description: '선행: 41' }),
+      item(50, 'planned')
+    ],
+    done: [item(41, 'done', { closedAt: NOW - MIN })]
+  })
+  const { open } = await createBoardReader(run)(NOW)
+  assert.deepEqual(Object.fromEntries(open.map(({ id, after }) => [id, after])), {
+    u42: ['u49'],
+    u43: ['u42'],
+    u49: ['u41'],
+    u50: []
+  })
 })
 
 test('프로젝트를 찾지 못해도 작업은 보이고, 다음에 다시 묻는다', async () => {

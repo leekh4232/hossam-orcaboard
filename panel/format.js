@@ -113,6 +113,51 @@ export function staleText(readAt, now, every) {
     : `자동 새로고침이 꺼져 있어 화면은 ${ago}에 읽은 것입니다.`
 }
 
+/**
+ * 「선행:」 줄로 이은 기다림 트리. 작업은 먼저 끝나야 하는 작업(부모) 아래에만 놓인다.
+ * 부모는 적힌 선행 가운데 이 목록에 있는(아직 열려 있고 필터에 보이는) 첫 번째다. 없으면 제자리에 따로 놓인다.
+ * 서로를 기다리는 순환은 그 고리의 연결을 모두 버린다. 차례는 받은 목록의 차례를 지킨다
+ * @param {OpenTask[]} tasks
+ * @returns {{ roots: OpenTask[], children: Map<string, OpenTask[]>, count: Map<string, number> }} count는 아래에 놓인 작업 전부의 수
+ */
+export function waitTree(tasks) {
+  const ids = new Set(tasks.map(({ id }) => id))
+  /** @type {Map<string, string>} */
+  const parent = new Map()
+  for (const task of tasks) {
+    const first = (task.after ?? []).find((id) => id !== task.id && ids.has(id))
+    if (first) parent.set(task.id, first)
+  }
+  for (const { id } of tasks) {
+    /** @type {string[]} */
+    const path = []
+    let at = id
+    while (parent.has(at) && !path.includes(at)) {
+      path.push(at)
+      at = /** @type {string} */ (parent.get(at))
+    }
+    if (path.includes(at)) for (const looped of path.slice(path.indexOf(at))) parent.delete(looped)
+  }
+  /** @type {Map<string, OpenTask[]>} */
+  const children = new Map()
+  for (const task of tasks) {
+    const up = parent.get(task.id)
+    if (up) children.set(up, [...(children.get(up) ?? []), task])
+  }
+  /** @type {Map<string, number>} */
+  const count = new Map()
+  /** @param {string} id @returns {number} */
+  const below = (id) => {
+    const known = count.get(id)
+    if (known !== undefined) return known
+    const total = (children.get(id) ?? []).reduce((sum, child) => sum + 1 + below(child.id), 0)
+    count.set(id, total)
+    return total
+  }
+  for (const { id } of tasks) below(id)
+  return { roots: tasks.filter(({ id }) => !parent.has(id)), children, count }
+}
+
 /** @param {Board} board */
 export function summary(board) {
   const steps = board.open.flatMap((task) => task.steps)

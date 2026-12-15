@@ -15,6 +15,7 @@ import {
   range,
   staleText,
   summary,
+  waitTree,
   workerLines,
   workerSummary
 } from './format.js'
@@ -42,6 +43,7 @@ const task = (more) => ({
   chatAt: { kind: 'item' },
   ai: { computer: null, runners: [], unread: false },
   workers: [],
+  after: [],
   ...more
 })
 
@@ -252,4 +254,48 @@ test('워커 줄은 상태별 수를 있는 것만 적고, 모르는 값은 그 
   assert.deepEqual(workerLines(workers[0], NOW, name), { tone: 'run', state: '작업 중 · 18분째', meta: 'Claude · claude-opus-5-5 · hom-merge' })
   assert.deepEqual(workerLines(workers[1], NOW, name), { tone: 'ok', state: '끝남 · 9분', meta: 'Claude · claude-opus-5-5 · hom-merge' })
   assert.deepEqual(workerLines(worker({ outcome: 'stopped', startedAt: null, model: null, workspace: null }), NOW, name), { tone: 'off', state: '멈춤', meta: 'Claude' })
+})
+
+/** @param {ReturnType<typeof waitTree>} tree */
+const shape = (tree) => ({
+  roots: tree.roots.map(({ id }) => id),
+  children: Object.fromEntries([...tree.children].map(([id, list]) => [id, list.map((child) => child.id)])),
+  count: Object.fromEntries([...tree.count].filter(([, n]) => n))
+})
+
+test('선행 작업 아래에 기다리는 작업을 여러 단계로 놓는다', () => {
+  const tasks = [
+    task({ id: 'a', after: ['b'] }),
+    task({ id: 'b', status: 'needs_you' }),
+    task({ id: 'c', after: ['a'] }),
+    task({ id: 'd', after: ['a'] }),
+    task({ id: 'e' })
+  ]
+  assert.deepEqual(shape(waitTree(tasks)), {
+    roots: ['b', 'e'],
+    children: { b: ['a'], a: ['c', 'd'] },
+    count: { b: 3, a: 2 }
+  })
+})
+
+test('끝났거나 보드에 없는 선행은 건너뛰고, 여럿이면 열린 것 가운데 적힌 순서의 첫째 아래에 둔다', () => {
+  // done은 끝나서 보드의 열린 목록에 없다.
+  const tasks = [task({ id: 'a', after: ['done', 'c', 'b'] }), task({ id: 'b' }), task({ id: 'c' }), task({ id: 'x', after: ['done'] })]
+  assert.deepEqual(shape(waitTree(tasks)), { roots: ['b', 'c', 'x'], children: { c: ['a'] }, count: { c: 1 } })
+})
+
+test('서로를 기다리는 순환은 그 연결을 버리고 따로 둔다', () => {
+  const tasks = [
+    task({ id: 'a', after: ['b'] }),
+    task({ id: 'b', after: ['c'] }),
+    task({ id: 'c', after: ['a'] }),
+    task({ id: 'd', after: ['b'] }),
+    task({ id: 'e', after: ['e'] })
+  ]
+  assert.deepEqual(shape(waitTree(tasks)), { roots: ['a', 'b', 'c', 'e'], children: { b: ['d'] }, count: { b: 1 } })
+})
+
+test('선행이 없으면 받은 차례 그대로 따로 둔다', () => {
+  const tasks = [task({ id: 'a' }), task({ id: 'b' })]
+  assert.deepEqual(shape(waitTree(tasks)), { roots: ['a', 'b'], children: {}, count: {} })
 })

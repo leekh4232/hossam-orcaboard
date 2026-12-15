@@ -142,6 +142,19 @@ export function writtenProjects(description: string | null): string[] {
   return [...new Set(names.filter(Boolean))]
 }
 
+/**
+ * 설명의 「선행: 49」 줄. 이 작업보다 먼저 끝나야 하는 항목 번호(이 컴퓨터의 번호)를 적힌 순서대로 준다.
+ * 「프로젝트:」 줄과 같은 자리·공백·쉼표 규칙을 따르고, 「#49」처럼 적어도 읽는다. 번호가 아닌 것은 버린다
+ */
+export function writtenAfter(description: string | null): number[] {
+  const found = /^[ \t]*(?:[-*][ \t]+)?선행[ \t]*:[ \t]*(.+)$/m.exec(description ?? '')
+  const numbers = (found?.[1] ?? '').split(',').flatMap((part) => {
+    const text = part.replace(/[`*]/g, '').trim().replace(/^#/, '')
+    return /^\d+$/.test(text) ? [Number(text)] : []
+  })
+  return [...new Set(numbers)]
+}
+
 function dispatches(item: Item): string[] {
   return item.links.flatMap((link) => (link.kind === 'dispatch' ? link.ref : []))
 }
@@ -246,7 +259,8 @@ function openTask(
     answerAt: item.status === 'needs_you' ? answerAt(item, computer) : null,
     chatAt: answerAt(item, computer),
     ai,
-    workers
+    workers,
+    after: []
   }
 }
 
@@ -435,6 +449,9 @@ export function createBoardReader(
     const busyBots = new Set<string>()
     // 같은 컴퓨터의 봇들은 워커 목록을 차례로 물어, 앞에서 찾은 것을 다시 묻지 않는다.
     const asked = new Map<string, Promise<void>>()
+    // 「선행:」 번호를 항목으로 잇는다. 번호는 컴퓨터마다 따로 매겨진다
+    const numbered = new Map<string, string>()
+    const afterOf = new Map<string, { computer: string | null; numbers: number[] }>()
     // 일하는 워커는 컴퓨터마다 한 번만 읽는다. 읽지 못하면 null
     const liveOn = new Map<string, Promise<Map<string, string | null> | null>>()
 
@@ -554,6 +571,7 @@ export function createBoardReader(
             entry = { stamp, events: shown.events }
           }
           kept.set(item.uid, entry)
+          numbered.set(`${computer ?? ''}#${item.number}`, item.uid)
           const { events } = entry
           const labels = labelsOf(item, computer)
           for (const ref of dispatches(item)) {
@@ -571,6 +589,8 @@ export function createBoardReader(
           } else {
             const task = openTask(item, events, labels, computer, now, ais.get(item.uid), workers.get(item.uid))
             open.set(item.uid, task)
+            const numbers = writtenAfter(item.description)
+            if (numbers.length) afterOf.set(item.uid, { computer, numbers })
             if (item.status === 'in_progress') {
               if (item.chat?.id) busyChats.add(item.chat.id)
               else busyBots.add(bot.id)
@@ -611,6 +631,15 @@ export function createBoardReader(
         }
       })
     )
+    // 끝냈거나 이번 주 전에 닫힌 항목도 이어 두고, 보드에 남은 것인지는 화면이 가린다.
+    for (const [uid, { computer, numbers }] of afterOf) {
+      const task = open.get(uid)
+      if (!task) continue
+      task.after = numbers.flatMap((number) => {
+        const found = numbered.get(`${computer ?? ''}#${number}`)
+        return found && found !== uid ? [found] : []
+      })
+    }
     const waitingChats: WaitingChat[] = []
     const workingChats: WorkingChat[] = []
     const chatsUnread: string[] = []

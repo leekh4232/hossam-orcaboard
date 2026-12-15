@@ -47,6 +47,8 @@ export type OpenTask = {
   ai: Ai
   /** 이 작업에 맡긴 워커. 맡긴 적이 없으면 빈 목록 */
   workers: CardWorker[]
+  /** 설명의 「선행:」 줄에 적힌, 먼저 끝나야 하는 작업의 id. 적힌 순서이고 찾지 못한 번호는 뺀다 */
+  after: string[]
 }
 
 /** 카드의 워커 줄 하나. Orca가 알려 주지 않은 값은 null이고 화면은 그 칸만 뺀다 */

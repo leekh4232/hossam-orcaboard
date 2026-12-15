@@ -725,3 +725,73 @@ body {
 #board-root .workers .worker-dash:hover {
   border-color: var(--orca-muted-foreground);
 }
+
+/* 「선행:」으로 이은 기다림 트리(시안 1). 카드 모양은 그대로 두고 자리·들여쓰기·연결선·접는 줄만 더한다 */
+#board-root .waiters {
+  margin: -2px 0 8px;
+}
+#board-root .waiters-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 0 6px 4px;
+  font: inherit;
+  font-size: 12.5px;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+#board-root .waiters-toggle strong {
+  font-weight: 600;
+}
+#board-root .waiters .chev {
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 0 1px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+#board-root .waiters.open > .waiters-toggle .chev {
+  transform: rotate(45deg);
+}
+#board-root .waiters-toggle:focus-visible {
+  outline: 2px solid var(--orca-ring);
+  outline-offset: 1px;
+}
+/* 한 단계에 20px(선 자리 6px + 가지 14px). 세 단계 넘게 들어가면 더 들여 쓰지 않는다 */
+#board-root .waiters .tree {
+  list-style: none;
+  margin: 0 0 0 6px;
+  padding: 0;
+}
+#board-root .waiters .tree.flat {
+  margin-left: 0;
+}
+#board-root .waiters .tree > li {
+  position: relative;
+  padding: 0 0 0 14px;
+}
+#board-root .waiters .tree > li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-left: 1.5px solid var(--orca-border);
+}
+#board-root .waiters .tree > li:last-child::before {
+  bottom: auto;
+  height: 20px;
+}
+#board-root .waiters .tree > li::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 20px;
+  width: 10px;
+  border-top: 1.5px solid var(--orca-border);
+}
