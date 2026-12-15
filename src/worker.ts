@@ -94,6 +94,18 @@ export default function activate(orca: OrcaWorkerApi): void {
     return countSpending(runs, PROJECTS, FILES, signal)
   })
 
+  // 탭을 닫으면 빈 화면만 남으므로 보던 곳으로 돌아간다. 돌아가지 못해도 알릴 화면이 없어 기록만 남긴다.
+  const closeWatch = createCloseWatch({
+    run: runOrca,
+    tabFolder: TAB_FOLDER,
+    back: async () => {
+      if (!cameFrom) return
+      orca.log('타임라인 탭이 닫혀 보던 화면으로 돌아감')
+      await goTo(cameFrom, runOrca, openUrl)
+    },
+    stayAwake: () => orca.storage.get('view')
+  })
+
   orca.panels.handle('task.open', async ({ id }) => {
     await finder.check(id)
     comeback.stop()
@@ -103,29 +115,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     await writeFile(TAB_FILE, `${id}\n`)
     await runOrca(['plugin', 'open', await findPluginKey(runOrca), '--editor', TAB_FILE])
     orca.panels.post('task.changed', { id })
+    closeWatch.watch().catch((error) => orca.log(`탭을 닫은 뒤 보던 화면으로 돌아가지 못함: ${error}`))
     return null
   })
   orca.panels.handle('task.canReturn', () => cameFrom !== null)
-  // 탭을 닫으면 빈 탭 폴더 작업 공간이 남으므로 보던 곳으로 돌아간다. 돌아가지 못해도 알릴 화면이 없어 기록만 남긴다.
-  const watchClose = createCloseWatch({
-    run: runOrca,
-    tabFolder: TAB_FOLDER,
-    back: async () => {
-      if (cameFrom) await goTo(cameFrom, runOrca, openUrl)
-    }
-  })
-  orca.panels.handle('task.hold', (_input, { signal }) =>
-    watchClose(signal).catch((error) => {
-      orca.log(`탭을 닫은 뒤 보던 화면으로 돌아가지 못함: ${error}`)
-      return null
-    })
-  )
-  orca.panels.handle('task.return', async () => {
-    if (!cameFrom) throw new Error('돌아갈 화면을 모릅니다')
-    await goTo(cameFrom, runOrca, openUrl)
-    return null
-  })
-
   orca.commands.register('open', () => {
     comeback.stop()
     return openBoard()

@@ -36,57 +36,53 @@ test('읽은 id만 명령과 주소에 넣는다', async () => {
   assert.equal(key, 'me.hossam-orcaboard')
 })
 
-test('탭이 닫혀 요청이 끊기면 탭 폴더를 보고 있을 때만 보던 곳으로 돌아간다', async () => {
-  let at = '/Users/me'
-  let backs = 0
-  let settle: () => void = () => undefined
-  const watch = createCloseWatch({
-    run: async () => ({ worktrees: [tree({ path: at })] }),
-    tabFolder: FOLDER,
-    back: async () => void backs++,
-    wait: () => new Promise<void>((resolve) => (settle = resolve)),
-    hold: 60_000
-  })
-  const close = () => {
-    const stop = new AbortController()
-    return { done: watch(stop.signal), stop: () => stop.abort() }
+/** 읽을 때마다 다음 화면을 내놓는 가짜 Orca. ''는 아무 작업 공간도 보이지 않는 빈 화면이다 */
+function screens(...paths: string[]) {
+  let at = 0
+  return async () => {
+    const path = paths[Math.min(at++, paths.length - 1)]
+    return { worktrees: path ? [tree({ path })] : [] }
   }
-  const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+}
+const closeWatch = (run: ReturnType<typeof screens>, backs: string[]) =>
+  createCloseWatch({
+    run,
+    tabFolder: FOLDER,
+    back: async () => void backs.push('back'),
+    stayAwake: async () => backs.push('awake'),
+    wait: async () => undefined
+  })
 
-  // 탭을 닫음: 탭 폴더의 빈 작업 공간이 남아 있으면 돌아간다.
-  const first = close()
-  first.stop()
-  await tick()
-  settle()
-  await first.done
-  assert.equal(backs, 1)
-
-  // 탭이 다시 그려짐: 끊긴 뒤 곧 다시 걸면 옮기지 않는다.
-  const again = close()
-  again.stop()
-  await tick()
-  const redrawn = close()
-  settle()
-  await again.done
-  assert.equal(backs, 1)
-  redrawn.stop()
-  await tick()
-
-  // 다른 곳으로 옮겨 가 탭이 가려짐: 사람이 고른 화면이라 두고, 돌아갈 곳을 몰라도 두기만 한다.
-  at = '/work/app'
-  settle()
-  await redrawn.done
-  assert.equal(backs, 1)
+test('탭 폴더를 보다가 빈 화면이 되면 탭이 닫힌 것으로 보고 보던 곳으로 돌아간다', async () => {
+  const backs: string[] = []
+  await closeWatch(screens('/Users/me', '/Users/me', '/Users/me', '/Users/me', '', ''), backs).watch()
+  assert.deepEqual(backs, ['awake', 'back'])
 })
 
-test('끊기지 않은 요청은 시간이 되면 끝나 탭이 다시 건다', async () => {
-  let backs = 0
+test('다른 곳으로 옮겨 가거나 빈 화면이 잠깐만 보이면 화면을 바꾸지 않는다', async () => {
+  const backs: string[] = []
+  // 사람이 다른 작업 공간을 고름: 그만둔다.
+  await closeWatch(screens('/Users/me', '/work/app'), backs).watch()
+  // 화면을 옮기는 사이 잠깐 빈 화면: 다시 보니 다른 곳이면 두고 그만둔다.
+  await closeWatch(screens('/Users/me', '', '/work/app'), backs).watch()
+  // 탭 폴더를 본 적 없이 빈 화면: 탭이 닫힌 것인지 알 수 없어 두고, 다른 곳으로 가면 그만둔다.
+  await closeWatch(screens('', '', '/work/app'), backs).watch()
+  assert.deepEqual(backs, [])
+})
+
+test('새로 지켜보면 앞서 지켜보던 것은 화면을 바꾸지 않고 그만둔다', async () => {
+  const backs: string[] = []
+  let release: () => void = () => undefined
   const watch = createCloseWatch({
-    run: orca([tree({ path: '/Users/me' })]),
+    run: screens('/Users/me', ''),
     tabFolder: FOLDER,
-    back: async () => void backs++,
-    hold: 5
+    back: async () => void backs.push('back'),
+    stayAwake: async () => undefined,
+    wait: () => new Promise<void>((resolve) => (release = resolve))
   })
-  assert.equal(await watch(new AbortController().signal), null)
-  assert.equal(backs, 0)
+  const first = watch.watch()
+  watch.stop()
+  release()
+  await first
+  assert.deepEqual(backs, [])
 })

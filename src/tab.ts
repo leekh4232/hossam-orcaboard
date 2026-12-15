@@ -24,9 +24,14 @@ export async function currentPlace(runOrca: RunOrca, tabFolder: string): Promise
     const mine = bots.filter(({ name, server }) => name === active.bot && !server)
     return mine.length === 1 ? { kind: 'bot', botId: mine[0].id } : null
   }
-  if (tabFolder.startsWith(active.path) && /[\\/]/.test(tabFolder[active.path.length])) return 'tab'
+  if (inTabFolder(active.path, tabFolder)) return 'tab'
   // 묶음 폴더 작업 공간은 CLI로 열 수 없다.
   return active.worktreeId.startsWith('folder:') ? null : { kind: 'workspace', id: active.worktreeId }
+}
+
+/** 작업 공간이 탭 파일을 담은 폴더인가 */
+function inTabFolder(path: string, tabFolder: string): boolean {
+  return tabFolder.startsWith(path) && /[\\/]/.test(tabFolder[path.length])
 }
 
 export async function goTo(place: Place, runOrca: RunOrca, openUrl: (url: string) => Promise<void>) {
@@ -34,46 +39,74 @@ export async function goTo(place: Place, runOrca: RunOrca, openUrl: (url: string
   else await runOrca(['worktree', 'activate', '--worktree', `id:${place.id}`])
 }
 
-/** 탭이 걸어 두는 요청의 최대 길이. Orca가 받아 주는 최대(120초)보다 짧아야 시간 초과로 끊기지 않는다 */
-const HOLD = 100_000
-/** 탭이 닫힌 것인지 다시 그려진 것인지 가릴 틈. 다시 그려진 탭은 곧 요청을 다시 건다 */
+const EVERY = 3000
+/** 탭을 오래 열어 두면 CLI를 띄우는 간격을 늘린다 */
+const LONG = 10 * 60_000
+const EVERY_LONG = 6000
+/** Orca는 5분 동안 요청이 없는 worker를 멈추므로 네 번 읽을 때마다 가벼운 요청을 건다 */
+const AWAKE_EVERY = 4
+/** 빈 화면이 화면을 옮기는 사이 잠깐 보인 것인지 가릴 틈 */
 const SETTLE = 2000
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /**
  * 타임라인 탭을 닫으면 열기 전에 보던 곳으로 돌아간다.
- * Orca는 탭을 닫은 것을 알리지 않아, 탭이 걸어 둔 요청이 끊기는 것으로 안다(탭이 닫히면 Orca가 그 탭의 요청을 끊는다).
- * 끊긴 뒤에도 탭 폴더의 작업 공간을 보고 있을 때만 옮긴다. 다른 곳으로 갔으면 사람이 고른 화면이라 두고,
- * 탭이 곧 요청을 다시 걸면 닫힌 것이 아니라 다시 그려진 것이라 둔다.
+ * Orca는 탭을 닫은 것을 알리지 않고, 닫힌 탭의 요청도 끊지 않는다. 탭을 닫으면 아무 작업 공간도 보이지 않는
+ * 빈 화면이 되므로, 탭을 연 뒤 보는 곳을 읽다가 탭 폴더에서 빈 화면으로 바뀌면 닫힌 것으로 본다.
+ * 다른 작업 공간으로 옮겨 가면 사람이 고른 화면이라 그만둔다.
  */
 export function createCloseWatch({
   run,
   tabFolder,
   back,
+  stayAwake,
   wait = sleep,
-  hold = HOLD
+  now = Date.now
 }: {
   run: RunOrca
   tabFolder: string
   /** 돌아갈 곳을 모르면 아무것도 하지 않는다 */
   back: () => Promise<void>
+  stayAwake: () => Promise<unknown>
   wait?: (ms: number) => Promise<void>
-  hold?: number
+  now?: () => number
 }) {
-  let holding = 0
-  return async function watch(signal: AbortSignal): Promise<null> {
-    holding++
-    const closed = await new Promise<boolean>((resolve) => {
-      if (signal.aborted) return resolve(true)
-      const timer = setTimeout(() => resolve(false), hold)
-      signal.addEventListener('abort', () => (clearTimeout(timer), resolve(true)), { once: true })
-    })
-    holding--
-    if (!closed) return null
-    await wait(SETTLE)
-    if (holding) return null
-    if ((await currentPlace(run, tabFolder).catch(() => null)) === 'tab') await back()
-    return null
+  let current: object | null = null
+
+  async function where(): Promise<'none' | 'tab' | 'other'> {
+    const { worktrees } = (await run(['worktree', 'ps'])) as { worktrees: Worktree[] }
+    const active = worktrees.find(({ isActive }) => isActive)
+    if (!active) return 'none'
+    return inTabFolder(active.path, tabFolder) ? 'tab' : 'other'
+  }
+
+  return {
+    /** 탭을 연 뒤 부른다. 앞서 지켜보던 것은 그만둔다 */
+    async watch(): Promise<void> {
+      const mine = {}
+      current = mine
+      const since = now()
+      let onTab = false
+      for (let turn = 1; ; turn++) {
+        await wait(now() - since < LONG ? EVERY : EVERY_LONG)
+        if (current !== mine) return
+        if (turn % AWAKE_EVERY === 0) await stayAwake().catch(() => undefined)
+        // 잠깐 읽지 못한 것은 다음에 다시 본다.
+        const seen = await where().catch(() => null)
+        if (current !== mine) return
+        if (seen === 'other') break
+        if (seen === 'tab') onTab = true
+        if (seen !== 'none' || !onTab) continue
+        await wait(SETTLE)
+        if (current !== mine) return
+        if ((await where().catch(() => null)) === 'none') await back()
+        break
+      }
+      if (current === mine) current = null
+    },
+    stop(): void {
+      current = null
+    }
   }
 }

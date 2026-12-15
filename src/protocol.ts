@@ -226,8 +226,6 @@ declare module 'orca' {
     /** 탭에서 보기 전의 화면으로 돌아간다. 돌아갈 곳을 모르면 canReturn이 false다 */
     'task.return': { input: null; output: null }
     'task.canReturn': { input: null; output: boolean }
-    /** 탭이 열려 있는 동안 걸어 두는 요청. 탭이 닫혀 끊기면 탭을 열기 전에 보던 곳으로 돌아간다. 100초마다 끝나므로 다시 건다 */
-    'task.hold': { input: null; output: null }
     /** 답을 기다리는 항목의 카드나 기다리는 대화를 Orca 화면에 연다. 실패하면 까닭을 던진다 */
     'asking.open': { input: { id: string }; output: null }
   }
