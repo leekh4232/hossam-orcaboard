@@ -121,9 +121,18 @@ select {
   text-overflow: ellipsis;
 }
 #problem,
+#stale,
 #offline,
 #hidden-asking {
   margin-bottom: 12px;
+}
+/* 갱신이 멈춘 것은 지나치기 쉬워 테두리 상자로 띄운다 */
+#stale {
+  padding: 8px 12px;
+  border: 1px solid var(--warn-line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn-line) 12%, transparent);
+  font-weight: 600;
 }
 #hidden-asking {
   display: block;
@@ -451,6 +460,17 @@ dl dt,
 .color-7 { --bot: #ef4444; }
 .question {
   margin-top: 6px;
+}
+.asked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.reasked {
+  font-weight: 600;
+  color: var(--warn);
 }
 .facts {
   display: flex;

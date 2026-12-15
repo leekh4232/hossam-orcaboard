@@ -36,6 +36,8 @@ function fakeOrca(options: {
   remote?: () => unknown
   workers?: unknown
   shows?: Record<string, unknown>
+  /** 항목 번호마다 bot item show가 돌려줄 기록 */
+  events?: Record<number, unknown[]>
 }) {
   const calls: string[] = []
   const run = async (args: string[]) => {
@@ -57,6 +59,8 @@ function fakeOrca(options: {
     if (line.startsWith('bot item list')) {
       return { items: line.includes('--status done') ? (options.done ?? []) : (options.open ?? []) }
     }
+    const number = Number(args[3])
+    if (line.startsWith('bot item show') && options.events?.[number]) return { events: options.events[number] }
     const events = [
       { id: 'e1', kind: 'made', at: NOW - 60 * MIN, data: { status: 'in_progress' } },
       {
@@ -89,6 +93,35 @@ test('질문과 기다린 시각, 기다리는 까닭을 정리한다', async ()
   assert.equal(asking.question, '이대로 할까요? / 언제 할까요?')
   assert.equal(asking.askedAt, NOW - 9 * MIN)
   assert.equal(asking.minutes, 51)
+})
+
+test('주인이 답한 뒤 다시 물은 항목에는 앞 답의 시각을 붙인다', async () => {
+  const status = (id: string, at: number, to: string, cause?: string) => ({
+    id,
+    kind: 'status',
+    at,
+    data: cause ? { to, cause } : { to }
+  })
+  const made = { id: 'e1', kind: 'made', at: NOW - 60 * MIN, data: { status: 'in_progress' } }
+  const { run } = fakeOrca({
+    open: [item(2, 'needs_you'), item(3, 'needs_you'), item(4, 'needs_you'), item(5, 'in_progress')],
+    events: {
+      // 답 → 곧바로 다시 물음
+      2: [made, status('e2', NOW - 20 * MIN, 'needs_you'), status('e3', NOW - 3 * MIN, 'in_progress', 'answer'), status('e4', NOW - 2 * MIN, 'needs_you')],
+      // 주인이 답하지 않고 봇이 스스로 풀었다가 다시 물음
+      3: [made, status('e2', NOW - 20 * MIN, 'needs_you'), status('e3', NOW - 3 * MIN, 'in_progress'), status('e4', NOW - 2 * MIN, 'needs_you')],
+      // 처음 물음
+      4: [made, status('e2', NOW - 5 * MIN, 'needs_you')],
+      // 답한 뒤 아직 다시 묻지 않음
+      5: [made, status('e2', NOW - 20 * MIN, 'needs_you'), status('e3', NOW - 3 * MIN, 'in_progress', 'answer')]
+    }
+  })
+  const { open } = await createBoardReader(run)(NOW)
+  const [again, freed, first, working] = ['u2', 'u3', 'u4', 'u5'].map((id) => open.find((task) => task.id === id)!)
+  assert.deepEqual([again.askedAt, again.answeredAt], [NOW - 2 * MIN, NOW - 3 * MIN])
+  assert.deepEqual([freed.askedAt, freed.answeredAt], [NOW - 2 * MIN, null])
+  assert.deepEqual([first.askedAt, first.answeredAt], [NOW - 5 * MIN, null])
+  assert.deepEqual([working.askedAt, working.answeredAt], [null, null])
 })
 
 test('이번 주에 끝낸 작업만 최근 순으로 보낸다', async () => {

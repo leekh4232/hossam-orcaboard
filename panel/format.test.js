@@ -2,6 +2,7 @@
 import { assert, test } from 'orca/testing'
 import {
   answerText,
+  askedText,
   cardPress,
   choices,
   colorOf,
@@ -12,6 +13,7 @@ import {
   offlineText,
   parseView,
   range,
+  staleText,
   summary
 } from './format.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
@@ -33,6 +35,7 @@ const task = (more) => ({
   waitsOn: null,
   question: null,
   askedAt: null,
+  answeredAt: null,
   answerAt: null,
   chatAt: { kind: 'item' },
   ai: { computer: null, runners: [], unread: false },
@@ -201,4 +204,36 @@ test('상자를 누르면 맡은 봇의 대화를 열고, 대시보드 단추는
   assert.equal(cardPress(undefined, { kind: 'computer', name: '윈도우' }), null)
   assert.equal(cardPress(undefined, { kind: 'none' }), null)
   assert.equal(cardPress(undefined, null), null)
+})
+
+test('질문 시각을 적고, 답한 뒤 다시 물었으면 앞 답 시각을 붙인다', () => {
+  const MIN = 60_000
+  assert.equal(askedText({ askedAt: null, answeredAt: null }, NOW), null)
+  assert.deepEqual(askedText({ askedAt: NOW - 5 * MIN, answeredAt: null }, NOW), { asked: '16:17에 물음', again: null })
+  assert.deepEqual(askedText({ askedAt: NOW - 2 * MIN, answeredAt: NOW - 3 * MIN }, NOW), {
+    asked: '16:20에 물음',
+    again: '방금 다시 물음 · 앞 답 16:19'
+  })
+  // 한참 뒤에 다시 물으면 「방금」을 붙이지 않는다
+  assert.equal(askedText({ askedAt: NOW - 2 * MIN, answeredAt: NOW - 60 * MIN }, NOW)?.again, '다시 물음 · 앞 답 15:22')
+})
+
+test('갱신이 주기보다 30초 넘게, 그리고 1분 넘게 멈추면 경고한다', () => {
+  const SEC = 1000
+  assert.equal(staleText(NOW - 60 * SEC, NOW, 30), null)
+  assert.match(staleText(NOW - 61 * SEC, NOW, 30) ?? '', /^갱신이 멈췄습니다\. 화면은 1분 전\(16:20\)/)
+  // 5분마다 읽으면 5분 30초까지는 정상이다
+  assert.equal(staleText(NOW - 330 * SEC, NOW, 300), null)
+  assert.match(staleText(NOW - 331 * SEC, NOW, 300) ?? '', /^갱신이 멈췄습니다/)
+  assert.match(staleText(NOW - 2 * 60 * SEC, NOW, 0) ?? '', /^자동 새로고침이 꺼져 있어/)
+})
+
+test('답을 기다리는 상자를 누르면 답할 곳을 열고, 대시보드 단추는 그대로 타임라인을 연다', () => {
+  assert.equal(cardPress(undefined, { kind: 'item' }, true), 'answer')
+  assert.equal(cardPress(undefined, { kind: 'chat' }, true), 'answer')
+  assert.equal(cardPress('answer', { kind: 'item' }, true), 'answer')
+  assert.equal(cardPress('timeline', { kind: 'item' }, true), 'timeline')
+  assert.equal(cardPress(undefined, { kind: 'computer', name: '윈도우' }, true), null)
+  // 같은 작업이 남은 작업에도 나오면 거기서는 대화를 연다
+  assert.equal(cardPress(undefined, { kind: 'item' }, false), 'chat')
 })

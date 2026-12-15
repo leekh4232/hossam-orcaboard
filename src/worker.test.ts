@@ -39,3 +39,18 @@ test('지운 요청은 받지도 부르지도 않고, 카드는 chat.open으로 
   assert.ok(handled.has('chat.open'))
   assert.match(code, /plugin\.request\('chat\.open'/)
 })
+
+// 0.6.1에서 「내 답을 기다리는 일」의 카드는 대화가 아니라 답할 곳(항목 카드나 그 대화)을 연다.
+test('답을 기다리는 카드는 answer.open으로 답할 곳을 연다', async () => {
+  const handled = new Set<string>()
+  const orca = {
+    panels: { handle: (name: string) => void handled.add(name), post: () => undefined },
+    commands: { register: () => undefined },
+    storage: { get: async () => null },
+    log: () => undefined
+  }
+  activate(orca as unknown as OrcaWorkerApi)
+  const code = await readFile(decodeURIComponent(new URL('../panel/panel.js', import.meta.url).pathname), 'utf8')
+  assert.ok(handled.has('answer.open'))
+  assert.match(code, /plugin\.request\('answer\.open'/)
+})

@@ -1,4 +1,4 @@
-// 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 봇의 대화를 여는 openChat만 예외다.
+// 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 봇의 대화를 여는 openChat과 답할 곳을 여는 openAnswer만 예외다.
 import type { RunOrca } from './cli'
 import type { Ai, AnswerAt, Board, DoneTask, Labels, OpenTask, Runner, WaitingChat, WorkingChat } from './protocol'
 import type { DispatchLink, Owners } from './detail'
@@ -55,6 +55,9 @@ export type Known = {
  * chatId는 항목을 만든 대화. 모르면 null이고 그 봇의 홈 대화를 연다
  */
 export type Talking = Map<string, { botId: string; chatId: string | null }>
+
+/** 마지막으로 읽은, 이 컴퓨터에서 답할 항목 카드를 열 수 있는 답 대기 항목. 열쇠는 화면에 보낸 id */
+export type Answering = Map<string, { botId: string; item: number }>
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
@@ -125,16 +128,30 @@ function questionOf(item: Item, events: ItemEvent[]): string | null {
   return prompts.join(' / ') || firstLine(text) || null
 }
 
-/** 답을 기다리기 시작한 시각. 기다리는 동안 질문을 고쳐 다시 물어도 처음 물은 때부터 센다 */
-function askedAt(events: ItemEvent[]): number | null {
+/**
+ * 답을 기다리기 시작한 시각과, 바로 앞의 기다림을 주인이 답해 끝냈다면 그 답의 시각.
+ * 기다리는 동안 질문을 고쳐 다시 물어도 처음 물은 때부터 센다.
+ * 답한 직후 봇이 같은 항목에 새 질문을 걸면 보드에는 같은 카드가 남은 것처럼 보이므로, 앞 답의 시각으로 새 질문임을 알린다.
+ */
+function askedAt(events: ItemEvent[]): { at: number | null; answeredAt: number | null } {
   let at: number | null = null
+  let answeredAt: number | null = null
+  let lastAnswer: number | null = null
   for (const event of events) {
     const to =
       event.kind === 'made' ? event.data.status : event.kind === 'status' ? event.data.to : null
-    if (to === 'needs_you') at ??= event.at
-    else if (to) at = null
+    if (to === 'needs_you') {
+      if (at === null) {
+        at = event.at
+        answeredAt = lastAnswer
+      }
+    } else if (to) {
+      // 주인이 질문에 답하면 Orca가 cause가 answer인 상태 사건을 남긴다. 그 밖의 까닭으로 풀린 기다림은 답이 아니다.
+      lastAnswer = at !== null && event.data.cause === 'answer' ? event.at : null
+      at = null
+    }
   }
-  return at
+  return { at, answeredAt: at === null ? null : answeredAt }
 }
 
 function botLabel(name: string, computer: string | null): string {
@@ -173,6 +190,7 @@ function openTask(
   ai: Ai = { ...NO_AI, computer }
 ): OpenTask {
   const steps = parseSteps(item.description)
+  const asked = item.status === 'needs_you' ? askedAt(events) : { at: null, answeredAt: null }
   return {
     id: item.uid,
     title: item.title,
@@ -183,7 +201,8 @@ function openTask(
     minutes: workedMinutes(events, now),
     waitsOn: item.status === 'waiting' ? (item.wait?.text ?? null) : null,
     question: item.status === 'needs_you' ? questionOf(item, events) : null,
-    askedAt: item.status === 'needs_you' ? askedAt(events) : null,
+    askedAt: asked.at,
+    answeredAt: asked.answeredAt,
     answerAt: item.status === 'needs_you' ? answerAt(item, computer) : null,
     chatAt: answerAt(item, computer),
     ai
@@ -210,11 +229,31 @@ export async function openChat(runOrca: RunOrca, talking: Talking, id: unknown, 
   if (!focused) throw new Error('대화를 열었지만 화면 앞으로 가져오지 못했습니다. 봇의 탭에서 확인하세요.')
 }
 
-/** @param talking 카드를 누르면 열 봇의 대화 */
+/**
+ * 「내 답을 기다리는 일」에서 답할 곳을 연다. 답을 기다리는 항목은 열린 질문에 답하는 항목 카드를, 항목 없이 답을 기다리는 대화는 그 대화를 연다.
+ * 항목 카드를 여는 CLI 명령은 없어서 Orca 주소를 쓴다. 주소에 넣는 값은 마지막으로 읽은 자료에서 꺼낸 것이다
+ */
+export async function openAnswer(
+  runOrca: RunOrca,
+  openUrl: (url: string) => Promise<void>,
+  talking: Talking,
+  answering: Answering,
+  id: unknown,
+  missing: string
+): Promise<void> {
+  const card = typeof id === 'string' ? answering.get(id) : undefined
+  if (card) return openUrl(`orca://bot/${card.botId}?botItem=${card.item}`)
+  // 대화로 답하는 것은 대화 상자의 id(chat:…)뿐이다. 항목인데 카드를 열 수 없으면 대화로 대신하지 않는다.
+  if (typeof id !== 'string' || !id.startsWith('chat:')) throw new Error(missing)
+  return openChat(runOrca, talking, id, missing)
+}
+
+/** @param talking 카드를 누르면 열 봇의 대화 @param answering 답을 기다리는 카드를 누르면 열 항목 카드 */
 export function createBoardReader(
   runOrca: RunOrca,
   known: Known = { tasks: new Map(), owners: new Map(), away: new Map() },
-  talking: Talking = new Map()
+  talking: Talking = new Map(),
+  answering: Answering = new Map()
 ) {
   // 바뀌지 않은 항목의 기록은 다시 읽지 않는다. 화면에 보이는 항목만 남긴다.
   let cache = new Map<string, { stamp: string; events: ItemEvent[] }>()
@@ -358,6 +397,7 @@ export function createBoardReader(
     const open = new Map<string, OpenTask>()
     const done = new Map<string, DoneTask>()
     const talkable: Talking = new Map()
+    const answerable: Answering = new Map()
     const tasks: Known['tasks'] = new Map()
     const owners: Owners = new Map()
     const doneBy = new Map<string, DoneTask[]>()
@@ -474,6 +514,9 @@ export function createBoardReader(
             if (task.chatAt.kind === 'item' && owner.botId) {
               talkable.set(item.uid, { botId: owner.botId, chatId: item.chat?.id ?? null })
             }
+            if (task.answerAt?.kind === 'item' && owner.botId) {
+              answerable.set(item.uid, { botId: owner.botId, item: item.number })
+            }
           }
         }
       }
@@ -527,6 +570,8 @@ export function createBoardReader(
     cache = kept
     talking.clear()
     for (const [id, target] of talkable) talking.set(id, target)
+    answering.clear()
+    for (const [id, target] of answerable) answering.set(id, target)
     known.tasks = tasks
     known.owners = owners
     known.away = new Map()

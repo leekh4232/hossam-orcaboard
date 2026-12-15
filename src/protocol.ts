@@ -38,6 +38,8 @@ export type OpenTask = {
   waitsOn: string | null
   question: string | null
   askedAt: number | null
+  /** 주인이 앞 질문에 답한 뒤 봇이 다시 물었으면 그 답의 시각. 아니면 null */
+  answeredAt: number | null
   /** 답을 기다리는 일이 아니면 null */
   answerAt: AnswerAt | null
   /** 카드를 누르면 맡은 봇의 대화를 열 곳 */
@@ -230,6 +232,8 @@ declare module 'orca' {
     'task.canReturn': { input: null; output: boolean }
     /** 작업을 맡은 봇의 대화를 가운데 화면에 연다. 항목은 그 항목을 만든 대화, 모르면 봇의 홈 대화. 실패하면 까닭을 던진다 */
     'chat.open': { input: { id: string }; output: null }
+    /** 「내 답을 기다리는 일」에서 답할 곳을 연다. 항목은 열린 질문에 답하는 항목 카드, 항목 없는 대화는 그 대화. 실패하면 까닭을 던진다 */
+    'answer.open': { input: { id: string }; output: null }
   }
   interface PluginPanelEvents {
     /** 열려 있는 탭이 보여 줄 작업이 바뀜 */

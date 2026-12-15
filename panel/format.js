@@ -64,14 +64,17 @@ export function answerText(at) {
 }
 
 /**
- * 작업 상자를 눌렀을 때 할 일. 대시보드 단추는 타임라인만 열고, 그 밖은 이 컴퓨터의 작업이면 맡은 봇의 대화를 연다
+ * 작업 상자를 눌렀을 때 할 일. 대시보드 단추는 타임라인만 열고, 그 밖은 이 컴퓨터의 작업이면
+ * 「내 답을 기다리는 일」에서는 답할 곳(항목 카드나 그 대화)을, 다른 곳에서는 맡은 봇의 대화를 연다
  * @param {string | undefined} button 누른 단추의 data-action. 단추 밖을 눌렀으면 undefined
- * @param {import('../src/protocol').AnswerAt | null} at 대화를 열 곳
- * @returns {'timeline' | 'chat' | null}
+ * @param {import('../src/protocol').AnswerAt | null} at 열 곳
+ * @param {boolean} [asking] 답을 기다리는 일의 상자인지
+ * @returns {'timeline' | 'chat' | 'answer' | null}
  */
-export function cardPress(button, at) {
+export function cardPress(button, at, asking = false) {
   if (button === 'timeline') return 'timeline'
-  return at?.kind === 'item' || at?.kind === 'chat' ? 'chat' : null
+  if (at?.kind !== 'item' && at?.kind !== 'chat') return null
+  return asking ? 'answer' : 'chat'
 }
 
 /** @param {import('../src/protocol').OfflineComputer} computer @param {number} now */
@@ -79,6 +82,35 @@ export function offlineText({ name, doneReadAt }, now) {
   return doneReadAt === null
     ? `${name}: 연결 안 됨. 읽지 못한 작업은 빠져 있습니다.`
     : `${name}: 연결 안 됨. 끝낸 작업은 ${dayClock(doneReadAt, now)}에 읽은 것이고, 읽지 못한 남은 작업은 빠져 있습니다.`
+}
+
+/** 답하고 이만큼 안에 다시 물으면 「방금」이라 적는다 */
+const REASKED_SOON = 10 * MINUTE
+
+/**
+ * 질문이 올라온 시각. 주인이 답한 뒤 다시 물었으면 앞 답의 시각도 적어, 같은 카드가 남은 것이 아니라 새 질문임을 알린다
+ * @param {Pick<OpenTask, 'askedAt' | 'answeredAt'>} task @param {number} now
+ * @returns {{ asked: string, again: string | null } | null}
+ */
+export function askedText({ askedAt, answeredAt }, now) {
+  if (askedAt === null) return null
+  const asked = `${dayClock(askedAt, now)}에 물음`
+  if (answeredAt === null) return { asked, again: null }
+  const soon = askedAt - answeredAt <= REASKED_SOON ? '방금 ' : ''
+  return { asked, again: `${soon}다시 물음 · 앞 답 ${dayClock(answeredAt, now)}` }
+}
+
+/**
+ * 마지막으로 읽은 화면이 낡았으면 경고할 글. 자동 새로고침 주기보다 30초 넘게, 그리고 1분 넘게 읽지 못하면 갱신이 멈춘 것으로 본다
+ * @param {number} readAt @param {number} now @param {number} every 자동 새로고침 주기(초). 0이면 꺼짐
+ */
+export function staleText(readAt, now, every) {
+  const age = now - readAt
+  if (age <= Math.max(MINUTE, every * 1000 + 30_000)) return null
+  const ago = `${duration(age / MINUTE)} 전(${clock(readAt)})`
+  return every
+    ? `갱신이 멈췄습니다. 화면은 ${ago}에 읽은 것입니다. 새로고침을 눌러 주세요.`
+    : `자동 새로고침이 꺼져 있어 화면은 ${ago}에 읽은 것입니다.`
 }
 
 /** @param {Board} board */

@@ -1,6 +1,7 @@
 // @ts-check
 import {
   answerText,
+  askedText,
   cardPress,
   choices,
   clock,
@@ -11,6 +12,7 @@ import {
   offlineText,
   parseView,
   PERIODS,
+  staleText,
   startOfDay,
   summary
 } from './format.js'
@@ -41,6 +43,7 @@ const botSelect = get('bot', HTMLSelectElement)
 const projectSelect = get('project', HTMLSelectElement)
 const usageBox = get('usage', HTMLElement)
 const problem = get('problem', HTMLElement)
+const stale = get('stale', HTMLElement)
 const offline = get('offline', HTMLElement)
 const openStatus = get('open-status', HTMLElement)
 const askingList = get('asking', HTMLElement)
@@ -58,11 +61,11 @@ let board = null
 let view = parseView(null)
 let wholeWeek = false
 /**
- * 타임라인(대시보드)이나 맡은 봇의 대화 열기
- * @typedef {'timeline' | 'chat'} Action
+ * 타임라인(대시보드), 맡은 봇의 대화, 답할 곳(항목 카드나 답을 기다리는 대화) 열기
+ * @typedef {'timeline' | 'chat' | 'answer'} Action
  */
 /** 열었을 때 보일 글. 이미 보고 있던 화면이면 달라지는 것이 없어 글로 알린다 */
-const OPENED = { timeline: '타임라인을 열었습니다', chat: '대화를 열었습니다' }
+const OPENED = { timeline: '타임라인을 열었습니다', chat: '대화를 열었습니다', answer: '답할 곳을 열었습니다' }
 /** 여는 중인 작업 @type {{ id: string, action: Action } | null} */
 let opening = null
 /** @typedef {{ id: string, text: string, failed: boolean }} Opened */
@@ -197,9 +200,17 @@ function drawAsking(task, now) {
     [el('span', '', opening?.id === task.id ? '여는 중' : waited)],
     true,
     task.question ? el('p', 'question', task.question) : null,
+    drawAsked(task, now),
     el('ul', 'facts', fact(...etaText(task, now))),
     drawAi(task.ai, now)
   )
+}
+
+/** 질문이 올라온 시각. 답한 뒤 다시 물었으면 새 질문임을 눈에 띄게 적는다 @param {OpenTask} task @param {number} now */
+function drawAsked(task, now) {
+  const text = askedText(task, now)
+  if (!text) return null
+  return el('p', 'asked muted', text.asked, text.again ? el('strong', 'reasked', text.again) : null)
 }
 
 /** 질문인지 권한 승인인지, 언제부터인지는 Orca가 알려 주지 않아 적지 않는다 @param {WaitingChat} chat */
@@ -210,7 +221,7 @@ function drawWaitingChat(chat) {
 }
 
 /**
- * 작업 상자. 상자 어디를 눌러도 맡은 봇의 대화를 열고, 둘째 줄 오른쪽 끝의 대시보드 단추만 타임라인을 연다.
+ * 작업 상자. 상자 어디를 눌러도 맡은 봇의 대화(「내 답을 기다리는 일」이면 답할 곳)를 열고, 둘째 줄 오른쪽 끝의 대시보드 단추만 타임라인을 연다.
  * 제목이 키보드 초점을 받는 단추다
  * @param {{ id: string, labels: Labels }} task @param {string} title
  * @param {import('../src/protocol').AnswerAt | null} at 대화를 열 곳
@@ -219,19 +230,26 @@ function drawWaitingChat(chat) {
  */
 function taskBox(task, title, at, className, side, dashboard, ...body) {
   const { id } = task
-  const canOpen = cardPress(undefined, at) === 'chat'
+  // 「내 답을 기다리는 일」의 상자는 답할 곳을, 그 밖은 봇의 대화를 연다.
+  const asking = className.split(' ').includes('asking')
+  const press = cardPress(undefined, at, asking)
   const elsewhere = answerText(at)
   const box = el(
     'article',
-    canOpen ? `${className} openable` : className,
-    el('div', 'head', el('h3', '', canOpen ? titleButton(id, title, 'chat', '대화 열기') : title), ...side),
+    press ? `${className} openable` : className,
+    el(
+      'div',
+      'head',
+      el('h3', '', press ? titleButton(id, title, press, press === 'answer' ? '답할 곳 열기' : '대화 열기') : title),
+      ...side
+    ),
     el('div', 'labels', ...drawLabels(task.labels), dashboard ? dashboardButton(id, title) : null),
     ...body,
     elsewhere ? el('p', 'elsewhere', elsewhere) : null,
     drawOpened(id)
   )
   return onPress(box, (button) => {
-    const action = cardPress(button, at)
+    const action = cardPress(button, at, asking)
     if (action) void open(id, action, OPENED[action])
   })
 }
@@ -525,11 +543,30 @@ async function refreshUsage() {
 // 자동 새로고침을 꺼 두어도 풀리는 시각이 지난 값이 지금 값처럼 남지 않게, 읽지 않고 다시 그리기만 한다.
 setInterval(drawUsage, 30_000)
 
+/** 마지막으로 읽은 화면이 낡았으면 갱신이 멈췄다고 알린다. 읽지 못한 까닭은 problem이 따로 적는다 */
+function drawStale() {
+  const text = board ? staleText(board.readAt, Date.now(), view.every) : null
+  stale.hidden = !text
+  if (text && stale.textContent !== text) stale.textContent = text
+}
+setInterval(drawStale, 10_000)
+
 // ---------- 새로고침 ----------
 
 let reading = false
 let timer = 0
 let lastTry = 0
+
+/** 워커가 한가해 내려가는 동안 보낸 요청이 끝나지 않으면 「읽는 중」에 멈춰 다음 갱신도 막히므로 기다림에 끝을 둔다 */
+const READ_LIMIT = 60_000
+
+/** @template T @param {Promise<T>} request @returns {Promise<T>} */
+function limited(request) {
+  return new Promise((resolve, reject) => {
+    const stop = setTimeout(() => reject(new Error('1분 안에 읽지 못했습니다. 다시 읽습니다')), READ_LIMIT)
+    request.then(resolve, reject).finally(() => clearTimeout(stop))
+  })
+}
 
 /** 마지막으로 읽은 때부터 주기를 센다 */
 function schedule() {
@@ -546,7 +583,7 @@ async function refresh() {
   // disabled로 바꾸면 키보드 초점을 잃으므로 쓰지 않는다.
   refreshButton.setAttribute('aria-disabled', 'true')
   try {
-    board = await orca.plugin.request('board.read', null)
+    board = await limited(orca.plugin.request('board.read', null))
     readAt.textContent = `${clock(board.readAt)} 갱신`
     problem.hidden = true
     draw()
@@ -560,6 +597,7 @@ async function refresh() {
     problem.hidden = false
   }
   reading = false
+  drawStale()
   refreshButton.textContent = '새로고침'
   refreshButton.removeAttribute('aria-disabled')
   lastTry = Date.now()
@@ -579,6 +617,7 @@ async function open(id, action, text) {
   let result
   try {
     if (action === 'timeline') await orca.plugin.request('task.open', { id })
+    else if (action === 'answer') await orca.plugin.request('answer.open', { id })
     else await orca.plugin.request('chat.open', { id })
     // 이미 보고 있던 화면이면 달라지는 것이 없으므로 눌린 것을 글로 알린다.
     result = { id, text, failed: false }
@@ -635,9 +674,17 @@ for (const button of [todayButton, weekButton]) {
 }
 
 // 탭을 떠나면 화면이 닫혔다가 다시 열리며 새로 읽는다. 화면이 닫히지 않고 가려지기만 한 때에도 돌아오면 읽는다.
+// 가려진 동안 타이머가 멈췄다가 visibilitychange 없이 다시 보이는 때가 있어 focus·pageshow에도 읽는다.
+// 패널 안을 누를 때마다 focus가 오므로 방금 읽었으면 넘긴다.
+function wake() {
+  if (Date.now() - lastTry > 5_000) void refresh()
+  else drawStale()
+}
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) void refresh()
 })
+window.addEventListener('focus', wake)
+window.addEventListener('pageshow', wake)
 
 draw()
 orca.storage

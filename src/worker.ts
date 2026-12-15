@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { createAvatarReader } from './avatars'
-import { createBoardReader, openChat, type Known, type Talking } from './board'
+import { createBoardReader, openAnswer, openChat, type Answering, type Known, type Talking } from './board'
 import { findAssets, openUrl, runOrca } from './cli'
 import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { createFinder } from './find'
@@ -30,7 +30,8 @@ const PROJECTS = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'
 export default function activate(orca: OrcaWorkerApi): void {
   const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
   const talking: Talking = new Map()
-  const readBoard = createBoardReader(runOrca, known, talking)
+  const answering: Answering = new Map()
+  const readBoard = createBoardReader(runOrca, known, talking, answering)
   let cameFrom: Place | null = null
 
   const openBoard = async () => {
@@ -51,6 +52,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   // 대화로 옮겨 가며 패널이 닫힐 수 있으므로, 패널이 닫히면 멈추는 signal을 넘기지 않는다.
   orca.panels.handle('chat.open', async ({ id }) => {
     await openChat(runOrca, talking, id, '지금 남은 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+    await openBoard()
+    return null
+  })
+  // 「내 답을 기다리는 일」의 카드는 답할 곳을 연다. 항목이면 열린 질문에 답하는 항목 카드, 항목 없는 대화면 그 대화
+  orca.panels.handle('answer.open', async ({ id }) => {
+    await openAnswer(runOrca, openUrl, talking, answering, id, '지금 답을 기다리는 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
     await openBoard()
     return null
   })
