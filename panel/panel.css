@@ -333,7 +333,8 @@ body {
   color: var(--warn);
   background: none;
 }
-#board-root .open-button.timeline {
+#board-root .open-button.timeline,
+#board-root .open-button.flow {
   border-color: var(--orca-border);
   color: var(--orca-foreground);
 }
