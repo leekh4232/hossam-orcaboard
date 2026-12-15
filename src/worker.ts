@@ -64,7 +64,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     const target = asking.get(id)
     await openAsking(runOrca, openUrl, asking, id)
     // 답을 기다리는 일은 패널의 요청과 따로 돈다. 돌아오지 못해도 알릴 화면이 없어 기록만 남긴다.
-    if (target) {
+    // 일하는 대화는 처음부터 기다리지 않으므로 지켜보면 바로 돌아와 버린다.
+    if (target && !('working' in target && target.working)) {
       comeback.watch(target, panel.id, since).catch((error) => orca.log(`작업 현황으로 돌아오지 못함: ${error}`))
     }
     return null

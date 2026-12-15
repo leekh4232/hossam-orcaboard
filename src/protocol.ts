@@ -58,6 +58,15 @@ export type WaitingChat = {
   answerAt: AnswerAt
 }
 
+/** 항목 없이 대화에서 일하는 봇. 단계가 없어 진행률과 예상 시각에서 뺀다. answerAt은 대화를 열 곳이다 */
+export type WorkingChat = {
+  id: string
+  /** 마지막 요청의 첫 줄. 없으면 대화 제목 */
+  title: string
+  labels: Labels
+  answerAt: AnswerAt
+}
+
 export type OfflineComputer = {
   name: string
   /** done에 넣은 이 컴퓨터의 끝낸 작업을 읽은 시각. 읽은 적이 없으면 null */
@@ -68,6 +77,8 @@ export type Board = {
   readAt: number
   open: OpenTask[]
   waitingChats: WaitingChat[]
+  /** 진행 중 항목과 이어지지 않은, 일하는 봇의 대화 */
+  workingChats: WorkingChat[]
   /** 연결은 됐지만 기다리는 대화를 다 읽지 못한 컴퓨터 */
   chatsUnread: string[]
   /** 이번 주(월요일 0시부터) 끝낸 작업, 최근 순 */

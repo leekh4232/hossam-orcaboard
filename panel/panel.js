@@ -16,6 +16,7 @@ import {
 import { ageText, meters } from './usage.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
+/** @typedef {import('../src/protocol').WorkingChat} WorkingChat */
 /** @typedef {import('../src/protocol').Labels} Labels */
 /** @typedef {import('../src/protocol').Board} Board */
 /** @typedef {import('../src/protocol').Usage} Usage */
@@ -48,7 +49,7 @@ const todayButton = get('today', HTMLButtonElement)
 const weekButton = get('week', HTMLButtonElement)
 
 /** @type {Board} */
-const EMPTY = { readAt: 0, open: [], waitingChats: [], chatsUnread: [], done: [], offline: [] }
+const EMPTY = { readAt: 0, open: [], waitingChats: [], workingChats: [], chatsUnread: [], done: [], offline: [] }
 
 /** @type {Board | null} */
 let board = null
@@ -108,7 +109,9 @@ function drawAvatar({ bot, botId }) {
 
 /** 처음 보는 봇의 그림만 묻는다. 작업 목록을 기다리게 하지 않고, 오면 다시 그린다 @param {Board} data */
 async function loadAvatars(data) {
-  const ids = [...data.open, ...data.waitingChats, ...data.done].map(({ labels }) => labels.botId)
+  const ids = [...data.open, ...data.waitingChats, ...data.workingChats, ...data.done].map(
+    ({ labels }) => labels.botId
+  )
   const fresh = [...new Set(ids)].filter((id) => id !== null && !avatars.has(id))
   if (!fresh.length) return
   await Promise.all(
@@ -154,7 +157,7 @@ function drawSummary(data) {
         all.percent === null ? '-' : `${all.percent}%`,
         all.percent === null ? '단계 기록 없음' : `전체 ${all.steps.length}단계 중 ${all.doneSteps}단계`
       ),
-      cell(`${all.rest.length}개`, '남은 작업'),
+      cell(`${all.restCount}개`, '남은 작업'),
       cell(all.end ?? '-', '모두 끝나는 예상 시각'),
       cell(`${all.askingCount}개`, '내 답을 기다림', all.askingCount ? 'warn' : '')
     ),
@@ -329,6 +332,30 @@ function drawTask(task, now) {
   return onPress(box, () => void open(task.id, 'timeline', '타임라인을 열었습니다'))
 }
 
+/** 항목 없이 대화에서 일하는 봇. 누르면 그 대화를 연다 @param {WorkingChat} chat */
+function drawWorkingChat(chat) {
+  const canOpen = chat.answerAt.kind === 'chat'
+  const elsewhere = answerText(chat.answerAt)
+  const title = canOpen
+    ? Object.assign(openButton(chat.id, chat.title, 'answer', '대화 열기'), {
+        className: 'title-button',
+        textContent: chat.title
+      })
+    : chat.title
+  const box = el(
+    'article',
+    canOpen ? 'task openable' : 'task',
+    el('div', 'head', el('h3', '', title), opening?.id === chat.id ? el('span', '', '여는 중') : null),
+    el('div', 'labels', ...drawLabels(chat.labels)),
+    el('ul', 'facts', fact('', '대화 작업'), fact('', '단계 기록 없음')),
+    elsewhere ? el('p', 'elsewhere', elsewhere) : null,
+    drawOpened(chat.id)
+  )
+  return onPress(box, () => {
+    if (canOpen) void open(chat.id, 'answer', '대화를 열었습니다')
+  })
+}
+
 /** @param {Board} data */
 function drawDone(data) {
   const today = startOfDay(data.readAt)
@@ -377,7 +404,7 @@ function draw() {
   if (!board) return
 
   const shown = filterBoard(board, view)
-  const { asking, askingCount, rest } = summary(shown)
+  const { asking, askingCount, rest, workingChats } = summary(shown)
   const behind = summary(board).askingCount - askingCount
   hiddenAsking.hidden = !behind
   hiddenAsking.textContent = `내 답을 기다리는 일 ${behind}개가 필터에 가려져 있습니다. 필터 풀기`
@@ -392,9 +419,9 @@ function draw() {
   drawAskingList(asking, shown.waitingChats, now)
   redraw(get('rest', HTMLElement), [
     el('h2', '', '남은 작업'),
-    ...(rest.length
-      ? rest.map((task) => drawTask(task, now))
-      : [el('p', 'muted', '남은 작업이 없습니다')])
+    ...rest.map((task) => drawTask(task, now)),
+    ...workingChats.map(drawWorkingChat),
+    ...(rest.length || workingChats.length ? [] : [el('p', 'muted', '남은 작업이 없습니다')])
   ])
   drawDone(shown)
   get('board', HTMLElement).hidden = false

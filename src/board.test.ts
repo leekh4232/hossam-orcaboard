@@ -411,9 +411,9 @@ test('항목이 아닌 답 대기도 봇의 대화면 id로 찾아 보인다', a
   assert.equal(board.open.length, 1) // 같은 봇의 답 대기 항목도 그대로
 })
 
-test('기다리는 대화가 없으면 봇의 대화 목록을 묻지 않는다', async () => {
+test('기다리거나 일하는 대화가 없으면 봇의 대화 목록을 묻지 않는다', async () => {
   const { read, calls } = cards({
-    'agent list': { agents: [agent('c3', 'working')] },
+    'agent list': { agents: [agent('c4', 'done')] },
     'agent list --environment windows': { agents: [] }
   })
   assert.deepEqual((await read(NOW)).waitingChats, [])
@@ -444,12 +444,67 @@ test('마지막으로 읽은 대기 대화만 연다', async () => {
   const opened = () => calls.filter((call) => call.startsWith('bot chats open'))
   await press('chat:c2')
   assert.deepEqual(opened(), ['bot chats open c2 --bot b1 --focus'])
-  for (const id of ['c1', 'chat:c3', 'chat:c6', 'chat:w1']) {
+  for (const id of ['c1', 'chat:c6', 'chat:w1']) {
     await assert.rejects(press(id), /새로고침/)
   }
   assert.equal(opened().length, 1)
   state.focused = false
   await assert.rejects(press('chat:c2'), /앞으로 가져오지 못했습니다/)
+})
+
+test('항목 없이 일하는 봇의 대화는 대화 작업으로 넣고, 마지막 요청을 제목으로 쓴다', async () => {
+  const { run, calls, asking, read } = cards({
+    'agent list --environment windows': { agents: [agent('w1', 'working')] },
+    'bot chats --bot b1': {
+      chats: [
+        { id: 'c1', title: 'Home' },
+        { id: 'c3', title: 'Home', lastAsked: '\n**남은 작업**에 비서실장도 보이게 해 줘\n자세한 내용' }
+      ]
+    },
+    'bot chats --bot b2 --environment windows': { chats: [{ id: 'w1', title: '설치', lastAsked: null }] }
+  })
+  const board = await read(NOW)
+  assert.deepEqual(board.workingChats, [
+    {
+      id: 'chat:c3',
+      title: '남은 작업에 비서실장도 보이게 해 줘',
+      labels: { bot: '팀장', botId: 'b1', projects: [] },
+      answerAt: { kind: 'chat' }
+    },
+    {
+      id: 'chat:w1',
+      title: '설치',
+      labels: { bot: '비서(윈도우)', botId: null, projects: [] },
+      answerAt: { kind: 'computer', name: '윈도우' }
+    }
+  ])
+  assert.deepEqual(board.waitingChats.map(({ id }) => id), ['chat:c1'])
+  assert.equal(board.open.length, 1) // 답 대기 항목은 진행 중이 아니므로 대화를 가리지 않는다
+  // 이 컴퓨터의 대화는 열 수 있고, 답을 기다리는 대화가 아니라고 표시한다
+  assert.deepEqual(asking.get('chat:c3'), { botId: 'b1', chatId: 'c3', working: true })
+  assert.deepEqual(asking.get('chat:c1'), { botId: 'b1', chatId: 'c1' })
+  await openAsking(run, async () => assert.fail('대화는 주소로 열지 않는다'), asking, 'chat:c3')
+  assert.ok(calls.includes('bot chats open c3 --bot b1 --focus'))
+})
+
+test('진행 중 항목과 이어진 대화는 대화 작업으로 한 번 더 넣지 않는다', async () => {
+  const both = { 'agent list': { agents: [agent('c1', 'working'), agent('c3', 'working')] } }
+  const shown = async (items: unknown[]) => {
+    const { run } = fakeOrca({ open: items })
+    const fake = async (args: string[]) => {
+      const line = args.join(' ')
+      if (line in both) return both[line as keyof typeof both]
+      if (line === 'bot chats --bot b1') return { chats: [{ id: 'c1', title: 'Home' }, { id: 'c3', title: '다른 일' }] }
+      return run(args)
+    }
+    return (await createBoardReader(fake)(NOW)).workingChats.map(({ id }) => id)
+  }
+  // 항목을 만든 대화만 뺀다
+  assert.deepEqual(await shown([item(1, 'in_progress', { chat: { id: 'c1', kind: 'home' } })]), ['chat:c3'])
+  // 대화를 모르는 진행 중 항목이 있으면 그 봇의 일하는 대화를 모두 뺀다
+  assert.deepEqual(await shown([item(1, 'in_progress')]), [])
+  // 시작 전 항목은 일하는 대화를 가리지 않는다
+  assert.deepEqual(await shown([item(1, 'planned', { chat: { id: 'c1', kind: 'home' } })]), ['chat:c1', 'chat:c3'])
 })
 
 test('그림을 찾을 봇은 이름이 아니라 id로 알리고, 주인과 다른 컴퓨터의 봇은 빼 둔다', async () => {

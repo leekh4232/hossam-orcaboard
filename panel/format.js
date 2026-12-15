@@ -79,16 +79,19 @@ export function summary(board) {
   const running = rest.filter((task) => task.status !== 'planned')
   const timed = running.flatMap((task) => (task.eta.kind === 'range' ? [task.eta] : []))
   const finishing = running.filter((task) => task.eta.kind === 'finishing').length
-  const untimed = board.open.length - timed.length - finishing
+  // 일하는 대화는 단계가 없는 작업과 똑같이 진행률과 종료 시각에서 뺀다.
+  const untimed = board.open.length - timed.length - finishing + board.workingChats.length
   return {
     percent: steps.length ? Math.floor((doneSteps / steps.length) * 100) : null,
     steps,
     doneSteps,
-    withoutSteps: board.open.filter((task) => !task.steps.length).length,
+    withoutSteps: board.open.filter((task) => !task.steps.length).length + board.workingChats.length,
     asking,
     waitingChats: board.waitingChats,
     askingCount: asking.length + board.waitingChats.length,
     rest,
+    workingChats: board.workingChats,
+    restCount: rest.length + board.workingChats.length,
     untimed,
     end: timed.length
       ? range(
@@ -140,6 +143,7 @@ export function filterBoard(board, view) {
     ...board,
     open: board.open.filter(chosen),
     waitingChats: board.waitingChats.filter(chosen),
+    workingChats: board.workingChats.filter(chosen),
     done: board.done.filter(chosen)
   }
 }
@@ -150,7 +154,9 @@ export function filterBoard(board, view) {
  * @returns {Record<'bots' | 'projects', { value: string | null, label: string }[]>}
  */
 export function choices(board, view) {
-  const labels = [...board.open, ...board.waitingChats, ...board.done].map((task) => task.labels)
+  const labels = [...board.open, ...board.waitingChats, ...board.workingChats, ...board.done].map(
+    (task) => task.labels
+  )
   /** @param {string[]} found @param {string | null} picked */
   const list = (found, picked) => {
     const names = [...new Set(found)].sort((a, b) => a.localeCompare(b, 'ko'))

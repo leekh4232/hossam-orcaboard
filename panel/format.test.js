@@ -15,8 +15,8 @@ import {
 } from './format.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 
-/** @type {Pick<import('../src/protocol').Board, 'waitingChats' | 'chatsUnread'>} */
-const NO_CHATS = { waitingChats: [], chatsUnread: [] }
+/** @type {Pick<import('../src/protocol').Board, 'waitingChats' | 'workingChats' | 'chatsUnread'>} */
+const NO_CHATS = { waitingChats: [], workingChats: [], chatsUnread: [] }
 const NOW = new Date(2026, 11, 14, 16, 22).getTime()
 
 /** @param {Partial<OpenTask>} more @returns {OpenTask} */
@@ -164,5 +164,20 @@ test('항목이 아닌 답 대기는 기다리는 수에만 넣고, 필터를 �
   assert.deepEqual(rest, same) // 진행률, 남은 작업 수, 예상 시각은 그대로
   assert.equal(summary(filterBoard(board, { ...ALL, bot: '조교' })).askingCount, 1)
   assert.equal(summary(filterBoard(board, { ...ALL, project: 'soriamp' })).askingCount, 0)
+  assert.ok(choices(board, ALL).bots.some(({ value }) => value === '조교'))
+})
+
+test('일하는 대화는 남은 작업 수에 넣고, 진행률과 예상 시각은 단계 없는 작업처럼 뺀다', () => {
+  /** @param {string} id @param {string} bot @returns {import('../src/protocol').WorkingChat} */
+  const chat = (id, bot) => ({ id, title: '일', labels: labels(bot), answerAt: { kind: 'chat' } })
+  const board = { ...mixed, workingChats: [chat('x', '팀장'), chat('y', '조교')] }
+  const now = summary(board)
+  const before = summary(mixed)
+  assert.equal(now.restCount, before.restCount + 2)
+  assert.equal(now.withoutSteps, before.withoutSteps + 2)
+  assert.equal(now.untimed, before.untimed + 2)
+  assert.deepEqual([now.percent, now.end, now.askingCount], [before.percent, before.end, before.askingCount])
+  assert.equal(summary(filterBoard(board, { ...ALL, bot: '조교' })).workingChats.length, 1)
+  assert.equal(summary(filterBoard(board, { ...ALL, project: 'soriamp' })).workingChats.length, 0)
   assert.ok(choices(board, ALL).bots.some(({ value }) => value === '조교'))
 })
