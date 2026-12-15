@@ -229,3 +229,44 @@ export function colorOf(name) {
   for (const letter of name) sum = (sum * 41 + (letter.codePointAt(0) ?? 0)) % 9973
   return sum % 8
 }
+
+/** 워커 상태의 이름과 색 이름(CSS의 .run·.ok·.bad·.off) */
+export const WORKER_STATES = /** @type {const} */ ({
+  running: { label: '작업 중', tone: 'run' },
+  succeeded: { label: '끝남', tone: 'ok' },
+  failed: { label: '실패', tone: 'bad' },
+  stopped: { label: '멈춤', tone: 'off' }
+})
+
+/**
+ * 카드 맨 아래 접힌 줄. 워커 수와, 하나라도 있는 상태만 작업 중·끝남·실패·멈춤 순으로
+ * @param {import('../src/protocol').CardWorker[]} workers
+ * @returns {{ total: number, states: { label: string, tone: string, count: number }[] }}
+ */
+export function workerSummary(workers) {
+  const states = Object.entries(WORKER_STATES).flatMap(([outcome, { label, tone }]) => {
+    const count = workers.filter((worker) => worker.outcome === outcome).length
+    return count ? [{ label, tone, count }] : []
+  })
+  return { total: workers.length, states }
+}
+
+/**
+ * 펼친 워커 한 명의 두 줄. 윗줄 오른쪽은 상태와 시간(일하는 중이면 「N분째」, 끝났으면 걸린 시간),
+ * 아랫줄은 AI · 모델 · 작업 공간. 모르는 값은 그 칸만 뺀다
+ * @param {import('../src/protocol').CardWorker} worker @param {number} now @param {(agent: string) => string} aiName
+ */
+export function workerLines(worker, now, aiName) {
+  const { label, tone } = WORKER_STATES[worker.outcome]
+  const { startedAt, endedAt } = worker
+  const time =
+    startedAt === null
+      ? ''
+      : endedAt === null
+        ? worker.outcome === 'running'
+          ? `${duration((now - startedAt) / MINUTE)}째`
+          : ''
+        : duration((endedAt - startedAt) / MINUTE)
+  const meta = [worker.agent && aiName(worker.agent), worker.model, worker.workspace].filter(Boolean).join(' · ')
+  return { tone, state: time ? `${label} · ${time}` : label, meta }
+}

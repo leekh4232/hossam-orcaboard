@@ -45,6 +45,24 @@ export type OpenTask = {
   /** 카드를 누르면 맡은 봇의 대화를 열 곳 */
   chatAt: AnswerAt
   ai: Ai
+  /** 이 작업에 맡긴 워커. 맡긴 적이 없으면 빈 목록 */
+  workers: CardWorker[]
+}
+
+/** 카드의 워커 줄 하나. Orca가 알려 주지 않은 값은 null이고 화면은 그 칸만 뺀다 */
+export type CardWorker = {
+  /** dispatch id */
+  id: string
+  title: string
+  outcome: Outcome
+  startedAt: number | null
+  endedAt: number | null
+  agent: string | null
+  model: string | null
+  /** 작업 공간 이름 */
+  workspace: string | null
+  /** 이 컴퓨터의 Orca에서 열 수 있는지 */
+  openable: boolean
 }
 
 export type DoneTask = {
@@ -178,7 +196,8 @@ export type TaskDetail = {
   spans: (Span & { minutes: number })[]
   /** 아직 시작하지 않은 단계 */
   left: { name: string; estimate: number | null }[]
-  workers: { title: string; from: number; to: number | null; outcome: Outcome }[]
+  /** id는 dispatch id. 카드의 워커 줄에서 대시보드를 열면 그 막대를 강조한다 */
+  workers: { id: string; title: string; from: number; to: number | null; outcome: Outcome }[]
   issues: Issue[]
   timeline: Entry[]
   /** 워커 기록을 읽지 못했으면 true. 타임라인에서 워커가 빠질 수 있다 */
@@ -226,7 +245,9 @@ declare module 'orca' {
     /** 대화 기록 파일을 훑으므로 대시보드를 열 때와 누를 때만 부른다 */
     'task.usage': { input: { id: string }; output: Spending }
     /** 작업의 대시보드를 Orca 내장 브라우저 탭에 연다. 이미 연 탭이 있으면 그 탭을 앞으로 보인다. 실패하면 까닭을 던진다 */
-    'task.open': { input: { id: string }; output: null }
+    'task.open': { input: { id: string; worker?: string }; output: null }
+    /** 워커 줄을 누름. 그 워커의 작업 공간(살아 있는 터미널 워커면 그 터미널)을 Orca에 띄운다. 실패하면 까닭을 던진다 */
+    'worker.open': { input: { id: string; worker: string }; output: null }
     /** 「채팅」 단추. 작업을 맡은 봇의 대화를 가운데 화면에 연다. 항목은 그 항목을 만든 대화, 모르면 봇의 홈 대화. 실패하면 까닭을 던진다 */
     'chat.open': { input: { id: string }; output: null }
     /** 카드를 누름. 항목은 그 항목 카드(답을 기다리면 답할 곳), 항목 없는 대화는 그 대화를 연다. 실패하면 까닭을 던진다 */

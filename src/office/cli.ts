@@ -1,5 +1,6 @@
 // orca CLI는 이 파일에서만 부른다. 허용 목록에 없는 명령은 실행하지 않는다.
-// 파일·워크트리·저장소·자동화를 지우는 명령(worktree rm, repo delete, automations remove, bot tools rm, gh …)은 목록에 없다.
+// 파일·워크트리·저장소·자동화를 지우는 명령(worktree rm, repo delete, automations remove, gh …)은 목록에 없다.
+// 봇 도구 빼기(bot tools rm)는 봇 상세에서 주인이 고른 도구에만 연다(0.8.0, 아래 TOOL_WRITES).
 import { execFile } from 'node:child_process'
 import { findCli } from '../cli'
 
@@ -30,7 +31,7 @@ const READ_ONLY_EXACT = new Set(['bot tools', 'google status', 'mcp list', 'stat
 /** 기록을 남기고 되돌릴 수 있는 쓰기 명령 */
 export const WRITE_COMMANDS = ['repo hide', 'repo unhide', 'plugin open'] as const
 
-export type Purpose = 'unregister' | 'reregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory-undo' | 'cleanup' | 'open-bot'
+export type Purpose = 'unregister' | 'reregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory-undo' | 'memory' | 'cleanup' | 'open-bot' | 'look-around' | 'tools'
 
 /**
  * 정해진 적용 경로에서만 여는 쓰기 명령과, 그 경로에서 받는 인자.
@@ -47,11 +48,14 @@ export const GUARDED_COMMANDS: Record<string, { purposes: Purpose[]; flags: stri
     flags: ['--bot', '--name', '--trigger', '--timezone', '--prompt', '--agent', '--model', '--effort', '--runs-in', '--results-to', '--disabled']
   },
   // 0.3.0 복원 되돌리기: MEMORY.md에 더한 줄은 Orca 명령으로만 뺌(다른 방법으로 지운 줄은 Orca가 되살림)
-  'bot memory': { purposes: ['memory-undo'], flags: ['--bot', '--fact'] },
+  // 0.8.0 봇 상세에서 주인이 고른 MEMORY.md 줄 지우기도 같은 명령
+  'bot memory': { purposes: ['memory-undo', 'memory'], flags: ['--bot', '--fact'] },
+  // 0.8.0 봇 상세의 둘러보기 바꾸기
+  'bot look-around': { purposes: ['look-around'], flags: ['--bot', '--on', '--off', '--every', '--weekdays-only', '--every-day', '--focus'] },
   // 0.3.0 워커 정리: 끝난 워커 터미널 해제와 워크스페이스 상태 바꾸기(파일은 그대로)
   'orchestration worker-release': { purposes: ['cleanup'], flags: ['--dispatch'] },
   'worktree set': { purposes: ['cleanup'], flags: ['--worktree', '--workspace-status'] },
-  // 0.5.0 「상세 설정」: 봇 대화 목록을 읽고 Home 대화 탭을 앞에 띄움(Orca에 봇 설정만 여는 주소가 없어 봇 화면을 엶)
+  // 0.5.0 「Orca에서 열기」(옛 「상세 설정」): 봇 대화 목록을 읽고 Home 대화 탭을 앞에 띄움(Orca에 봇 설정만 여는 주소가 없어 봇 화면을 엶)
   'bot chats': { purposes: ['open-bot'], flags: ['--bot', '--focus'] }
 }
 
@@ -61,11 +65,15 @@ const PURPOSE_LABEL: Record<string, string> = {
   'bot set': '봇 모델·강도 적용',
   'automations edit': '자동화 AI 적용',
   'automations create': '백업 복원(꺼진 자동화 만들기)',
-  'bot memory': '복원 되돌리기(MEMORY.md 줄 빼기)',
+  'bot memory': '복원 되돌리기나 봇 상세의 MEMORY.md 줄 지우기',
+  'bot look-around': '봇 상세의 둘러보기 바꾸기',
   'orchestration worker-release': '워커 정리',
   'worktree set': '워커 정리',
   'bot chats': '봇 화면 열기'
 }
+
+/** 봇 상세의 도구 더하기·빼기(bot tools add|rm). 읽기 명령 bot tools 뒤에 붙는 하위 명령이라 따로 본다 */
+const TOOL_WRITES = new Set(['add', 'rm'])
 
 /** 값으로도 받지 않는 인자. 허용된 명령에 섞여 들어와도 막는다 */
 const FORBIDDEN_ARGS = new Set(['--delete-branch', '--discard-changes'])
@@ -79,6 +87,11 @@ export function refusal(args: readonly string[], context: RunContext = {}): stri
   const command = args.slice(0, 2).join(' ')
   const bad = args.find((arg) => FORBIDDEN_ARGS.has(arg))
   if (bad) return `허용하지 않는 인자입니다: ${bad}`
+  if (command === 'bot tools' && args[2] !== undefined && TOOL_WRITES.has(args[2])) {
+    if (context.purpose !== 'tools') return `봇 상세의 도구 더하기·빼기에서만 부를 수 있습니다: orca bot tools ${args[2]}`
+    const flag = args.slice(3).find((arg) => arg.startsWith('--') && !['--bot', '--name'].includes(arg))
+    return flag ? `이 동작에서 받지 않는 인자입니다: ${flag}` : null
+  }
   const guarded = GUARDED_COMMANDS[command]
   if (guarded) {
     if (!context.purpose || !guarded.purposes.includes(context.purpose)) {
@@ -91,6 +104,7 @@ export function refusal(args: readonly string[], context: RunContext = {}): stri
     }
     if (command === 'bot chats' && args[2] !== undefined && args[2] !== 'open' && !args[2].startsWith('--')) return '허용 목록에 없는 명령입니다: orca bot chats ' + args[2]
     if (command === 'bot memory' && args[2] !== 'forget') return '허용 목록에 없는 명령입니다: orca bot memory ' + (args[2] ?? '')
+    if (command === 'bot look-around' && args[2] !== 'set') return '허용 목록에 없는 명령입니다: orca bot look-around ' + (args[2] ?? '')
     if (command === 'project setup-delete' && context.verified !== true) {
       return '0단계 검증 통과 표시가 없어 등록 해제를 할 수 없습니다.'
     }

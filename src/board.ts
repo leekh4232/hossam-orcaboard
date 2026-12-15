@@ -1,7 +1,7 @@
 // 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 봇의 대화를 여는 openChat과 답할 곳을 여는 openAnswer만 예외다.
 import type { RunOrca } from './cli'
-import type { Ai, AnswerAt, Board, DoneTask, Labels, OpenTask, Runner, WaitingChat, WorkingChat } from './protocol'
-import type { DispatchLink, Owners } from './detail'
+import type { Ai, AnswerAt, Board, CardWorker, DoneTask, Labels, OpenTask, Runner, WaitingChat, WorkingChat } from './protocol'
+import { createWorkerReader, type DispatchLink, type Owners, type WorkerRun } from './detail'
 import { estimate, firstLine, minutesIn, parseSteps, WORKING, type ItemEvent } from './steps'
 
 type Bot = { id: string; name: string; server?: { name: string; on: string } }
@@ -58,6 +58,40 @@ export type Talking = Map<string, { botId: string; chatId: string | null }>
 
 /** 마지막으로 읽은, 이 컴퓨터에서 항목 카드를 열 수 있는 남은 항목(답 대기 포함). 열쇠는 화면에 보낸 id */
 export type Answering = Map<string, { botId: string; item: number }>
+
+/** 마지막으로 읽은, 이 컴퓨터의 Orca에서 열 수 있는 워커. 열쇠는 「작업 id 워커 id」(openingKey) */
+export type Opening = Map<string, { workspace: string | null; terminal: string | null }>
+
+export const openingKey = (task: string, worker: string) => `${task} ${worker}`
+
+/**
+ * Orca에서 열 수 있는 작업 공간인지. git 작업 공간은 「저장소 id::폴더」, 폴더 작업 공간은 「folder:…」이고
+ * 둘 다 플러그인 API workspace.open으로 연다(폴더는 데스크톱 앱에서만 열림)
+ */
+export function canOpenWorkspace(id: string | null): boolean {
+  return !!id && (id.includes('::') || id.startsWith('folder:'))
+}
+
+/** 작업 공간 id → 화면에 적을 이름. 목록에서 찾지 못하면 git 작업 공간은 폴더 이름 */
+export function workspaceName(id: string | null, names: Map<string, string>): string | null {
+  if (!id) return null
+  return names.get(id) ?? (id.includes('::') ? (id.split('::')[1] ?? '').split(/[\\/]/).pop() || null : null)
+}
+
+/** 워커 기록 → 카드의 워커 줄. local은 이 컴퓨터의 작업인지 */
+export function cardWorker(run: WorkerRun, names: Map<string, string>, local: boolean): CardWorker {
+  return {
+    id: run.id,
+    title: run.title,
+    outcome: run.outcome,
+    startedAt: run.startedAt,
+    endedAt: run.endedAt,
+    agent: run.agent,
+    model: run.model,
+    workspace: workspaceName(run.workspace, names),
+    openable: local && run.here && (run.terminal !== null || canOpenWorkspace(run.workspace))
+  }
+}
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
@@ -187,7 +221,8 @@ function openTask(
   labels: Labels,
   computer: string | null,
   now: number,
-  ai: Ai = { ...NO_AI, computer }
+  ai: Ai = { ...NO_AI, computer },
+  workers: CardWorker[] = []
 ): OpenTask {
   const steps = parseSteps(item.description)
   const asked = item.status === 'needs_you' ? askedAt(events) : { at: null, answeredAt: null }
@@ -205,7 +240,8 @@ function openTask(
     answeredAt: asked.answeredAt,
     answerAt: item.status === 'needs_you' ? answerAt(item, computer) : null,
     chatAt: answerAt(item, computer),
-    ai
+    ai,
+    workers
   }
 }
 
@@ -252,13 +288,20 @@ export async function openAnswer(
   await openBoard()
 }
 
-/** @param talking 「채팅」 단추와 대화 카드가 열 봇의 대화 @param answering 카드를 누르면 열 항목 카드 */
+/**
+ * @param talking 「채팅」 단추와 대화 카드가 열 봇의 대화 @param answering 카드를 누르면 열 항목 카드
+ * @param opening 카드의 워커 줄을 누르면 열 작업 공간과 터미널
+ */
 export function createBoardReader(
   runOrca: RunOrca,
   known: Known = { tasks: new Map(), owners: new Map(), away: new Map() },
   talking: Talking = new Map(),
-  answering: Answering = new Map()
+  answering: Answering = new Map(),
+  opening: Opening = new Map()
 ) {
+  // 카드의 워커 줄. 대시보드와 같은 방법으로 읽고, 끝난 워커는 다시 묻지 않는다.
+  const readRuns = createWorkerReader(runOrca)
+
   // 바뀌지 않은 항목의 기록은 다시 읽지 않는다. 화면에 보이는 항목만 남긴다.
   let cache = new Map<string, { stamp: string; events: ItemEvent[] }>()
 
@@ -402,6 +445,7 @@ export function createBoardReader(
     const done = new Map<string, DoneTask>()
     const talkable: Talking = new Map()
     const answerable: Answering = new Map()
+    const openable: Opening = new Map()
     const tasks: Known['tasks'] = new Map()
     const owners: Owners = new Map()
     const doneBy = new Map<string, DoneTask[]>()
@@ -443,6 +487,44 @@ export function createBoardReader(
       return ais
     }
 
+    // 작업 공간 이름은 컴퓨터마다 한 번만 읽는다. 읽지 못하면 빈 목록(git 작업 공간은 폴더 이름을 씀)
+    const namesOn = new Map<string, Promise<Map<string, string>>>()
+    function workspaceNames(on: string[]) {
+      const key = on.join(' ')
+      if (!namesOn.has(key)) {
+        const read = (async () => {
+          const { worktrees } = (await runOrca(['worktree', 'ps', ...on], signal)) as {
+            worktrees: { worktreeId: string; displayName?: string | null }[]
+          }
+          return new Map(worktrees.flatMap(({ worktreeId, displayName }) => (displayName ? [[worktreeId, displayName] as const] : [])))
+        })().catch(() => new Map<string, string>())
+        namesOn.set(key, read)
+      }
+      return namesOn.get(key)!
+    }
+
+    /** 열린 항목마다 맡긴 워커. 읽지 못한 항목은 워커 줄을 그리지 않는다 */
+    async function learnWorkers(items: Item[], on: string[], computer: string | null) {
+      const out = new Map<string, CardWorker[]>()
+      const mine = items.filter((item) => item.status !== 'done' && dispatches(item).length)
+      if (!mine.length) return out
+      const names = await workspaceNames(on)
+      await Promise.all(
+        mine.map(async (item) => {
+          const { runs } = await readRuns(item.uid, item.links, known.owners, on, !computer, signal).catch(() => ({ runs: [] as WorkerRun[] }))
+          out.set(item.uid, runs.map((run) => cardWorker(run, names, !computer)))
+          if (!computer) {
+            for (const run of runs) {
+              if (run.here && (run.terminal || canOpenWorkspace(run.workspace))) {
+                openable.set(openingKey(item.uid, run.id), { workspace: run.workspace, terminal: run.terminal })
+              }
+            }
+          }
+        })
+      )
+      return out
+    }
+
     function learnProjects(items: Item[], on: string[]): Promise<void> {
       const computer = on.join(' ')
       const turn = (asked.get(computer) ?? Promise.resolve()).then(async () => {
@@ -472,9 +554,10 @@ export function createBoardReader(
         list(bot, ['--status', 'done'], since, signal)
       ])
       const items = [...openItems, ...doneItems.filter((item) => (item.closedAt ?? 0) >= since)]
-      const [, ais] = await Promise.all([
+      const [, ais, workers] = await Promise.all([
         learnProjects(items, bot.server ? ['--environment', bot.server.on] : []),
-        learnAis(openItems, bot.server ? ['--environment', bot.server.on] : [], computer)
+        learnAis(openItems, bot.server ? ['--environment', bot.server.on] : [], computer),
+        learnWorkers(openItems, bot.server ? ['--environment', bot.server.on] : [], computer)
       ])
       // CLI를 항목마다 한 번씩 띄우므로 봇마다 네 개씩만 동시에 읽는다.
       const queue = items.values()
@@ -506,7 +589,7 @@ export function createBoardReader(
             tasks.set(item.uid, { task: last, item, events, on, readAt: now })
             if (computer) doneBy.get(computer)?.push(task)
           } else {
-            const task = openTask(item, events, labels, computer, now, ais.get(item.uid))
+            const task = openTask(item, events, labels, computer, now, ais.get(item.uid), workers.get(item.uid))
             open.set(item.uid, task)
             if (item.status === 'in_progress') {
               if (item.chat?.id) busyChats.add(item.chat.id)
@@ -575,6 +658,8 @@ export function createBoardReader(
     for (const [id, target] of talkable) talking.set(id, target)
     answering.clear()
     for (const [id, target] of answerable) answering.set(id, target)
+    opening.clear()
+    for (const [id, target] of openable) opening.set(id, target)
     known.tasks = tasks
     known.owners = owners
     known.away = new Map()
@@ -603,4 +688,23 @@ export function createBoardReader(
       }))
     }
   }
+}
+
+type Host = { call(method: string, params: Record<string, unknown>): Promise<unknown> }
+
+/**
+ * 워커 줄을 누름. 살아 있는 터미널 워커는 그 터미널까지(terminal.focus), 아니면 그 작업 공간(workspace.open)을 Orca에 띄운다.
+ * 대화형 워커의 대화 탭을 앞으로 가져오는 공식 방법은 없어 작업 공간까지만 연다.
+ * 패널은 화면에 보낸 id만 보낸다. 넘기는 값은 마지막으로 읽은 자료에서 꺼낸다
+ */
+export async function openWorker(host: Host, opening: Opening, task: unknown, worker: unknown): Promise<void> {
+  const target = typeof task === 'string' && typeof worker === 'string' ? opening.get(openingKey(task, worker)) : undefined
+  if (!target) throw new Error('이 컴퓨터에서 열 수 있는 워커가 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+  if (target.terminal) {
+    const shown = (await host.call('terminal.focus', { terminalId: target.terminal }).catch(() => null)) as { focused?: boolean } | null
+    if (shown?.focused) return
+    // 터미널을 찾지 못했으면 작업 공간이라도 연다.
+  }
+  if (!target.workspace) throw new Error('워커의 터미널을 앞으로 가져오지 못했습니다.')
+  await host.call('workspace.open', { workspaceId: target.workspace })
 }

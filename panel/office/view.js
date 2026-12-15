@@ -33,7 +33,11 @@ export const JOURNAL_LABEL = {
   'backup-export': '내보내기',
   'worker-cleanup': '워커 정리',
   'worker-cleanup-undo': '워커 정리 되돌림',
-  'bot-copy': '봇 설정 복사'
+  'bot-copy': '봇 설정 복사',
+  'memory-edit': 'MEMORY.md',
+  'look-around': '둘러보기',
+  'tool-add': '봇 도구 더함',
+  'tool-rm': '봇 도구 뺌'
 }
 
 /** 아바타 대신 보일 이름 첫 글자 */
@@ -93,7 +97,34 @@ export function guideChoices(current) {
   return withCurrent(list, current === null ? 'none' : current, () => '표시 깨짐')
 }
 
-/** 저장 요청: 지금 값과 다른 것만 보냄 */
+// SOUL.md의 사무실 지침 구간 표시(src/office/soul.ts의 START·END와 같은 글). 표식 글은 바꾸지 않는다
+const BLOCK_START = '<!-- HOM 지침 시작 -->'
+const BLOCK_END = '<!-- HOM 지침 끝 -->'
+
+/**
+ * SOUL.md를 구간 앞 · 사무실 지침 구간 · 구간 뒤로 나눔. 구간은 봇 상세에서 읽기만 한다.
+ * 표시가 없거나 깨졌으면(시작·끝이 하나씩이 아님) block은 ''이고 글 전체가 before
+ */
+export function splitSoul(text) {
+  const start = text.indexOf(BLOCK_START)
+  const endAt = text.indexOf(BLOCK_END)
+  const once = (mark, at) => at >= 0 && text.indexOf(mark, at + 1) < 0
+  if (!once(BLOCK_START, start) || !once(BLOCK_END, endAt) || endAt < start) return { before: text, block: '', after: '' }
+  const end = endAt + BLOCK_END.length
+  return { before: text.slice(0, start), block: text.slice(start, end), after: text.slice(end) }
+}
+
+/** MEMORY.md의 줄(빈 줄 빼고, 줄 전체 글). 지우기는 이 글을 그대로 bot memory forget --fact에 넘김 */
+export function memoryLines(memory) {
+  return (memory ?? '').split('\n').map((l) => l.replace(/\r$/, '')).filter((l) => l.trim() !== '')
+}
+
+/** 더할 줄 칸의 글 → 줄 목록 */
+function addLines(text) {
+  return text.split('\n').map((l) => l.trim()).filter((l) => l !== '')
+}
+
+/** 저장 요청: 지금 값과 다른 것만 보냄. 해시는 화면에 띄운 파일의 것(그 뒤 밖에서 바뀌었으면 워커가 쓰지 않음) */
 export function saveRequest(detail, edit) {
   const guideNow = detail.guide === null ? 'none' : detail.guide
   const modelChanged = edit.model !== (detail.model ?? '')
@@ -104,15 +135,19 @@ export function saveRequest(detail, edit) {
     effort: (modelChanged || effortChanged) && edit.effort ? edit.effort : null,
     purpose: null,
     guide: edit.guide !== guideNow && edit.guide !== 'broken' ? edit.guide : 'keep',
-    soul: edit.soul !== detail.soul ? edit.soul : null
+    soul: edit.soul !== detail.soul ? edit.soul : null,
+    soulHash: detail.soulHash,
+    forget: edit.forget,
+    add: addLines(edit.add),
+    memoryHash: detail.memoryHash
   }
 }
 
 // ── 0.6.0 봇 상세의 하단 저장 줄 ────────────────────────────
 
-/** 상세에서 편집 칸 값 */
+/** 상세에서 편집 칸 값. forget = 지울 MEMORY.md 줄, add = 더할 줄 칸의 글 */
 export function editOf(detail) {
-  return { model: detail.model ?? '', effort: detail.effort ?? '', guide: detail.guide === null ? 'none' : detail.guide, soul: detail.soul }
+  return { model: detail.model ?? '', effort: detail.effort ?? '', guide: detail.guide === null ? 'none' : detail.guide, soul: detail.soul, forget: [], add: '' }
 }
 
 /** 저장 줄에 보일 바뀐 항목. 보내는 것과 같은 기준(saveRequest) */
@@ -123,18 +158,45 @@ export function changedLabels(detail, edit) {
   if (req.effort !== null && edit.effort !== (detail.effort ?? '')) out.push('추론 강도')
   if (req.guide !== 'keep') out.push('지침')
   if (req.soul !== null) out.push('SOUL.md')
+  if (req.forget.length > 0 || req.add.length > 0) out.push('MEMORY.md')
   return out
 }
 
 /**
  * 저장 뒤 편집 값: 워커가 돌려준 저장 뒤 상세가 기준(성공한 것은 새 값, 실패한 것은 저장 전 값).
- * SOUL.md 쓰기가 실패하면 지침은 되돌리되 손으로 쓴 글은 남겨 다시 저장할 수 있게 함
+ * SOUL.md 쓰기가 실패하면 지침은 되돌리되 손으로 쓴 글은 남겨 다시 저장할 수 있게 함.
+ * 밖에서 바뀐 파일(result.changed)은 새로 읽은 글을 보이고, 주인이 고친 SOUL.md 글은 lost에 따로 남김
  */
 export function afterSave(edit, result) {
   if (!result.detail) return edit
   const next = editOf(result.detail)
-  if (result.failed.includes('soul')) next.soul = edit.soul
+  const changed = result.changed ?? []
+  if (changed.includes('soul')) {
+    if (edit.soul !== result.detail.soul) next.lost = edit.soul
+  } else if (result.failed.includes('soul')) next.soul = edit.soul
+  if (result.failed.includes('memory')) {
+    const lines = new Set(memoryLines(result.detail.memory))
+    next.forget = edit.forget.filter((l) => lines.has(l))
+    next.add = edit.add
+  }
   return next
+}
+
+/**
+ * 패널이 닫혀도(사이드바 탭을 바꿈) 저장하지 않은 편집을 남기는 초안. 띄운 파일의 해시를 함께 둔다.
+ * 다시 열었을 때 파일이 그대로면 편집을 되살리고, 밖에서 바뀌었으면 고친 SOUL.md 글만 lost로 남긴다
+ */
+export function draftOf(detail, edit) {
+  return { bot: detail.name, soulHash: detail.soulHash, memoryHash: detail.memoryHash, edit }
+}
+
+export function restoreDraft(detail, draft) {
+  const fresh = editOf(detail)
+  if (!draft || draft.bot !== detail.name || !draft.edit) return { edit: fresh, note: '' }
+  const same = draft.soulHash === detail.soulHash && draft.memoryHash === detail.memoryHash
+  if (same) return { edit: { ...fresh, ...draft.edit }, note: '저장하지 않은 편집을 되살렸습니다.' }
+  if (draft.edit.soul !== undefined && draft.edit.soul !== detail.soul) fresh.lost = draft.edit.soul
+  return { edit: fresh, note: '저장하지 않은 편집이 있었지만 그 뒤 파일이 밖에서 바뀌어 새로 읽은 글을 띄웠습니다.' }
 }
 
 /** 봇 목록 카드에도 저장 뒤 값을 바로 넣음 */

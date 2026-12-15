@@ -32,6 +32,8 @@ const main = /** @type {HTMLElement} */ (document.querySelector('main'))
 const tip = get('tip')
 
 let id = ''
+/** 카드의 워커 줄에서 대시보드를 열었으면 그 워커의 dispatch id. 그 막대를 강조한다 */
+let focusWorker = ''
 /** @type {TaskDetail | null} */
 let detail = null
 /** 읽는 중이면 null @type {Spending | Error | null} */
@@ -232,10 +234,11 @@ function drawChart(data) {
   const total = workers.reduce((sum, { from, to }) => sum + (to ?? readAt) - from, 0) / 60_000
   lanes(workers).forEach((lane, at) => {
     const name = el('span', '', '워커 ', el('span', 'muted', `${workers.length}번 맡김, 모두 ${duration(total)}`))
-    const marks = lane.map(({ title, from, to, outcome }) => {
+    const marks = lane.map(({ id: worker, title, from, to, outcome }) => {
       const fill = { failed: 'failed', stopped: 'stopped', succeeded: 'work', running: 'work' }[outcome]
       const text = `${title}: ${clock(from)}~${to === null ? '' : clock(to)}, ${duration(((to ?? readAt) - from) / 60_000)}, ${outcomeText(outcome)}`
-      return bar(`worker fill-${fill}`, from, to ?? readAt, text, to ?? from)
+      const focused = worker === focusWorker
+      return bar(`worker fill-${fill}${focused ? ' focus' : ''}`, from, to ?? readAt, focused ? `${text} (카드에서 고른 워커)` : text, to ?? from)
     })
     rows.append(row(at ? '' : name, marks, at ? 'packed' : 'slim gap'))
   })
@@ -487,7 +490,18 @@ function draw() {
   main.hidden = false
   tip.hidden = true
   if (focus) /** @type {HTMLElement | null} */ (document.querySelector(focus))?.focus({ preventScroll: true })
+  // 카드에서 고른 워커는 처음 그릴 때 한 번만 화면 안으로 옮긴다.
+  if (focusWorker && !scrolledTo) {
+    const bar = document.querySelector('.bar.worker.focus')
+    if (bar) {
+      bar.scrollIntoView({ block: 'center', inline: 'center' })
+      scrolledTo = true
+    }
+  }
 }
+
+/** 고른 워커의 막대로 이미 옮겼는지 */
+let scrolledTo = false
 
 async function readSpending() {
   const asked = id
@@ -526,9 +540,14 @@ async function read() {
   schedule()
 }
 
-/** @param {string} next */
-function show(next) {
+/** @param {string} next @param {string} [worker] 카드의 워커 줄에서 고른 워커 */
+function show(next, worker = '') {
   if (!next) return
+  if (worker !== focusWorker) {
+    focusWorker = worker
+    scrolledTo = false
+    if (next === id) draw()
+  }
   if (next === id) {
     // 같은 작업을 다시 누르면 새로 읽기만 한다.
     if (Date.now() - lastRead > 1000) void read()
@@ -557,17 +576,19 @@ paint()
 
 // 이미 열린 탭에서 다른 작업의 대시보드를 누르면 서버가 알린다. 새로고침해도 그 작업이 보이게 주소도 바꾼다.
 connect({
-  show(next) {
+  show(next, worker) {
     const url = new URL(location.href)
     url.searchParams.set('id', next)
+    if (worker) url.searchParams.set('worker', worker)
+    else url.searchParams.delete('worker')
     history.replaceState(null, '', url)
-    show(next)
+    show(next, worker)
   },
   lost(lost) {
     get('lost').hidden = !lost
   }
 })
-show(new URL(location.href).searchParams.get('id') ?? '')
+show(new URL(location.href).searchParams.get('id') ?? '', new URL(location.href).searchParams.get('worker') ?? '')
 
 // ---------- 조작 ----------
 

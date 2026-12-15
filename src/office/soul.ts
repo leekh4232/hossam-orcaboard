@@ -27,10 +27,10 @@ export function findBlock(text: string): SoulBlock {
   const starts = count(text, START)
   const ends = count(text, END)
   if (starts === 0 && ends === 0) return null
-  if (starts !== 1 || ends !== 1) throw new Error(`HOM 구간 표시가 깨졌습니다(시작 ${starts}개, 끝 ${ends}개). SOUL.md에서 직접 정리해 주세요.`)
+  if (starts !== 1 || ends !== 1) throw new Error(`사무실 지침 구간 표시가 깨졌습니다(시작 ${starts}개, 끝 ${ends}개). SOUL.md에서 직접 정리해 주세요.`)
   const start = text.indexOf(START)
   const endAt = text.indexOf(END)
-  if (endAt < start) throw new Error('HOM 구간의 끝 표시가 시작 표시보다 앞에 있습니다. SOUL.md에서 직접 정리해 주세요.')
+  if (endAt < start) throw new Error('사무실 지침 구간의 끝 표시가 시작 표시보다 앞에 있습니다. SOUL.md에서 직접 정리해 주세요.')
   return { start, end: endAt + END.length }
 }
 

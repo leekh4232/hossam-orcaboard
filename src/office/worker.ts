@@ -24,7 +24,7 @@ import { collectBot, hashBytes, listBundles, makeBundle, nodeFs, readBundle, toB
 import { buildCleanupRows, performCleanup, undoCleanup, type RawWorkerRow, type RawWorkspaceRow } from './cleanup'
 import { buildOffice, type RawFullAutomation, type RawGoogle, type RawMcp, type RawPlugin } from './office'
 import { orgFileText } from './orgfile'
-import { applyOne, planRestore, undoStep, type LocalState, type Planned } from './restore'
+import { applyOne, GUIDES_REL, guardedWrite, planRestore, undoStep, type LocalState, type Planned } from './restore'
 import { scanFolders } from './folders'
 import { buildGuides } from './guides'
 import {
@@ -57,6 +57,7 @@ import type {
   BackupInfo,
   BotDetail,
   BotSaveResult,
+  LookAround,
   BotForm,
   ChangePlan,
   CleanupRow,
@@ -68,6 +69,7 @@ import type {
   FolderCandidate,
   Folders,
   GuideRole,
+  JournalAction,
   JournalEntry,
   ModelCatalog,
   ModelChoice,
@@ -399,7 +401,7 @@ export function activateWith(deps: Deps) {
 
     orca.panels.handle('bots.preview', ({ bot, model, effort }) =>
       makePlan({ kind: 'bot', name: bot, want: { model, effort } }, `봇 모델·강도: ${bot}`, [
-        'Orca에는 봇의 지금 모델·강도를 읽는 명령이 없어, 「전」은 HOM이 마지막으로 적용한 값입니다.',
+        'Orca에는 봇의 지금 모델·강도를 읽는 명령이 없어, 「전」은 이 플러그인이 마지막으로 적용한 값입니다.',
         '그 봇의 기본값을 쓰는 열린 채팅은 다음 차례부터 바뀐 값을 씁니다.'
       ])
     )
@@ -575,7 +577,7 @@ export function activateWith(deps: Deps) {
       return { name: plan.bot, ok: entry.ok, message: entry.message }
     })
 
-    function baseSoulEntry(action: 'soul-apply' | 'soul-restore', bot: string, undoOf: string | null): JournalEntry {
+    function baseSoulEntry(action: JournalAction, bot: string, undoOf: string | null): JournalEntry {
       return {
         id: newId('j'),
         at: deps.now(),
@@ -634,17 +636,32 @@ export function activateWith(deps: Deps) {
 
     const skillsOf = async (home: string) => (await fs.list(join(home, 'skills'))).filter((e) => e.kind === 'dir').map((e) => e.name).sort()
 
+    /** 봇 자신의 도구와 받은 도구 수(orca bot tools). 읽지 못하면 null */
+    const readTools = async (name: string): Promise<BotDetail['tools']> => {
+      try {
+        const r = (await deps.run(['bot', 'tools', '--bot', name])) as { own?: { name?: string; detail?: string }[]; inherited?: unknown[] }
+        return {
+          own: (r.own ?? []).filter((t) => typeof t.name === 'string').map((t) => ({ name: t.name!, detail: t.detail ?? '' })),
+          inherited: Array.isArray(r.inherited) ? r.inherited.length : 0
+        }
+      } catch {
+        return null
+      }
+    }
+
     const botDetail = async (name: string): Promise<BotDetail> => {
       const { bot, home } = await botHome(name)
       const path = join(home, 'SOUL.md')
       const soul = await deps.soul.read(path)
-      const [launches, recs, autos, items, memory] = await Promise.all([
+      const [launches, recs, autos, items, memory, tools] = await Promise.all([
         readLaunches(),
         records(),
         deps.run(['automations', 'list']) as Promise<{ automations: (RawAutomation & { rrule?: string | null })[] }>,
         deps.state.openItems(),
-        fs.read(join(home, 'MEMORY.md'))
+        fs.read(join(home, 'MEMORY.md')),
+        readTools(name)
       ])
+      const memoryText = memory ? toText(memory) : null
       const now = botModel(bot.id, name, launches, recs)
       return {
         id: bot.id,
@@ -668,7 +685,11 @@ export function activateWith(deps: Deps) {
             enabled: a.enabled !== false
           })),
         openItems: items ? (items.get(bot.id) ?? 0) : null,
-        memory: memory ? toText(memory) : null,
+        memory: memoryText,
+        memoryHash: hashText(memoryText ?? ''),
+        soulHash: hashText(soul),
+        connectors: Array.isArray(bot.linked) ? bot.linked.filter((x) => typeof x === 'string') : [],
+        tools,
         guide: guideRoleOf(soul),
         soul,
         skills: await skillsOf(home),
@@ -678,7 +699,7 @@ export function activateWith(deps: Deps) {
 
     orca.panels.handle('bot.read', ({ bot }) => botDetail(bot))
 
-    // 「상세 설정」: 패널의 openExternal은 http·https·mailto만 받아 orca://bot/<id>를 못 씀 → 봇 Home 대화를 --focus로 엶
+    // 「Orca에서 열기」: 패널의 openExternal은 http·https·mailto만 받아 orca://bot/<id>를 못 씀 → 봇 Home 대화를 --focus로 엶
     orca.panels.handle('bot.open', async ({ bot: name }) => {
       try {
         await botByName(name)
@@ -738,9 +759,10 @@ export function activateWith(deps: Deps) {
     }
 
     // 저장 한 번으로 모델·강도(bot set)와 SOUL.md(하는 일·지침 구간)를 적용. 바뀐 것만 하고 각각 기록함
-    orca.panels.handle('bot.save', async ({ bot: name, model, effort, purpose, guide, soul }) => {
+    orca.panels.handle('bot.save', async ({ bot: name, model, effort, purpose, guide, soul, soulHash, forget, add, memoryHash }) => {
       const outcomes: Outcome[] = []
       const failed: BotSaveResult['failed'] = []
+      const changedFiles: NonNullable<BotSaveResult['changed']> = []
       const { bot, ids, home } = await botHome(name)
       const rec = await currentModel(bot.id, name)
       const wantModel = model ?? rec?.model ?? null
@@ -766,7 +788,15 @@ export function activateWith(deps: Deps) {
       const path = join(home, 'SOUL.md')
       const before = await deps.soul.read(path)
       let next = before
-      try {
+      const wantsSoul = typeof soul === 'string' || (purpose !== null && purpose.trim() !== '') || guide !== 'keep'
+      if (wantsSoul && soulHash && hashText(before) !== soulHash) {
+        // 화면에 띄운 뒤 밖(봇이나 다른 편집기)에서 바뀜. 덮어쓰지 않고 패널이 새 글을 다시 보이게 함
+        outcomes.push({ name: `${name} · SOUL.md`, ok: false, message: '화면에 띄운 뒤 SOUL.md가 밖에서 바뀌어 저장하지 않았습니다. 새로 읽은 글을 띄웠습니다. 고친 글은 아래 상자에 남아 있습니다.' })
+        failed.push('soul')
+        changedFiles.push('soul')
+      } else try {
+        // 지침 구간은 「사무실 지침」 드롭다운으로만 바꿈. 편집 글의 구간이 지금 파일과 다르면 쓰지 않음
+        if (typeof soul === 'string' && blockOf(soul) !== blockOf(before)) throw new Error('SOUL.md 칸에서 사무실 지침 구간이 바뀌어 저장하지 않았습니다. 그 구간은 「사무실 지침」 드롭다운으로만 바꿉니다.')
         // 편집 칸 글이 먼저, 그 위에 하는 일·지침 드롭다운. 한 번에 써서 기록 하나로 되돌림
         next = await nextSoul(typeof soul === 'string' ? soul : before, purpose, guide)
       } catch (error) {
@@ -778,12 +808,109 @@ export function activateWith(deps: Deps) {
         outcomes.push(out)
         if (!out.ok) failed.push('soul')
       }
+      const forgetLines = (forget ?? []).filter((l) => l.trim() !== '')
+      const addLines = (add ?? []).map((l) => l.replace(/\r?\n/g, ' ').trim()).filter((l) => l !== '')
+      if (forgetLines.length > 0 || addLines.length > 0) {
+        const out = await editMemory(name, home, ids, memoryHash, forgetLines, addLines)
+        outcomes.push(out.outcome)
+        if (!out.outcome.ok) failed.push('memory')
+        if (out.changed) changedFiles.push('memory')
+      }
       if (outcomes.length === 0) outcomes.push({ name, ok: true, message: '바꿀 것이 없습니다.' })
       changed()
       // 저장 뒤 상세를 함께 돌려줘 패널이 따로 다시 읽지 않게 함. 읽기 실패는 저장 결과를 가리지 않음
       const detail = await botDetail(name).catch(() => null)
-      return { outcomes, detail, failed }
+      return { outcomes, detail, failed, changed: changedFiles }
     })
+
+    /** SOUL.md의 사무실 지침 구간 글. 없으면 '' */
+    const blockOf = (text: string) => {
+      const found = findBlock(text)
+      return found ? text.slice(found.start, found.end).replace(/\r\n/g, '\n') : ''
+    }
+
+    /**
+     * MEMORY.md 줄 지우기·더하기. 지우기는 Orca 명령(bot memory forget)으로만 한다(다른 방법으로 지운 줄은 Orca가 되살림).
+     * 화면에 띄운 뒤 밖에서 바뀌었으면 아무것도 하지 않는다. 되돌리기는 하지 않고 기록만 남긴다
+     */
+    const editMemory = async (name: string, home: string, ids: Set<string>, memoryHash: string | undefined, forgetLines: string[], addLines: string[]) => {
+      const entry = baseSoulEntry('memory-edit', name, null)
+      const file = join(home, 'MEMORY.md')
+      const label = `${name} · MEMORY.md`
+      const nowText = async () => {
+        const data = await fs.read(file)
+        return data ? toText(data) : ''
+      }
+      let changedOutside = false
+      const done: string[] = []
+      try {
+        if (memoryHash && hashText(await nowText()) !== memoryHash) {
+          changedOutside = true
+          throw new Error('화면에 띄운 뒤 MEMORY.md가 밖에서 바뀌어 저장하지 않았습니다. 새로 읽은 글을 띄웠습니다.')
+        }
+        for (const line of forgetLines) {
+          const r = (await deps.run(['bot', 'memory', 'forget', '--bot', name, '--fact', line], { purpose: 'memory' })) as { forgot?: boolean } | null
+          if (r?.forgot !== true) throw new Error(`이 줄을 지우지 못했습니다: ${line}`)
+          done.push(`지움: ${line}`)
+        }
+        if (addLines.length > 0) {
+          const text = await nowText()
+          const eol = text.includes('\r\n') ? '\r\n' : '\n'
+          const body = text === '' || text.endsWith('\n') ? text : text + eol
+          // 다른 봇 홈 파일 쓰기와 같은 확인(봇 목록의 봇 홈, 심볼릭 링크 아님)
+          await guardedWrite({ fs, botsDir: deps.backup.botsDir, botIds: ids }, file, toBytes(body + addLines.join(eol) + eol))
+          for (const line of addLines) done.push(`더함: ${line}`)
+        }
+        entry.ok = true
+        entry.message = `MEMORY.md에서 ${forgetLines.length}줄을 지우고 ${addLines.length}줄을 더했습니다.`
+      } catch (error) {
+        const why = error instanceof Error ? error.message : String(error)
+        entry.message = done.length > 0 ? `${why} (그 전에 한 것: ${done.join(' / ')})` : why
+      }
+      if (done.length > 0 || !changedOutside) await record(entry)
+      return { outcome: { name: label, ok: entry.ok, message: entry.message }, changed: changedOutside }
+    }
+
+    // 둘러보기 바꾸기(orca bot look-around set). 지금 값을 읽는 공식 명령이 없어 고른 것만 넘긴다
+    orca.panels.handle('bot.lookAround', async ({ bot: name, on, every, weekdaysOnly, focus }: LookAround) => {
+      await botByName(name)
+      const args = ['bot', 'look-around', 'set', '--bot', name]
+      if (on !== null) args.push(on ? '--on' : '--off')
+      if (every !== null) args.push('--every', every)
+      if (weekdaysOnly !== null) args.push(weekdaysOnly ? '--weekdays-only' : '--every-day')
+      if (focus !== null) args.push('--focus', focus.trim())
+      return simpleBotWrite('look-around', name, `${name} · 둘러보기`, args, 'look-around', '둘러보기를 바꿨습니다. 지금 값은 Orca의 봇 설정에서 확인하세요.', args.length === 5)
+    })
+
+    orca.panels.handle('bot.tools.add', async ({ bot: name, source, name: toolName }) => {
+      await botByName(name)
+      const src = source.trim()
+      if (!src) throw new Error('더할 도구의 주소나 명령을 적어 주세요.')
+      const args = ['bot', 'tools', 'add', src, '--bot', name]
+      if (toolName && toolName.trim()) args.push('--name', toolName.trim())
+      return simpleBotWrite('tool-add', name, `${name} · 도구`, args, 'tools', `도구를 더했습니다: ${toolName?.trim() || src}`, false)
+    })
+
+    orca.panels.handle('bot.tools.rm', async ({ bot: name, name: toolName }) => {
+      await botByName(name)
+      return simpleBotWrite('tool-rm', name, `${name} · 도구`, ['bot', 'tools', 'rm', toolName, '--bot', name], 'tools', `도구를 뺐습니다: ${toolName}`, false)
+    })
+
+    /** Orca 명령 하나로 끝나는 봇 설정 쓰기. 되돌리기 없이 기록만 남김 */
+    const simpleBotWrite = async (action: JournalAction, name: string, label: string, args: string[], purpose: 'look-around' | 'tools', message: string, empty: boolean): Promise<Outcome> => {
+      if (empty) return { name: label, ok: true, message: '바꿀 것이 없습니다.' }
+      const entry = baseSoulEntry(action, name, null)
+      try {
+        await deps.run(args, { purpose })
+        entry.ok = true
+        entry.message = message
+      } catch (error) {
+        entry.message = error instanceof Error ? error.message : String(error)
+      }
+      await record(entry)
+      changed()
+      return { name: label, ok: entry.ok, message: entry.message }
+    }
 
     // ── 0.3.0 조직: 봇 추가(다른 봇 설정 복사) ──────────────────
     // `orca bot create`는 봇 대화에서만 되어(분리 런타임 확인) HOM은 봇을 만들지 않는다.
@@ -933,6 +1060,9 @@ export function activateWith(deps: Deps) {
           botTools.set(bot.name, ((await deps.run(['bot', 'tools', '--bot', bot.name])) as { own?: RawMcp[] }).own ?? [])
         } catch {}
       }
+      // 지침 문안·조직 정책(guides.json). 컴퓨터마다 경로가 달라 백업 안에서는 settings/guides.json에 둠
+      const guides = await fs.read(join(deps.backup.homDir, PROFILE_NAME))
+      if (guides) files.set(GUIDES_REL, guides)
       const remotes = new Map<string, string | null>()
       for (const r of repos.repos ?? []) {
         const config = await fs.read(join(r.path, '.git', 'config'))
@@ -1103,7 +1233,8 @@ export function activateWith(deps: Deps) {
         repos: repos.repos ?? [],
         plugins: plugins.plugins ?? [],
         tools: office.tools,
-        connectors: office.connectors
+        connectors: office.connectors,
+        guidesPath: join(deps.backup.homDir, PROFILE_NAME)
       }
     }
 
@@ -1152,6 +1283,7 @@ export function activateWith(deps: Deps) {
         botsDir: deps.backup.botsDir,
         botIds: new Set(bots.map((b) => b.id)),
         pointDir,
+        guidesPath: join(deps.backup.homDir, PROFILE_NAME),
         setSetting: (key: string, value: SettingValue) => orca.settings.set(key, value),
         knownRepoIds: new Set((repos ?? []).map((r) => r.id)),
         botRecord: (bot: string) => {
@@ -1207,6 +1339,7 @@ export function activateWith(deps: Deps) {
         botsDir: deps.backup.botsDir,
         botIds: new Set(bots.map((b) => b.id)),
         pointDir: original.change.point,
+        guidesPath: join(deps.backup.homDir, PROFILE_NAME),
         getSetting: async (key: string) => ((await orca.settings.get()) as Record<string, unknown>)[key],
         setSetting: (key: string, value: SettingValue) => orca.settings.set(key, value)
       }

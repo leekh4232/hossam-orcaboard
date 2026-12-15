@@ -24,11 +24,14 @@ export async function request(name, input) {
 /**
  * 서버와 계속 열어 두는 연결. 이 연결이 모두 끊기고 10초가 지나면 서버가 꺼진다(탭을 닫은 것으로 봄).
  * 숨겨진 탭에서는 타이머가 느려지지만 연결은 그대로 열려 있다
- * @param {{ show: (id: string) => void, lost: (lost: boolean) => void }} on
+ * @param {{ show: (id: string, worker: string) => void, lost: (lost: boolean) => void }} on
  */
 export function connect({ show, lost }) {
   const events = new EventSource(new URL('events', base))
-  events.addEventListener('show', (event) => show(JSON.parse(/** @type {MessageEvent} */ (event).data).id))
+  events.addEventListener('show', (event) => {
+    const { id, worker } = JSON.parse(/** @type {MessageEvent} */ (event).data)
+    show(id, worker ?? '')
+  })
   events.addEventListener('open', () => lost(false))
   // 서버가 꺼졌으면 브라우저가 다시 붙으려다 실패한다.
   events.addEventListener('error', () => lost(true))

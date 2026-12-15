@@ -13,6 +13,10 @@ export type WorkerRun = {
   sessionId: string | null
   /** 이 컴퓨터에서 일했는지 */
   here: boolean
+  /** 일한 작업 공간의 id(「저장소 id::폴더」나 「folder:…」). 모르면 null */
+  workspace: string | null
+  /** 아직 닫히지 않은 터미널 워커의 핸들. 대화형 워커이거나 터미널을 정리했으면 null */
+  terminal: string | null
   /** 다른 작업에도 연결된 일인지 */
   shared: boolean
   /** 워커 기록을 읽지 못했으면 null */
@@ -178,8 +182,8 @@ export function buildDetail(
     left: lastSteps(events).flatMap(({ name, estimate, state }) =>
       state === 'left' ? [{ name, estimate }] : []
     ),
-    workers: workers.flatMap(({ title, startedAt, endedAt, outcome }) =>
-      startedAt === null ? [] : [{ title, from: startedAt, to: endedAt, outcome }]
+    workers: workers.flatMap(({ id, title, startedAt, endedAt, outcome }) =>
+      startedAt === null ? [] : [{ id, title, from: startedAt, to: endedAt, outcome }]
     ),
     issues: issues.sort((a, b) => a.at - b.at),
     timeline: timeline.sort((a, b) => when(a) - when(b) || turn(a) - turn(b))
@@ -199,11 +203,14 @@ type Shown = {
   }
   worker: {
     state: string
+    worktreeId?: string | null
+    agentTerminalHandle?: string | null
     startOptions: {
       launch?: { effective?: { agent?: string | null } }
       runtime?: { model?: string | null }
     } | null
   } | null
+  terminalResource?: { releaseState?: string | null } | null
 }
 
 type Task = { id: string; task_title: string | null; result: string | null }
@@ -293,6 +300,13 @@ export function createWorkerReader(runOrca: RunOrca) {
         agent: worker?.startOptions?.launch?.effective?.agent ?? null,
         sessionId: /^structured:(.+)$/.exec(dispatch?.processIncarnation ?? '')?.[1] ?? null,
         here: here && (dispatch?.hostScope?.kind ?? 'local') === 'local',
+        workspace: worker?.worktreeId ?? null,
+        // 대화형 워커(structworker)는 터미널이 아니라 터미널로 열 수 없다. 정리한 터미널도 열 수 없다.
+        terminal:
+          worker?.agentTerminalHandle && !worker.agentTerminalHandle.startsWith('structworker') && !endedAt &&
+          (shown?.terminalResource?.releaseState ?? 'not_requested') === 'not_requested'
+            ? worker.agentTerminalHandle
+            : null,
         shared: (owners.get(id)?.size ?? 0) > 1,
         startedAt: utc(dispatch?.createdAt ?? null),
         endedAt,

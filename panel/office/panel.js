@@ -5,7 +5,11 @@
 import {
   afterSave,
   changedLabels,
+  draftOf,
   editOf,
+  memoryLines,
+  restoreDraft,
+  splitSoul,
   patchBots,
   effortChoices,
   effortOptions,
@@ -56,7 +60,13 @@ const state = {
   backup: null,
   avatars: new Map(),
   detail: null,
-  edit: { model: '', effort: '', guide: 'none', soul: '' },
+  edit: { model: '', effort: '', guide: 'none', soul: '', forget: [], add: '' },
+  /** 저장하지 않은 편집을 되살렸거나 버린 까닭(봇 상세 위에 한 줄) */
+  draftNote: '',
+  /** 봇 상세: 더할 도구 칸, 빼기 확인 중인 도구, 둘러보기 고르기 */
+  tool: { source: '', name: '' },
+  toolConfirm: null,
+  look: { on: 'keep', every: '', days: 'keep', focusMode: 'keep', focus: '' },
   /** 봇 상세 저장 줄의 마지막 결과 { ok, lines }. 값을 다시 바꾸면 지움 */
   saveResult: null,
   /** 저장하지 않고 나가려 할 때 미뤄 둔 이동(저장 줄에 경고) */
@@ -229,6 +239,19 @@ function unsaved() {
   return state.view === 'bot' && state.detail ? changedLabels(state.detail, state.edit) : []
 }
 
+// 패널은 숨으면 닫힌다(whenHidden: close). 봇 상세의 저장하지 않은 편집은 storage의 초안으로 남겨 다시 열 때 되살림
+let draftTimer = null
+function keepDraft() {
+  if (state.view !== 'bot' || !state.detail) return
+  clearTimeout(draftTimer)
+  const value = unsaved().length > 0 ? draftOf(state.detail, state.edit) : null
+  draftTimer = setTimeout(() => orca.storage.set('draft', value).catch(() => undefined), 300)
+}
+function clearDraft() {
+  clearTimeout(draftTimer)
+  orca.storage.set('draft', null).catch(() => undefined)
+}
+
 function leave(go) {
   if (unsaved().length === 0 || state.busy) return go()
   state.leaving = go
@@ -237,6 +260,7 @@ function leave(go) {
 }
 
 function openTab(id) {
+  clearDraft()
   state.tab = id
   state.view = 'list'
   state.menu = null
@@ -295,12 +319,18 @@ async function openBot(name) {
   state.detail = null
   state.saveResult = null
   state.leaving = null
+  state.draftNote = ''
+  state.toolConfirm = null
+  state.tool = { source: '', name: '' }
+  state.look = { on: 'keep', every: '', days: 'keep', focusMode: 'keep', focus: '' }
   result.hidden = true
   draw()
   try {
-    const d = await orca.plugin.request('bot.read', { bot: name }, MID)
+    const [d, draft] = await Promise.all([orca.plugin.request('bot.read', { bot: name }, MID), orca.storage.get('draft').catch(() => null)])
     state.detail = d
-    state.edit = editOf(d)
+    const restored = restoreDraft(d, draft)
+    state.edit = restored.edit
+    state.draftNote = restored.note
     state.menu = null
   } catch (error) {
     state.error = errorText(error)
@@ -308,7 +338,7 @@ async function openBot(name) {
   draw()
 }
 
-const back = (label = '← 봇 목록') => el('p', {}, button(label, () => leave(() => { state.view = 'list'; state.menu = null; result.hidden = true; draw(); void loaders[state.tab]() }), { class: 'link' }))
+const back = (label = '← 봇 목록') => el('p', {}, button(label, () => leave(() => { clearDraft(); state.view = 'list'; state.menu = null; result.hidden = true; draw(); void loaders[state.tab]() }), { class: 'link' }))
 
 /** 펼치는 목록. 지금 값 왼쪽에 ✓, 고른 값은 단추에 보임. 네이티브 select는 ✓ 자리를 못 그려서 직접 그림 */
 function dropdown(key, label, choices, value, onPick) {
@@ -343,7 +373,143 @@ function dropdown(key, label, choices, value, onPick) {
 
 /** Orca의 봇 화면 열기. 봇 설정만 여는 주소가 Orca에 없어 그 봇의 Home 대화를 앞에 띄움 */
 function openInOrca(d) {
-  return act('상세 설정', () => orca.plugin.request('bot.open', { bot: d.name }, MID))
+  return act('Orca에서 열기', () => orca.plugin.request('bot.open', { bot: d.name }, MID))
+}
+
+/** SOUL.md 편집: 사무실 지침 구간은 읽기만 하고 그 앞뒤 글만 고침. 구간은 「사무실 지침」 드롭다운으로 바꿈 */
+function soulEditor(e, touched) {
+  const parts = splitSoul(e.soul)
+  const area = (value, label, rows, put) =>
+    el('textarea', { class: 'soul', rows, 'aria-label': label, spellcheck: 'false', onInput: (ev) => { touched(); put(ev.target.value); drawBar() } }, value)
+  if (!parts.block) return [area(e.soul, 'SOUL.md', 16, (v) => (e.soul = v))]
+  return [
+    area(parts.before, 'SOUL.md 지침 구간 앞', 8, (v) => { const p = splitSoul(e.soul); e.soul = v + p.block + p.after }),
+    el('div', { class: 'soul-block', 'aria-label': '사무실 지침 구간(읽기 전용)' }, el('p', { class: 'small muted' }, '사무실 지침 구간 · 읽기 전용. 위 「사무실 지침」 드롭다운으로만 바꿉니다.'), el('pre', {}, parts.block)),
+    area(parts.after, 'SOUL.md 지침 구간 뒤', 6, (v) => { const p = splitSoul(e.soul); e.soul = p.before + p.block + v })
+  ]
+}
+
+/** 밖에서 바뀌어 저장하지 못한 내 SOUL.md 글 */
+function lostBox(e) {
+  if (!e.lost) return null
+  return el(
+    'details',
+    { class: 'box warn small', open: true },
+    el('summary', {}, '저장하지 못한 내 SOUL.md 글'),
+    el('pre', {}, e.lost),
+    el(
+      'div',
+      { class: 'row' },
+      button('내 글로 다시 쓰기', () => { const mine = splitSoul(e.lost); const now = splitSoul(e.soul); e.soul = mine.before + now.block + (now.block ? mine.after : ''); e.lost = undefined; state.saveResult = null; draw() }, { title: '사무실 지침 구간은 지금 파일의 것을 그대로 둡니다' }),
+      button('버리기', () => { e.lost = undefined; draw() })
+    )
+  )
+}
+
+/** MEMORY.md: 줄마다 지우기·고치기(지우고 고친 글을 더할 줄 칸에 넣음), 더할 줄 칸. 저장 줄로 함께 저장 */
+function memoryEditor(d, e, touched) {
+  const lines = memoryLines(d.memory)
+  const mark = (line, on) => { touched(); e.forget = toggle(e.forget, line, on); draw() }
+  return el(
+    'div',
+    { class: 'memory' },
+    lines.length === 0
+      ? el('p', { class: 'small muted' }, '줄이 없습니다.')
+      : el(
+          'ul',
+          { class: 'plain compact' },
+          lines.map((line) => {
+            const gone = e.forget.includes(line)
+            return el(
+              'li',
+              { class: gone ? 'gone' : undefined },
+              el('span', { class: 'small', style: gone ? 'text-decoration:line-through' : undefined }, line),
+              el(
+                'span',
+                { class: 'row' },
+                gone
+                  ? button('되살리기', () => mark(line, false), { class: 'link' })
+                  : [
+                      button('고치기', () => { e.add = e.add.trim() ? `${e.add.replace(/\s+$/, '')}\n${line}` : line; mark(line, true) }, { class: 'link', title: '이 줄을 지우고 아래 칸에 넣습니다' }),
+                      button('지우기', () => mark(line, true), { class: 'link' })
+                    ]
+              )
+            )
+          })
+        ),
+    el('textarea', { rows: 3, 'aria-label': 'MEMORY.md에 더할 줄', placeholder: '더할 줄(한 줄에 하나)', spellcheck: 'false', onInput: (ev) => { touched(); e.add = ev.target.value; drawBar() } }, e.add),
+    el('p', { class: 'small muted' }, '줄 지우기는 Orca 명령(bot memory forget)으로 합니다. 「변경 저장」을 눌러야 적용되고, 되돌리기는 없습니다.')
+  )
+}
+
+/** 봇 도구(봇 자신의 MCP 서버). 더하기·빼기는 누르면 바로 적용(저장 줄과 따로) */
+function toolsPart(d) {
+  if (!d.tools) return info('도구', '읽지 못함')
+  const t = state.tool
+  const refresh = async () => {
+    const next = await orca.plugin.request('bot.read', { bot: d.name }, MID)
+    // 저장 줄의 해시가 바뀌지 않게 도구 목록만 바꿈
+    if (state.detail?.name === d.name) state.detail = { ...state.detail, tools: next.tools }
+  }
+  return info(
+    '도구',
+    d.tools.own.length === 0
+      ? el('span', {}, '봇 자신의 도구 없음')
+      : el(
+          'ul',
+          { class: 'plain compact' },
+          d.tools.own.map((tool) =>
+            el(
+              'li',
+              {},
+              el('span', {}, tool.name, tool.detail ? el('span', { class: 'small muted' }, ` ${tool.detail}`) : null),
+              state.toolConfirm === tool.name
+                ? el('span', { class: 'row' }, button('정말 빼기', () => { state.toolConfirm = null; void act('도구 빼기', () => orca.plugin.request('bot.tools.rm', { bot: d.name, name: tool.name }, MID), refresh) }, { class: 'link' }), button('취소', () => { state.toolConfirm = null; draw() }, { class: 'link' }))
+                : button('빼기', () => { state.toolConfirm = tool.name; draw() }, { class: 'link' })
+            )
+          )
+        ),
+    el('p', { class: 'small muted' }, `AI 설정에서 받은 도구 ${d.tools.inherited}개`),
+    el(
+      'div',
+      { class: 'row' },
+      el('input', { type: 'text', 'aria-label': '더할 도구 주소나 명령', placeholder: 'https://… 또는 명령', value: t.source, onInput: (ev) => { t.source = ev.target.value } }),
+      el('input', { type: 'text', 'aria-label': '도구 이름(비우면 Orca가 정함)', placeholder: '이름(선택)', value: t.name, onInput: (ev) => { t.name = ev.target.value } }),
+      button('더하기', () => { if (!t.source.trim()) return; const ask = { bot: d.name, source: t.source, name: t.name.trim() || null }; state.tool = { source: '', name: '' }; void act('도구 더하기', () => orca.plugin.request('bot.tools.add', ask, MID), refresh) })
+    )
+  )
+}
+
+/** 둘러보기 바꾸기. 지금 값을 읽는 공식 방법이 없어 고른 것만 바로 바꿈(저장 줄과 따로) */
+function lookPart(d) {
+  const l = state.look
+  const pick = (key) => (v) => { l[key] = v; draw() }
+  const ask = {
+    bot: d.name,
+    on: l.on === 'keep' ? null : l.on === 'on',
+    every: l.every || null,
+    weekdaysOnly: l.days === 'keep' ? null : l.days === 'weekdays',
+    focus: l.focusMode === 'keep' ? null : l.focusMode === 'clear' ? '' : l.focus
+  }
+  const none = ask.on === null && ask.every === null && ask.weekdaysOnly === null && ask.focus === null
+  return info(
+    '둘러보기',
+    el(
+      'div',
+      { class: 'row' },
+      select([{ value: 'keep', label: '켬·끔 그대로' }, { value: 'on', label: '켬' }, { value: 'off', label: '끔' }], l.on, pick('on'), '둘러보기 켬·끔'),
+      select([{ value: '', label: '주기 그대로' }, { value: 'every-4h', label: '4시간마다' }, { value: 'every-2h', label: '2시간마다' }, { value: 'twice-daily', label: '하루 두 번' }, { value: 'mornings', label: '아침마다' }], l.every, pick('every'), '둘러보기 주기'),
+      select([{ value: 'keep', label: '요일 그대로' }, { value: 'weekdays', label: '평일만' }, { value: 'every', label: '매일' }], l.days, pick('days'), '둘러보기 요일'),
+      select([{ value: 'keep', label: '볼 것 그대로' }, { value: 'set', label: '볼 것 바꾸기' }, { value: 'clear', label: '볼 것 지우기' }], l.focusMode, pick('focusMode'), '둘러보기 볼 것')
+    ),
+    l.focusMode === 'set' ? el('input', { type: 'text', 'aria-label': '볼 것', placeholder: '둘러볼 때 볼 것', value: l.focus, onInput: (ev) => { l.focus = ev.target.value } }) : null,
+    el(
+      'div',
+      { class: 'row' },
+      button('둘러보기 바꾸기', () => { state.look = { on: 'keep', every: '', days: 'keep', focusMode: 'keep', focus: '' }; void act('둘러보기', () => orca.plugin.request('bot.lookAround', ask, MID)) }, { disabled: none }),
+      el('span', { class: 'small muted' }, '지금 값은 Orca의 봇 설정(일정)에서 확인하세요.')
+    )
+  )
 }
 
 function info(label, ...value) {
@@ -379,7 +545,7 @@ function botView() {
         el('div', { class: 'name' }, d.name),
         el('div', { class: 'row small' }, el('span', { class: 'badge' }, roleText(d.role)), el('span', { class: 'badge' }, d.agent), d.paused ? el('span', { class: 'badge warn' }, '일시 정지') : null)
       ),
-      button('상세 설정 ↗', () => openInOrca(d), { title: 'Orca의 이 봇 화면을 엽니다' })
+      button('Orca에서 열기 ↗', () => openInOrca(d), { title: 'Orca에서 이 봇의 Home 대화를 엽니다. 봇 설정은 그 화면의 봇 메뉴에 있습니다' })
     ),
     el(
       'div',
@@ -388,9 +554,13 @@ function botView() {
       dropdown('effort', '추론 강도', efforts, e.effort, (v) => { touched(); e.effort = v }),
       dropdown('guide', '사무실 지침', guideChoices(d.guide), e.guide, (v) => { touched(); e.guide = v })
     ),
-    d.modelRead ? null : el('p', { class: 'small warn' }, 'Orca 저장소를 읽지 못해 HOM 기록값을 보입니다.'),
+    d.modelRead ? null : el('p', { class: 'small warn' }, 'Orca 저장소를 읽지 못해 이 플러그인이 기록해 둔 값을 보입니다.'),
+    state.draftNote ? el('p', { class: 'small muted' }, state.draftNote) : null,
     el('h3', { style: 'margin:14px 0 4px' }, 'SOUL.md'),
-    el('textarea', { class: 'soul', rows: 16, 'aria-label': 'SOUL.md', spellcheck: 'false', onInput: (ev) => { touched(); e.soul = ev.target.value; drawBar() } }, e.soul),
+    lostBox(e),
+    ...soulEditor(e, touched),
+    el('h3', { style: 'margin:14px 0 4px' }, 'MEMORY.md'),
+    memoryEditor(d, e, touched),
     el(
       'div',
       { class: 'infos' },
@@ -408,7 +578,9 @@ function botView() {
         d.automations.length ? button('자동화 화면 ›', () => leave(() => go('autos')), { class: 'link' }) : null
       ),
       info('skills', d.skills.length ? d.skills.join(', ') : '없음'),
-      info('MEMORY.md', d.memory ? el('details', {}, el('summary', { class: 'small muted' }, `보기(${d.memory.split('\n').length}줄)`), el('pre', {}, d.memory)) : '없음')
+      info('연결된 서비스', d.connectors.length ? d.connectors.join(', ') : '없음'),
+      toolsPart(d),
+      lookPart(d)
     ),
     saveBar()
   )
@@ -428,7 +600,7 @@ function saveBar() {
       el(
         'div',
         { class: 'row' },
-        button('저장 안 하고 나가기', () => { const go = state.leaving; state.leaving = null; state.edit = editOf(d); go() }),
+        button('저장 안 하고 나가기', () => { const go = state.leaving; state.leaving = null; state.edit = editOf(d); clearDraft(); go() }),
         button('머무르기', () => { state.leaving = null; draw() }, { class: 'primary' })
       )
     )
@@ -442,7 +614,7 @@ function saveBar() {
       'div',
       { class: 'row' },
       el('span', { class: 'small', style: 'flex:1' }, text),
-      button('취소', () => { state.edit = editOf(d); state.saveResult = null; draw() }, { disabled: labels.length === 0, title: '저장 전 값으로 돌립니다' }),
+      button('취소', () => { state.edit = editOf(d); state.saveResult = null; clearDraft(); draw() }, { disabled: labels.length === 0, title: '저장 전 값으로 돌립니다' }),
       button('변경 저장', saveBot, { class: 'primary', disabled: labels.length === 0 })
     ),
     r || labels.length === 0 ? null : el('p', { class: 'small muted' }, '바꾼 것만 적용하고 「변경 기록」에서 되돌릴 수 있습니다.')
@@ -452,6 +624,7 @@ function saveBar() {
 /** SOUL.md 입력 중에는 화면 전체를 다시 그리지 않고 저장 줄만 바꿈(초점 유지) */
 function drawBar() {
   main.querySelector('#savebar')?.replaceWith(saveBar())
+  keepDraft()
 }
 
 /** 저장 결과의 저장 뒤 상세를 바로 씀. 다시 읽지 않아 Orca 저장소가 늦게 따라와도 옛 값으로 돌아가지 않음 */
@@ -854,6 +1027,7 @@ function draw() {
   else body = backupView()
   if (state.view === 'journal') body = journalView()
   main.replaceChildren(state.error ? el('div', { class: 'box warn small', role: 'alert' }, state.error) : '', body)
+  keepDraft()
 }
 
 // 다른 곳에서 바뀌면 지금 보는 목록을 다시 읽음(설정·양식 화면은 입력 중이라 건드리지 않음)
@@ -880,7 +1054,10 @@ orca.storage
     if (typeof saved === 'string' && ALL_TABS.some((t) => t.id === saved) && saved !== state.tab) state.tab = saved
   })
   .catch(() => undefined)
-  .finally(() => {
+  .finally(async () => {
     draw()
     void loaders[state.tab]()
+    // 저장하지 않은 봇 상세 편집이 있으면 그 봇을 다시 엶
+    const draft = await orca.storage.get('draft').catch(() => null)
+    if (state.tab === 'org' && state.view === 'list' && draft && typeof draft.bot === 'string') void openBot(draft.bot)
   })

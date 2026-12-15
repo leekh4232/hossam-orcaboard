@@ -25,7 +25,7 @@ test('허용 목록: 지우는 명령은 언제나 막음', () => {
     ['repo', 'delete'],
     ['automations', 'remove', 'id'],
     ['bot', 'create'],
-    ['bot', 'tools', 'rm'],
+    ['bot', 'tools', 'connect', 'x'],
     ['terminal', 'close', '--all'],
     ['gh', 'repo']
   ]) {
@@ -99,4 +99,22 @@ test('봇 화면 열기: bot chats 목록과 open만, 봇 화면 열기에서만
   assert.ok(refusal(['bot', 'chats', '--bot', 'x']))
   assert.ok(refusal(['bot', 'chats', 'close', 'chat-1'], { purpose: 'open-bot' }))
   assert.ok(refusal(['bot', 'chats', '--all'], { purpose: 'open-bot' }))
+})
+
+test('0.8.0 봇 상세: 도구 더하기·빼기, 둘러보기, 메모리 줄 지우기는 각 경로에서만', () => {
+  const add = ['bot', 'tools', 'add', 'npx -y some-mcp', '--name', 'n', '--bot', 'b']
+  const rm = ['bot', 'tools', 'rm', 'n', '--bot', 'b']
+  for (const args of [add, rm]) {
+    assert.match(refusal(args) ?? '', /도구 더하기·빼기에서만/, args.join(' '))
+    assert.match(refusal(args, { purpose: 'bot' }) ?? '', /도구 더하기·빼기에서만/, args.join(' '))
+    assert.equal(refusal(args, { purpose: 'tools' }), null, args.join(' '))
+  }
+  assert.match(refusal([...rm, '--environment', 'x'], { purpose: 'tools' }) ?? '', /받지 않는 인자/)
+  const look = ['bot', 'look-around', 'set', '--bot', 'b', '--on', '--every', 'every-4h', '--weekdays-only', '--focus', '']
+  assert.match(refusal(look) ?? '', /동작에서만/)
+  assert.equal(refusal(look, { purpose: 'look-around' }), null)
+  assert.match(refusal(['bot', 'look-around', 'reset', '--bot', 'b'], { purpose: 'look-around' }) ?? '', /허용 목록에 없는/)
+  const forget = ['bot', 'memory', 'forget', '--bot', 'b', '--fact', '- 줄']
+  assert.equal(refusal(forget, { purpose: 'memory' }), null)
+  assert.match(refusal(forget, { purpose: 'tools' }) ?? '', /동작에서만/)
 })

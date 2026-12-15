@@ -4,7 +4,7 @@ import { countSpending, rateOf, type Files } from './spending'
 
 const START = Date.UTC(2026, 11, 14, 11)
 const run = (id: string, more: Partial<WorkerRun> = {}): WorkerRun => ({
-  id, title: `일 ${id}`, model: 'claude-opus-5-5', agent: 'claude', sessionId: 's1', here: true, shared: false,
+  id, title: `일 ${id}`, model: 'claude-opus-5-5', agent: 'claude', sessionId: 's1', here: true, workspace: null, terminal: null, shared: false,
   startedAt: START, endedAt: null, outcome: 'running', report: null, ...more
 })
 const order = (dispatch: string, session = 's1') => ({

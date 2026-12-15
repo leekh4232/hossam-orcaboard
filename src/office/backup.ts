@@ -250,11 +250,11 @@ export const SETTING_LABEL: Record<keyof BackupSettings, string> = {
 
 /** 버전 차이 경고. 형식 버전이 더 새로우면 읽지 않음(throw) */
 export function versionNotes(manifest: Manifest, here: { hom: string; orca: string }): string[] {
-  if (manifest.format !== FORMAT) throw new Error('HOM 백업 폴더가 아닙니다(manifest.json 형식이 다름).')
-  if (manifest.formatVersion > FORMAT_VERSION) throw new Error(`더 새 HOM이 만든 백업입니다(형식 ${manifest.formatVersion}). HOM을 올린 뒤 다시 해 주세요.`)
+  if (manifest.format !== FORMAT) throw new Error('사무실 관리 백업 폴더가 아닙니다(manifest.json 형식이 다름).')
+  if (manifest.formatVersion > FORMAT_VERSION) throw new Error(`더 새 버전이 만든 백업입니다(형식 ${manifest.formatVersion}). 플러그인을 올린 뒤 다시 해 주세요.`)
   const notes: string[] = []
   const minor = (v: string) => v.split('.').slice(0, 2).join('.')
-  if (minor(manifest.hom) !== minor(here.hom)) notes.push(`HOM 버전이 다릅니다: 백업 ${manifest.hom}, 이 컴퓨터 ${here.hom}`)
+  if (minor(manifest.hom) !== minor(here.hom)) notes.push(`사무실 관리 버전이 다릅니다: 백업 ${manifest.hom}, 이 컴퓨터 ${here.hom}`)
   if (manifest.orca !== here.orca) notes.push(`Orca 버전이 다릅니다: 백업 ${manifest.orca || '알 수 없음'}, 이 컴퓨터 ${here.orca || '알 수 없음'}`)
   return notes
 }

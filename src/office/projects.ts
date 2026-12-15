@@ -111,7 +111,7 @@ export function protectionsOf(repo: RawRepo, input: ProjectInput): string[] {
 
   if (mine.some((w) => w.isPinned)) reasons.push('고정된 워크스페이스')
 
-  if (input.protectedPaths.some((p) => within(path, normalizePath(p, input.home)))) reasons.push('HOM 보호 목록')
+  if (input.protectedPaths.some((p) => within(path, normalizePath(p, input.home)))) reasons.push('보호 목록')
 
   if (within(path, normalizePath('~/.orca', input.home))) reasons.push('Orca 폴더(봇 홈 등)')
   return reasons

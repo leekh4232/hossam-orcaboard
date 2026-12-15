@@ -348,6 +348,31 @@ nav#tabs button[aria-selected='true'] {
 #office-root textarea.soul {
   font: 12px/1.5 var(--orca-font-mono, monospace);
 }
+/* 사무실 지침 구간: 읽기 전용. 편집 칸 사이에 끼워 보임 */
+#office-root .soul-block {
+  border: 1px dashed var(--orca-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: 6px 0;
+  background: var(--orca-muted, transparent);
+}
+#office-root .soul-block pre {
+  max-height: 160px;
+  margin: 4px 0 0;
+}
+#office-root .memory li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+#office-root .memory li.gone > span:first-child {
+  opacity: 0.55;
+}
+#office-root .memory textarea {
+  margin-top: 6px;
+  width: 100%;
+}
 #office-root .infos {
   margin-top: 14px;
   border-top: 1px solid var(--orca-border);

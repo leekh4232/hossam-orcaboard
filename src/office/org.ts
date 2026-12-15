@@ -3,7 +3,7 @@ import type { Automation, Bot, Drift, Org, Role } from './protocol'
 import type { Launch } from './orcastate'
 import { agentLabel, NO_POLICY, type OfficePolicy } from './profile'
 
-export type RawBot = { id: string; name: string; agent: string; paused?: boolean; specialty?: string }
+export type RawBot = { id: string; name: string; agent: string; paused?: boolean; specialty?: string; linked?: string[] }
 export type RawAutomation = {
   id: string
   name: string

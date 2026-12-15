@@ -664,3 +664,9 @@ tr.model th {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* 카드의 워커 줄에서 고른 워커 */
+.bar.worker.focus::before {
+  inset: 4px 1px 4px 0;
+  outline: 2px solid var(--orca-foreground);
+  outline-offset: 1px;
+}

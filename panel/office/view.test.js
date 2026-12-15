@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { afterSave, agoText, changedLabels, editOf, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, orNull, projectGuard, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle } from './view.js'
+import { afterSave, agoText, changedLabels, draftOf, editOf, memoryLines, restoreDraft, splitSoul, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, orNull, projectGuard, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle } from './view.js'
 
 const CATALOG = {
   agents: {
@@ -49,9 +49,10 @@ test('봇 상세 드롭다운: 그대로 없이 지금 값에 ✓, 기본값·�
   assert.deepEqual(cur(effortChoices(CATALOG, 'claude', 'sonnet', 'high', 'opus')), [])
   assert.deepEqual(guideChoices(null).map((c) => [c.label, c.current]), [['팀장 지침', false], ['비서실장 지침', false], ['없음', true]])
   assert.equal(guideChoices('broken')[0].label, '표시 깨짐')
-  const d = { name: '봇', model: 'opus', effort: 'high', guide: '팀장', soul: 'a' }
-  assert.deepEqual(saveRequest(d, { model: 'opus', effort: 'high', guide: '팀장', soul: 'a' }), { bot: '봇', model: null, effort: null, purpose: null, guide: 'keep', soul: null })
-  assert.deepEqual(saveRequest(d, { model: 'opus', effort: 'low', guide: 'none', soul: 'b' }), { bot: '봇', model: null, effort: 'low', purpose: null, guide: 'none', soul: 'b' })
+  const d = { name: '봇', model: 'opus', effort: 'high', guide: '팀장', soul: 'a', soulHash: 's', memoryHash: 'm' }
+  const keep = { soulHash: 's', forget: [], add: [], memoryHash: 'm' }
+  assert.deepEqual(saveRequest(d, { model: 'opus', effort: 'high', guide: '팀장', soul: 'a', forget: [], add: '' }), { bot: '봇', model: null, effort: null, purpose: null, guide: 'keep', soul: null, ...keep })
+  assert.deepEqual(saveRequest(d, { model: 'opus', effort: 'low', guide: 'none', soul: 'b', forget: [], add: '' }), { bot: '봇', model: null, effort: 'low', purpose: null, guide: 'none', soul: 'b', ...keep })
 })
 
 test('프로젝트 두 줄', () => {
@@ -78,4 +79,32 @@ test('0.6.0 저장 줄: 바뀐 항목, 저장 뒤 값, 목록 카드', () => {
   assert.deepEqual([fail.model, fail.guide, fail.soul], ['opus', '팀장', 'b'])
   assert.deepEqual(afterSave(editOf(d), { detail: null, failed: [] }), editOf(d))
   assert.deepEqual(patchBots([{ name: '봇', model: 'opus', effort: 'high' }, { name: '남', model: null }], saved).map((b) => b.model), ['sonnet', null])
+})
+
+test('0.8.0 봇 상세: SOUL.md 지침 구간 나누기, MEMORY.md 줄 지우기·더하기, 밖에서 바뀐 글, 초안', () => {
+  const block = '<!-- HOM 지침 시작 -->\n지침\n<!-- HOM 지침 끝 -->'
+  assert.deepEqual(splitSoul(`앞\n${block}\n뒤\n`), { before: '앞\n', block, after: '\n뒤\n' })
+  assert.deepEqual(splitSoul('구간 없음'), { before: '구간 없음', block: '', after: '' })
+  // 표시가 깨지면(시작이 둘) 나누지 않음
+  assert.equal(splitSoul(`${block}\n<!-- HOM 지침 시작 -->`).block, '')
+  assert.deepEqual(memoryLines('# M\r\n- 가\n\n- 나\n'), ['# M', '- 가', '- 나'])
+  assert.deepEqual(memoryLines(null), [])
+  const d = { name: '봇', model: 'opus', effort: 'high', guide: '팀장', soul: 'a', memory: '- 가\n- 나\n', soulHash: 's1', memoryHash: 'm1' }
+  const e = { ...editOf(d), forget: ['- 가'], add: ' - 다 \n\n' }
+  assert.deepEqual([saveRequest(d, e).forget, saveRequest(d, e).add], [['- 가'], ['- 다']])
+  assert.deepEqual(changedLabels(d, e), ['MEMORY.md'])
+  // SOUL.md가 밖에서 바뀜: 새 글을 보이고 고친 글은 lost로
+  const fresh = { ...d, soul: 'z', soulHash: 's2' }
+  const lost = afterSave({ ...editOf(d), soul: '내 글' }, { detail: fresh, failed: ['soul'], changed: ['soul'] })
+  assert.deepEqual([lost.soul, lost.lost], ['z', '내 글'])
+  // MEMORY.md 실패: 아직 있는 줄의 지우기 표시와 더할 글은 남김
+  const mem = afterSave(e, { detail: { ...d, memory: '- 나\n' }, failed: ['memory'] })
+  assert.deepEqual([mem.forget, mem.add], [[], ' - 다 \n\n'])
+  // 초안: 파일이 그대로면 되살리고, 바뀌었으면 SOUL.md 글만 lost로
+  const draft = draftOf(d, { ...editOf(d), soul: '초안' })
+  assert.equal(restoreDraft(d, draft).edit.soul, '초안')
+  const moved = restoreDraft(fresh, draft)
+  assert.deepEqual([moved.edit.soul, moved.edit.lost], ['z', '초안'])
+  assert.deepEqual(restoreDraft(d, { ...draft, bot: '남' }).edit, editOf(d))
+  assert.deepEqual(restoreDraft(d, null).edit, editOf(d))
 })

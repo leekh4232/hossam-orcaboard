@@ -26,11 +26,12 @@ const MAX_BODY = 64 * 1024
 
 export type Dashboard = {
   /** 작업 하나를 보여 주는 주소. 토큰이 들어 있어 다른 곳에 남기지 않는다 */
-  url(id: string): string
+  /** worker는 카드의 워커 줄에서 고른 워커. 대시보드가 그 막대를 강조한다 */
+  url(id: string, worker?: string): string
   /** 지금 열려 있는 대시보드 페이지 수 */
   clients(): number
   /** 열린 페이지에 보여 줄 작업을 바꾸라고 알린다 */
-  show(id: string): void
+  show(id: string, worker?: string): void
   close(): void
   /** 서버가 꺼지면 풀린다 */
   closed: Promise<void>
@@ -148,10 +149,10 @@ export async function startDashboard({
   stopTimer = setTimeout(close, firstWait)
 
   return {
-    url: (id) => `${base}timeline/index.html?id=${encodeURIComponent(id)}`,
+    url: (id, worker) => `${base}timeline/index.html?id=${encodeURIComponent(id)}${worker ? `&worker=${encodeURIComponent(worker)}` : ''}`,
     clients: () => streams.size,
-    show(id) {
-      for (const res of streams) res.write(`event: show\ndata: ${JSON.stringify({ id })}\n\n`)
+    show(id, worker) {
+      for (const res of streams) res.write(`event: show\ndata: ${JSON.stringify(worker ? { id, worker } : { id })}\n\n`)
     },
     close,
     closed

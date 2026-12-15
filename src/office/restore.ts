@@ -34,6 +34,10 @@ export type RestoreAction =
   | { type: 'automation'; spec: BackupAutomation; runsIn: string; agent: string | null }
   | { type: 'register'; path: string; home: string; name: string; kind: 'git' | 'folder'; hidden: boolean }
   | { type: 'hidden'; repoId: string; name: string; hidden: boolean }
+  | { type: 'guides'; data: Uint8Array; beforeHash: string | null }
+
+/** 백업 안 지침 문안·조직 정책 파일의 자리(경로 구분은 /). 복원할 때는 이 컴퓨터의 guidesPath에 씀 */
+export const GUIDES_REL = 'settings/guides.json'
 
 export type Planned = { item: RestoreItem; action: RestoreAction | null }
 
@@ -50,6 +54,8 @@ export type LocalState = {
   plugins: RawPlugin[]
   tools: BackupTool[]
   connectors: BackupConnector[]
+  /** 이 컴퓨터의 guides.json 경로(~/.orca/hossam-office-manager/guides.json) */
+  guidesPath: string
 }
 
 const show = (v: unknown) => (v === null || v === undefined || v === '' ? '없음' : String(v))
@@ -129,7 +135,7 @@ async function planBot(bundle: ReadBundle, name: string, local: LocalState, fs: 
           status: 'manual',
           before: '이 컴퓨터에 없음',
           after: `${bot.agent} 봇`,
-          note: `HOM은 봇을 만들 수 없습니다. Orca에서 봇 가져오기 → 다른 앱(내보내기 폴더)으로 「${join(bundle.dir, 'bots', bot.folder)}」 폴더를 넘겨 봇을 만든 뒤, 이 백업을 다시 복원하면 모델·자동화를 맞춥니다.`
+          note: `이 플러그인은 봇을 만들 수 없습니다. Orca에서 봇 가져오기 → 다른 앱(내보내기 폴더)으로 「${join(bundle.dir, 'bots', bot.folder)}」 폴더를 넘겨 봇을 만든 뒤, 이 백업을 다시 복원하면 모델·자동화를 맞춥니다.`
         }),
         action: null
       }
@@ -162,9 +168,9 @@ async function planBot(bundle: ReadBundle, name: string, local: LocalState, fs: 
         name,
         what: '모델·강도',
         status: agentDiffers ? 'manual' : same ? 'same' : 'changed',
-        before: rec ? choice(rec.model, rec.effort) : '알 수 없음(HOM 기록 없음)',
+        before: rec ? choice(rec.model, rec.effort) : '알 수 없음(이 플러그인의 기록 없음)',
         after: choice(bot.model, bot.effort),
-        note: agentDiffers ? 'AI 종류가 달라 맞추지 않습니다.' : rec ? '' : 'Orca에는 지금 값을 읽는 명령이 없어 「전」은 HOM 기록값입니다.'
+        note: agentDiffers ? 'AI 종류가 달라 맞추지 않습니다.' : rec ? '' : 'Orca에는 지금 값을 읽는 명령이 없어 「전」은 이 플러그인이 기록해 둔 값입니다.'
       }),
       action: agentDiffers || same ? null : { type: 'bot-model', bot: name, model: bot.model, effort: bot.effort }
     })
@@ -394,7 +400,7 @@ async function planProjects(bundle: ReadBundle, local: LocalState, fs: Fs): Prom
       out.push(
         manual(
           p.remote
-            ? `폴더가 없습니다. 받으려면: git clone ${p.remote} "${path}" 뒤 다시 복원하세요(받기는 HOM이 하지 않음).`
+            ? `폴더가 없습니다. 받으려면: git clone ${p.remote} "${path}" 뒤 다시 복원하세요(받기는 이 플러그인이 하지 않음).`
             : '폴더가 없고 원격 주소도 없어 손으로 옮겨야 합니다.',
           `${p.kind}${p.hidden ? ' · 숨김' : ''}`
         )
@@ -486,7 +492,35 @@ export async function planRestore(bundle: ReadBundle, local: LocalState, fs: Fs)
   out.push(...planAutomations(bundle, local))
   out.push(...(await planProjects(bundle, local, fs)))
   out.push(...planLists(bundle, local))
+  out.push(...(await planGuides(bundle, local, fs)))
   return out
+}
+
+/** guides.json: 백업에 있으면 이 컴퓨터의 파일과 견줌. JSON이 아니면 쓰지 않음 */
+async function planGuides(bundle: ReadBundle, local: LocalState, fs: Fs): Promise<Planned[]> {
+  const data = bundle.files.get(GUIDES_REL)
+  if (!data) return []
+  const now = await fs.read(local.guidesPath)
+  const base = { key: 'guides', group: '설정' as const, name: 'guides.json', what: '지침 문안·조직 정책' }
+  try {
+    JSON.parse(toText(data))
+  } catch {
+    return [{ item: item({ ...base, status: 'manual', note: '백업의 guides.json이 JSON이 아니라 쓰지 않습니다.' }), action: null }]
+  }
+  const same = now !== null && hashBytes(now) === hashBytes(data)
+  return [
+    {
+      item: item({
+        ...base,
+        status: same ? 'same' : now === null ? 'new' : 'changed',
+        before: now === null ? '없음' : `${now.length}바이트`,
+        after: `${data.length}바이트`,
+        diff: same || now === null ? [] : compactDiff(diffLines(toText(now), toText(data))),
+        note: `이 컴퓨터의 ${local.guidesPath}에 씁니다. 바꾸기 전 파일은 복구 지점에 남깁니다.`
+      }),
+      action: same ? null : { type: 'guides', data, beforeHash: hashOf(now) }
+    }
+  ]
 }
 
 // ── 적용 ────────────────────────────────────────────────────
@@ -500,6 +534,7 @@ export type ApplyContext = {
   pointDir: string
   setSetting: (key: string, value: SettingValue) => Promise<void>
   knownRepoIds: Set<string>
+  guidesPath: string
   /** 그 봇의 적용 전 HOM 기록값(모르면 null) */
   botRecord: (bot: string) => { model: string | null; effort: string | null } | null
 }
@@ -588,6 +623,18 @@ export async function applyOne(p: Planned, ctx: ApplyContext): Promise<Applied> 
       steps.push({ type: 'automation', name: a.spec.name, id: result?.automation?.id ?? '' })
       return { name, ok: true, message: '꺼진 상태로 만들었습니다. 켤지는 Orca 자동화 화면에서 정하세요.', steps }
     }
+    if (a.type === 'guides') {
+      const now = await ctx.fs.read(ctx.guidesPath)
+      if (hashOf(now) !== a.beforeHash) throw new Error('미리보기 뒤 guides.json이 바뀌어 쓰지 않습니다.')
+      let original: string | null = null
+      if (now) {
+        original = `originals/${Date.now().toString(36)}-${(originalSeq++).toString(36)}`
+        await ctx.fs.write(join(ctx.pointDir, ...original.split('/')), now)
+      }
+      await ctx.fs.write(ctx.guidesPath, a.data)
+      steps.push({ type: 'guides', path: ctx.guidesPath, existed: now !== null, afterHash: hashBytes(a.data), original })
+      return { name, ok: true, message: 'guides.json을 썼습니다. 지침 문안과 조직 정책은 다음 읽기부터 바뀝니다.', steps }
+    }
     if (a.type === 'register') {
       const { repo } = (await ctx.run(['repo', 'add', '--path', a.path, '--kind', a.kind], { purpose: 'register' })) as { repo: { id: string } }
       const reused = ctx.knownRepoIds.has(repo.id)
@@ -614,6 +661,7 @@ export type UndoContext = {
   botsDir: string
   botIds: Set<string>
   pointDir: string
+  guidesPath: string
   getSetting: (key: string) => Promise<unknown>
   setSetting: (key: string, value: SettingValue) => Promise<void>
 }
@@ -634,7 +682,7 @@ export async function undoStep(step: RestoreStep, ctx: UndoContext): Promise<{ o
       return { ok: true, manual: false, message: `${step.bot}: 모델·강도를 ${choice(before.model, before.effort)}(으)로 되돌렸습니다.` }
     }
     if (step.type === 'file') {
-      if (!step.existed) return { ok: false, manual: true, message: `새로 만든 파일이라 HOM이 지우지 않습니다. 필요 없으면 손으로 지우세요: ${step.path}` }
+      if (!step.existed) return { ok: false, manual: true, message: `새로 만든 파일이라 이 플러그인이 지우지 않습니다. 필요 없으면 손으로 지우세요: ${step.path}` }
       const now = await ctx.fs.read(step.path)
       if (hashOf(now) !== step.afterHash) return { ok: false, manual: true, message: `적용 뒤 또 바뀌어 되돌리지 않습니다: ${step.path}` }
       const original = step.original ? await ctx.fs.read(join(ctx.pointDir, ...step.original.split('/'))) : null
@@ -642,12 +690,22 @@ export async function undoStep(step: RestoreStep, ctx: UndoContext): Promise<{ o
       await guardedWrite(ctx, step.path, original)
       return { ok: true, manual: false, message: `원본으로 되돌렸습니다: ${step.rel}` }
     }
+    if (step.type === 'guides') {
+      if (step.path !== ctx.guidesPath) return { ok: false, manual: true, message: `다른 컴퓨터 경로라 되돌리지 않습니다: ${step.path}` }
+      if (!step.existed) return { ok: false, manual: true, message: `새로 만든 파일이라 이 플러그인이 지우지 않습니다. 필요 없으면 손으로 지우세요: ${step.path}` }
+      const now = await ctx.fs.read(step.path)
+      if (hashOf(now) !== step.afterHash) return { ok: false, manual: true, message: `적용 뒤 또 바뀌어 되돌리지 않습니다: ${step.path}` }
+      const original = step.original ? await ctx.fs.read(join(ctx.pointDir, ...step.original.split('/'))) : null
+      if (!original) return { ok: false, manual: true, message: `복구 지점에서 원본을 찾지 못했습니다: ${step.path}` }
+      await ctx.fs.write(step.path, original)
+      return { ok: true, manual: false, message: '원본으로 되돌렸습니다: guides.json' }
+    }
     if (step.type === 'lines') {
       const now = await ctx.fs.read(step.path)
       const text = now ? normalizeEol(toText(now)).split('\n').map((l) => l.trim()) : []
       const present = step.lines.filter((l) => text.includes(l.trim()))
       if (step.rel !== 'MEMORY.md') {
-        return { ok: false, manual: true, message: `${step.rel}에 더한 줄 ${present.length}개는 HOM이 지우지 않습니다. 필요 없으면 손으로 지우세요.` }
+        return { ok: false, manual: true, message: `${step.rel}에 더한 줄 ${present.length}개는 이 플러그인이 지우지 않습니다. 필요 없으면 손으로 지우세요.` }
       }
       // MEMORY.md는 다른 방법으로 지운 줄을 Orca가 되살리므로 Orca 명령으로만 뺌
       for (const line of present) {
@@ -656,7 +714,7 @@ export async function undoStep(step: RestoreStep, ctx: UndoContext): Promise<{ o
       return { ok: true, manual: false, message: `MEMORY.md에 더한 줄 ${present.length}개를 Orca 메모리 명령으로 뺐습니다.` }
     }
     if (step.type === 'automation') {
-      return { ok: false, manual: true, message: `자동화 「${step.name}」은 꺼진 채로 둡니다. HOM은 자동화를 지우지 않으니 필요 없으면 Orca에서 지우세요.` }
+      return { ok: false, manual: true, message: `자동화 「${step.name}」은 꺼진 채로 둡니다. 이 플러그인은 자동화를 지우지 않으니 필요 없으면 Orca에서 지우세요.` }
     }
     if (step.type === 'register') {
       if (step.reused) return { ok: true, manual: false, message: `${step.name}: 이미 있던 기록이라 되돌릴 것이 없습니다.` }

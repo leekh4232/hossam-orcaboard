@@ -65,7 +65,7 @@ export function undoActionOf(entry: JournalEntry): JournalAction | { refused: st
         ? { refused: '이미 있던 기록을 쓴 등록이라 되돌릴 것이 없습니다.' }
         : 'hide'
     case 'bot-set':
-      return entry.change?.kind === 'bot' && entry.change.before ? 'bot-set' : { refused: '되돌릴 값 없음: 적용 전 모델·강도를 HOM이 몰랐습니다.' }
+      return entry.change?.kind === 'bot' && entry.change.before ? 'bot-set' : { refused: '되돌릴 값 없음: 적용 전 모델·강도를 이 플러그인이 몰랐습니다.' }
     case 'automation-edit':
       return 'automation-edit'
     case 'soul-apply':
@@ -77,6 +77,13 @@ export function undoActionOf(entry: JournalEntry): JournalAction | { refused: st
       return entry.change?.kind === 'cleanup' && entry.change.statusBefore ? 'worker-cleanup-undo' : { refused: '정리 전 상태를 몰라 되돌릴 값이 없습니다.' }
     case 'backup-export':
       return { refused: '내보내기는 이 컴퓨터를 바꾸지 않아 되돌릴 것이 없습니다.' }
+    case 'memory-edit':
+      return { refused: 'MEMORY.md는 봇도 고치는 파일이라 되돌리지 않습니다. 봇 상세에서 줄을 다시 더하거나 지우세요.' }
+    case 'look-around':
+      return { refused: '둘러보기는 바꾸기 전 값을 읽을 수 없어 되돌리지 않습니다. 봇 상세에서 다시 바꾸세요.' }
+    case 'tool-add':
+    case 'tool-rm':
+      return { refused: '도구는 되돌리지 않습니다. 봇 상세에서 다시 더하거나 빼세요.' }
     default:
       return { refused: '다시 등록·복원한 기록은 되돌리지 않습니다. 새로 미리보기 뒤 적용하세요.' }
   }

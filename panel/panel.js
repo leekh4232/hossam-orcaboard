@@ -14,9 +14,11 @@ import {
   PERIODS,
   staleText,
   startOfDay,
-  summary
+  summary,
+  workerLines,
+  workerSummary
 } from './format.js'
-import { ageText, aiLines, usageGroups } from './usage.js'
+import { ageText, aiLines, aiName, usageGroups } from './usage.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
 /** @typedef {import('../src/protocol').WorkingChat} WorkingChat */
@@ -25,6 +27,7 @@ import { ageText, aiLines, usageGroups } from './usage.js'
 /** @typedef {import('../src/protocol').UsageReport} UsageReport */
 /** @typedef {import('../src/protocol').Ai} Ai */
 /** @typedef {import('../src/protocol').Avatar} Avatar */
+/** @typedef {import('../src/protocol').CardWorker} CardWorker */
 
 const STATUS = { planned: '시작 전', in_progress: '진행 중', waiting: '기다리는 중', needs_you: '' }
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
@@ -61,18 +64,23 @@ let board = null
 let view = parseView(null)
 let wholeWeek = false
 /**
- * 대시보드(브라우저 탭), 맡은 봇의 대화(「채팅」 단추), 항목 카드나 항목 없는 대화(상자) 열기
- * @typedef {'timeline' | 'chat' | 'answer'} Action
+ * 대시보드(브라우저 탭), 맡은 봇의 대화(「채팅」 단추), 항목 카드나 항목 없는 대화(상자) 열기,
+ * 워커 줄의 워커 열기(worker)와 그 워커를 강조한 대시보드(timeline에 worker를 붙임)
+ * @typedef {'timeline' | 'chat' | 'answer' | 'worker'} Action
  */
 /** 열었을 때 보일 글. 이미 보고 있던 화면이면 달라지는 것이 없어 글로 알린다 @param {string} id @param {Action} action */
 const openedText = (id, action) =>
   action === 'timeline'
     ? '대시보드를 열었습니다'
-    : action === 'chat' || id.startsWith('chat:')
-      ? '대화를 열었습니다'
-      : '항목 카드를 열었습니다'
-/** 여는 중인 작업 @type {{ id: string, action: Action } | null} */
+    : action === 'worker'
+      ? '워커의 작업 공간을 열었습니다'
+      : action === 'chat' || id.startsWith('chat:')
+        ? '대화를 열었습니다'
+        : '항목 카드를 열었습니다'
+/** 여는 중인 작업. worker는 워커 줄에서 누른 워커 @type {{ id: string, action: Action, worker?: string } | null} */
 let opening = null
+/** 워커 줄을 펼친 작업. 새로 읽어 다시 그려도 펼친 채로 둔다 @type {Set<string>} */
+const workersOpen = new Set()
 /** @typedef {{ id: string, text: string, failed: boolean }} Opened */
 /** 마지막으로 누른 결과 @type {Opened | null} */
 let opened = null
@@ -207,7 +215,8 @@ function drawAsking(task, now) {
     task.question ? el('p', 'question', task.question) : null,
     drawAsked(task, now),
     el('ul', 'facts', fact(...etaText(task, now))),
-    drawAi(task.ai, now)
+    drawAi(task.ai, now),
+    drawWorkers(task, now)
   )
 }
 
@@ -339,7 +348,7 @@ function redraw(list, children) {
   list.replaceChildren(...children)
   if (!held.task) return
   list.querySelectorAll('button').forEach((button) => {
-    if (button.dataset.task === held.task && button.dataset.action === held.action) {
+    if (button.dataset.task === held.task && button.dataset.action === held.action && button.dataset.worker === held.worker) {
       button.focus({ preventScroll: true })
     }
   })
@@ -388,8 +397,103 @@ function drawTask(task, now) {
       task.lateMinutes ? fact('', `예상보다 ${duration(task.lateMinutes)} 늦음`, 'warn') : null,
       task.minutes === null ? null : fact('', `${duration(task.minutes)}째`)
     ),
-    drawAi(task.ai, now)
+    drawAi(task.ai, now),
+    drawWorkers(task, now)
   )
+}
+
+/** 대시보드 아이콘(가로 막대 세 개) */
+function listIcon() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  for (const [key, value] of Object.entries({ viewBox: '0 0 16 16', width: '13', height: '13', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'aria-hidden': 'true' })) {
+    svg.setAttribute(key, value)
+  }
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  path.setAttribute('d', 'M2 4h6M6 8h8M4 12h6')
+  svg.append(path)
+  return svg
+}
+
+/** 상태 색 점 @param {string} tone */
+const dot = (tone) => {
+  const node = el('span', `dot ${tone}`)
+  node.setAttribute('aria-hidden', 'true')
+  return node
+}
+
+/**
+ * 카드 맨 아래의 워커 줄. 접힌 한 줄(워커 수와 상태별 수)을 누르면 카드 안에서 워커마다 두 줄로 펼친다.
+ * 워커 줄을 누르면 Orca에서 그 워커를, 줄 오른쪽 아이콘은 대시보드에서 그 워커를 보인다.
+ * 이 영역을 누른 것은 상자까지 전하지 않아 항목 카드가 함께 열리지 않는다. 워커가 없으면 그리지 않는다
+ * @param {OpenTask} task @param {number} now
+ */
+function drawWorkers(task, now) {
+  const { workers, id } = task
+  if (!workers.length) return null
+  const expanded = workersOpen.has(id)
+  const { total, states } = workerSummary(workers)
+  const toggle = el(
+    'button',
+    'workers-toggle',
+    el('span', 'chev'),
+    el('strong', '', `워커 ${total}`),
+    ...states.map(({ label, tone, count }) => el('span', `state ${tone}`, dot(tone), `${label} ${count}`))
+  )
+  toggle.setAttribute('type', 'button')
+  toggle.setAttribute('aria-expanded', String(expanded))
+  toggle.dataset.task = id
+  toggle.dataset.action = 'workers'
+  const node = el('div', expanded ? 'workers open' : 'workers', toggle, expanded ? el('div', 'worker-rows', ...workers.map((worker) => drawWorker(task, worker, now))) : null)
+  node.addEventListener('click', (event) => {
+    event.stopPropagation()
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('.workers-toggle')) {
+      if (expanded) workersOpen.delete(id)
+      else workersOpen.add(id)
+      draw()
+      return
+    }
+    const row = /** @type {HTMLElement | null} */ (target?.closest('.worker-row') ?? null)
+    const worker = row?.dataset.worker
+    if (!worker) return
+    if (target?.closest('.worker-dash')) void open(id, 'timeline', openedText(id, 'timeline'), worker)
+    else if (row.classList.contains('openable')) void open(id, 'worker', openedText(id, 'worker'), worker)
+  })
+  return node
+}
+
+/**
+ * 워커 한 명. 윗줄은 이름(열 수 있으면 ↗)과 상태·시간, 아랫줄은 AI · 모델 · 작업 공간과 대시보드 아이콘.
+ * 열 수 없는 워커는 줄을 눌러도 아무것도 하지 않고 ↗도 없다. 이름 단추와 아이콘 단추가 키보드 초점을 받는다
+ * @param {OpenTask} task @param {CardWorker} worker @param {number} now
+ */
+function drawWorker(task, worker, now) {
+  const { tone, state, meta } = workerLines(worker, now, aiName)
+  const busy = (/** @type {Action} */ action) => opening?.id === task.id && opening.action === action && opening.worker === worker.id
+  /** @param {string} className @param {string} action @param {string} label @param {...(Node | string)} children */
+  const button = (className, action, label, ...children) => {
+    const node = el('button', className, ...children)
+    node.setAttribute('type', 'button')
+    node.setAttribute('aria-label', label)
+    node.dataset.task = task.id
+    node.dataset.action = action
+    node.dataset.worker = worker.id
+    return node
+  }
+  const name = worker.openable
+    ? button('worker-name', 'worker', `${busy('worker') ? '여는 중' : 'Orca에서 열기'}: ${worker.title}`, worker.title, el('span', 'go', '↗'))
+    : el('strong', 'worker-name', worker.title)
+  const dash = button('worker-dash', 'timeline', `${busy('timeline') ? '여는 중' : '대시보드에서 보기'}: ${worker.title}`)
+  dash.title = '대시보드에서 보기'
+  dash.append(listIcon())
+  const row = el(
+    'div',
+    `worker-row ${tone}${worker.openable ? ' openable' : ''}`,
+    el('div', 'w1', dot(tone), name, el('span', 'grow'), el('span', 'when', busy('worker') ? '여는 중' : state)),
+    el('div', 'w2', el('span', 'meta', meta), dash)
+  )
+  row.dataset.worker = worker.id
+  return row
 }
 
 /** 항목 없이 대화에서 일하는 봇. 항목이 없어 대시보드는 없다 @param {WorkingChat} chat @param {number} now */
@@ -626,17 +730,18 @@ async function refresh() {
 
 // ---------- 카드, 대화, 타임라인 열기 ----------
 
-/** @param {string} id @param {Action} action @param {string} text 열었을 때 보일 글 */
-async function open(id, action, text) {
+/** @param {string} id @param {Action} action @param {string} text 열었을 때 보일 글 @param {string} [worker] 워커 줄에서 누른 워커 */
+async function open(id, action, text, worker) {
   if (opening) return
-  opening = { id, action }
+  opening = { id, action, worker }
   opened = null
   openStatus.textContent = ''
   draw()
   /** @type {Opened} */
   let result
   try {
-    if (action === 'timeline') await orca.plugin.request('task.open', { id })
+    if (action === 'timeline') await orca.plugin.request('task.open', worker ? { id, worker } : { id })
+    else if (action === 'worker' && worker) await orca.plugin.request('worker.open', { id, worker })
     else if (action === 'answer') await orca.plugin.request('answer.open', { id })
     else await orca.plugin.request('chat.open', { id })
     // 이미 보고 있던 화면이면 달라지는 것이 없으므로 눌린 것을 글로 알린다.

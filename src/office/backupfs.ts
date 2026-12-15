@@ -153,9 +153,9 @@ async function listAll(fs: Fs, dir: string, rel: string, out: string[]): Promise
 /** 백업 폴더를 읽고 manifest의 해시와 맞춰 봄. 맞지 않는 파일은 problems에 */
 export async function readBundle(fs: Fs, dir: string): Promise<ReadBundle> {
   const raw = await fs.read(join(dir, 'manifest.json'))
-  if (!raw) throw new Error('manifest.json이 없습니다. HOM 백업 폴더를 골라 주세요.')
+  if (!raw) throw new Error('manifest.json이 없습니다. 사무실 관리 백업 폴더를 골라 주세요.')
   const manifest = JSON.parse(toText(raw)) as Manifest
-  if (manifest.format !== FORMAT || typeof manifest.files !== 'object') throw new Error('HOM 백업 폴더가 아닙니다(manifest.json 형식이 다름).')
+  if (manifest.format !== FORMAT || typeof manifest.files !== 'object') throw new Error('사무실 관리 백업 폴더가 아닙니다(manifest.json 형식이 다름).')
   const files = new Map<string, Uint8Array>()
   const problems: string[] = []
   for (const [rel, hash] of Object.entries(manifest.files)) {

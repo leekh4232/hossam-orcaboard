@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { chatWorkTitle, createBoardReader, openAnswer, openChat, runnerOf, weekStart, writtenProjects, type Answering, type Talking } from './board'
+import { chatWorkTitle, createBoardReader, openAnswer, openChat, openWorker, runnerOf, weekStart, writtenProjects, type Answering, type Opening, type Talking } from './board'
 import { openCommand } from './cli'
 
 const NOW = new Date(2026, 11, 16, 15, 0).getTime() // 수요일
@@ -179,7 +179,7 @@ test('바뀌지 않은 항목의 기록은 다시 읽지 않고, 읽기 명령�
   await read(NOW)
   await read(NOW + 30_000)
   assert.equal(calls.filter((call) => call.startsWith('bot item show')).length, 1)
-  assert.ok(calls.every((call) => /^(bot (list|item list|item show)|agent list|repo list|orchestration worker-(list|show))\b/.test(call)))
+  assert.ok(calls.every((call) => /^(bot (list|item list|item show)|agent list|repo list|worktree ps|orchestration (worker-(list|show)|task-list))\b/.test(call)))
 })
 
 const worker = (ref: string) => ({ kind: 'dispatch', ref })
@@ -245,8 +245,10 @@ test('작업마다 지금 일하는 워커의 AI를 실제 실행값으로 알�
   ])
   // 실제 실행값은 다시 묻지 않는다.
   await read(NOW + 30_000)
-  assert.equal(calls.filter((call) => call.includes('worker-show --dispatch c1')).length, 1)
-  assert.equal(calls.filter((call) => call.includes('worker-show --dispatch c2')).length, 2)
+  // --full은 카드의 워커 줄을 읽는 것이라 따로 센다.
+  const shown = (id: string) => calls.filter((call) => call.includes(`worker-show --dispatch ${id}`) && !call.includes('--full')).length
+  assert.equal(shown('c1'), 1)
+  assert.equal(shown('c2'), 2)
   // 워커 목록을 읽지 못하면 일하는 AI를 짐작하지 않는다.
   const broken = fakeOrca({ ...options, workers: new Error('끊김') })
   const { open: unread } = await createBoardReader(broken.run)(NOW)
@@ -747,4 +749,101 @@ test('답 대기 항목은 항목 카드만 열고 패널을 다시 열지 않�
 
   await assert.rejects(openAnswer(run, openUrl, openBoard, talking, answering, 'u9', '없음'), /없음/)
   assert.equal(boards, 1)
+})
+
+test('카드마다 맡긴 워커를 상태·시간·AI·작업 공간과 함께 보내고, 이 컴퓨터에서 열 수 있는 것만 연다', async () => {
+  const full = (id: string, more: { state: string; completedAt?: string | null; worktreeId?: string | null; handle?: string; released?: string }) => ({
+    dispatch: { id, runId: 'run1', taskId: `t_${id}`, followUpOf: null, processIncarnation: null, hostScope: { kind: 'local' }, createdAt: '2026-12-16 05:30:00', completedAt: more.completedAt ?? null },
+    worker: {
+      state: more.state,
+      worktreeId: more.worktreeId ?? null,
+      agentTerminalHandle: more.handle ?? `structworker_${id}`,
+      startOptions: { launch: { effective: { agent: 'claude' } }, runtime: { model: 'claude-opus-5-5' } }
+    },
+    terminalResource: { releaseState: more.released ?? 'not_requested' }
+  })
+  const shows: Record<string, unknown> = {
+    c1: full('c1', { state: 'ready', worktreeId: 'r1::/work/app-copy' }),
+    c2: full('c2', { state: 'succeeded', completedAt: '2026-12-16 05:39:00', worktreeId: 'folder:f1', released: 'completed' }),
+    c3: full('c3', { state: 'failed', completedAt: '2026-12-16 05:36:00', worktreeId: null }),
+    c4: full('c4', { state: 'ready', worktreeId: 'r1::/work/app-copy', handle: 'term_4' })
+  }
+  const base = fakeOrca({ open: [item(1, 'in_progress', { links: ['c1', 'c2', 'c3', 'c4'].map(worker) }), item(2, 'in_progress')] })
+  const run = async (args: string[]) => {
+    const line = args.join(' ')
+    if (line.startsWith('orchestration worker-show') && line.includes('--full')) {
+      base.calls.push(line)
+      return shows[args[3]]
+    }
+    if (line.startsWith('orchestration task-list')) {
+      return { tasks: ['c1', 'c2', 'c3', 'c4'].map((id) => ({ id: `t_${id}`, task_title: `일 ${id}`, result: null })) }
+    }
+    if (line.startsWith('worktree ps')) return { worktrees: [{ worktreeId: 'folder:f1', displayName: '팀장 홈' }] }
+    return base.run(args)
+  }
+  const opening: Opening = new Map()
+  const { open } = await createBoardReader(run, undefined, undefined, undefined, opening)(NOW)
+  const [first, second] = open
+  assert.deepEqual(second.workers, [])
+  assert.deepEqual(
+    first.workers.map(({ id, title, outcome, agent, model, workspace, openable }) => ({ id, title, outcome, agent, model, workspace, openable })),
+    [
+      { id: 'c1', title: '일 c1', outcome: 'running', agent: 'claude', model: 'claude-opus-5-5', workspace: 'app-copy', openable: true },
+      { id: 'c2', title: '일 c2', outcome: 'succeeded', agent: 'claude', model: 'claude-opus-5-5', workspace: '팀장 홈', openable: true },
+      // 작업 공간을 모르면 열지 않는다.
+      { id: 'c3', title: '일 c3', outcome: 'failed', agent: 'claude', model: 'claude-opus-5-5', workspace: null, openable: false },
+      { id: 'c4', title: '일 c4', outcome: 'running', agent: 'claude', model: 'claude-opus-5-5', workspace: 'app-copy', openable: true }
+    ]
+  )
+  assert.equal(first.workers[1].endedAt! - first.workers[1].startedAt!, 9 * MIN)
+  // 대화형 워커는 작업 공간을, 살아 있는 터미널 워커는 그 터미널을 연다.
+  assert.deepEqual(opening.get('u1 c1'), { workspace: 'r1::/work/app-copy', terminal: null })
+  assert.deepEqual(opening.get('u1 c4'), { workspace: 'r1::/work/app-copy', terminal: 'term_4' })
+  assert.equal(opening.has('u1 c3'), false)
+
+  const called: [string, unknown][] = []
+  const host = (focused: boolean) => ({
+    call: async (method: string, params: Record<string, unknown>) => {
+      called.push([method, params])
+      return method === 'terminal.focus' ? { focused } : { opened: true }
+    }
+  })
+  await openWorker(host(true), opening, 'u1', 'c4')
+  await openWorker(host(false), opening, 'u1', 'c4')
+  await openWorker(host(true), opening, 'u1', 'c2')
+  assert.deepEqual(called, [
+    ['terminal.focus', { terminalId: 'term_4' }],
+    // 터미널을 앞으로 가져오지 못하면 작업 공간이라도 연다.
+    ['terminal.focus', { terminalId: 'term_4' }],
+    ['workspace.open', { workspaceId: 'r1::/work/app-copy' }],
+    ['workspace.open', { workspaceId: 'folder:f1' }]
+  ])
+  // 화면이 보낸 값으로 명령을 만들지 않는다.
+  await assert.rejects(openWorker(host(true), opening, 'u1', 'c3'), /열 수 있는 워커가 아닙니다/)
+  await assert.rejects(openWorker(host(true), opening, 'u9', 'c1'), /열 수 있는 워커가 아닙니다/)
+})
+
+test('다른 컴퓨터 작업의 워커는 보이기만 하고 열지 않는다', async () => {
+  const shown = {
+    dispatch: { id: 'c1', runId: 'run1', taskId: 't1', followUpOf: null, processIncarnation: null, hostScope: { kind: 'local' }, createdAt: '2026-12-16 05:30:00', completedAt: null },
+    worker: { state: 'ready', worktreeId: 'r1::/work/a', agentTerminalHandle: 'structworker_1', startOptions: null }
+  }
+  const run = async (args: string[]) => {
+    const line = args.join(' ')
+    if (line === 'bot list') return { bots: [remote], unreachable: [] }
+    if (line.startsWith('bot item list')) return { items: line.includes('--status done') ? [] : [item(1, 'in_progress', { links: [worker('c1')] })] }
+    if (line.startsWith('bot item show')) return { events: [] }
+    if (line.startsWith('orchestration worker-show')) return shown
+    if (line.startsWith('orchestration task-list')) return { tasks: [{ id: 't1', task_title: '원격 일', result: null }] }
+    if (line.startsWith('orchestration worker-list')) return { workers: [] }
+    if (line.startsWith('repo list')) return { repos: [] }
+    if (line.startsWith('worktree ps')) return { worktrees: [] }
+    if (line.startsWith('agent list')) return { agents: [] }
+    return {}
+  }
+  const opening: Opening = new Map()
+  const { open } = await createBoardReader(run, undefined, undefined, undefined, opening)(NOW)
+  assert.equal(open[0].workers[0].title, '원격 일')
+  assert.equal(open[0].workers[0].openable, false)
+  assert.equal(opening.size, 0)
 })

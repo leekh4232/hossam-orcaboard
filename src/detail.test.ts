@@ -18,6 +18,8 @@ const worker = (more: Partial<WorkerRun> = {}): WorkerRun => ({
   agent: 'claude',
   sessionId: 's1',
   here: true,
+  workspace: null,
+  terminal: null,
   shared: false,
   startedAt: at(1),
   endedAt: at(4),

@@ -14,7 +14,9 @@ import {
   parseView,
   range,
   staleText,
-  summary
+  summary,
+  workerLines,
+  workerSummary
 } from './format.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 
@@ -39,6 +41,7 @@ const task = (more) => ({
   answerAt: null,
   chatAt: { kind: 'item' },
   ai: { computer: null, runners: [], unread: false },
+  workers: [],
   ...more
 })
 
@@ -232,4 +235,22 @@ test('갱신이 주기보다 30초 넘게, 그리고 1분 넘게 멈추면 경�
   assert.equal(staleText(NOW - 330 * SEC, NOW, 300), null)
   assert.match(staleText(NOW - 331 * SEC, NOW, 300) ?? '', /^갱신이 멈췄습니다/)
   assert.match(staleText(NOW - 2 * 60 * SEC, NOW, 0) ?? '', /^자동 새로고침이 꺼져 있어/)
+})
+
+test('워커 줄은 상태별 수를 있는 것만 적고, 모르는 값은 그 칸만 뺀다', () => {
+  /** @param {Partial<import('../src/protocol').CardWorker>} more @returns {import('../src/protocol').CardWorker} */
+  const worker = (more) => ({ id: 'c1', title: '일', outcome: 'running', startedAt: NOW - 18 * 60_000, endedAt: null, agent: 'claude', model: 'claude-opus-5-5', workspace: 'hom-merge', openable: true, ...more })
+  const workers = [worker({}), worker({ outcome: 'succeeded', endedAt: NOW - 9 * 60_000 }), worker({ outcome: 'failed' })]
+  assert.deepEqual(workerSummary(workers), {
+    total: 3,
+    states: [
+      { label: '작업 중', tone: 'run', count: 1 },
+      { label: '끝남', tone: 'ok', count: 1 },
+      { label: '실패', tone: 'bad', count: 1 }
+    ]
+  })
+  const name = (/** @type {string} */ agent) => (agent === 'claude' ? 'Claude' : agent)
+  assert.deepEqual(workerLines(workers[0], NOW, name), { tone: 'run', state: '작업 중 · 18분째', meta: 'Claude · claude-opus-5-5 · hom-merge' })
+  assert.deepEqual(workerLines(workers[1], NOW, name), { tone: 'ok', state: '끝남 · 9분', meta: 'Claude · claude-opus-5-5 · hom-merge' })
+  assert.deepEqual(workerLines(worker({ outcome: 'stopped', startedAt: null, model: null, workspace: null }), NOW, name), { tone: 'off', state: '멈춤', meta: 'Claude' })
 })

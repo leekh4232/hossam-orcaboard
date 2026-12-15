@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { createAvatarReader } from './avatars'
-import { createBoardReader, openAnswer, openChat, type Answering, type Known, type Talking } from './board'
+import { createBoardReader, openAnswer, openChat, openWorker, type Answering, type Known, type Opening, type Talking } from './board'
 import { findAssets, openUrl, runOrca } from './cli'
 import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { createFinder } from './find'
@@ -43,7 +43,8 @@ export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) =
   const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
   const talking: Talking = new Map()
   const answering: Answering = new Map()
-  const readBoard = createBoardReader(runOrca, known, talking, answering)
+  const opening: Opening = new Map()
+  const readBoard = createBoardReader(runOrca, known, talking, answering, opening)
 
   const openBoard = async () => {
     await runOrca(['plugin', 'open', await findPluginKey(runOrca), '--panel', 'board'])
@@ -72,6 +73,12 @@ export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) =
   orca.panels.handle('answer.open', async ({ id }) => {
     const missing = '지금 남은 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.'
     await openAnswer(runOrca, openUrl, openBoard, talking, answering, id, missing)
+    return null
+  })
+
+  // 워커 줄을 누름. 플러그인 API(workspace:write)로 그 워커의 작업 공간이나 터미널을 띄운다.
+  orca.panels.handle('worker.open', async ({ id, worker }) => {
+    await openWorker(orca.host as Parameters<typeof openWorker>[0], opening, id, worker)
     return null
   })
 
@@ -120,20 +127,22 @@ export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) =
     return entry
   }
 
-  orca.panels.handle('task.open', async ({ id }) => {
+  // worker는 카드의 워커 줄에서 고른 워커. 대시보드가 그 막대를 강조한다
+  orca.panels.handle('task.open', async ({ id, worker }) => {
     await finder.check(id)
+    const focus = typeof worker === 'string' ? worker : undefined
     const live = dashboard
     if (live?.tab && live.server.clients() > 0) {
       // 이미 열린 탭이 지금 보는 작업 공간에 있으면 그 탭을 앞으로 보이고 작업만 바꾼다.
       if (await showBrowserTab(runOrca, live.tab).catch(() => false)) {
-        live.server.show(id)
+        live.server.show(id, focus)
         return null
       }
       // 다른 작업 공간에 남은 옛 탭은 닫고 지금 보는 곳에 새로 연다.
       await runOrca(['tab', 'close', '--page', live.tab.page]).catch(() => undefined)
     }
     const current = dashboard ?? (dashboard = await startServer())
-    current.tab = await openBrowserTab(runOrca, current.server.url(id))
+    current.tab = await openBrowserTab(runOrca, current.server.url(id, focus))
     return null
   })
   // 「작업 현황 열기」는 열린 패널이 사무실 탭에 있어도 작업 현황 탭을 보인다.

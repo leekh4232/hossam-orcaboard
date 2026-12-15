@@ -54,7 +54,7 @@ test('보호 규칙: 일하는 워커·에이전트·항목·자동화·고정·
     ['워커', { workers: [{ workspace: 'a::/home/me/orca/a/x', liveness: 'live', host: 'local' }] }, /일하는 워커 1개/],
     ['에이전트', { ps: [{ worktreeId: 'a::/home/me/workspace/a', repoId: 'a', status: 'inactive', agents: [{ state: 'blocked' }] }] }, /에이전트/],
     ['자동화', { automations: [{ name: '매일 정리', projectId: 'github:me/a' }] }, /자동화 대상\(매일 정리\)/],
-    ['보호 목록', { protectedPaths: ['~/workspace/a'] }, /HOM 보호 목록/]
+    ['보호 목록', { protectedPaths: ['~/workspace/a'] }, /보호 목록/]
   ]
   for (const [name, over, pattern] of cases) {
     const a = row(buildRows(input(over)), 'a')
@@ -100,7 +100,7 @@ test('미리보기: 보호된 줄과 이미 그 상태인 줄은 적용하지 �
     hide.map((r) => [r.id, r.ok, r.before, r.after, r.reason]),
     [
       ['a', true, '보임', '숨김', ''],
-      ['b', false, '보임', '보임', 'HOM 보호 목록'],
+      ['b', false, '보임', '보임', '보호 목록'],
       ['zz', false, '-', '-', '지금 등록된 프로젝트가 아님']
     ]
   )

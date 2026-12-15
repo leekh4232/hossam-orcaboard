@@ -395,7 +395,7 @@ test('봇 설정 0.5.0: Orca 실제 모델·강도·항목 수, SOUL.md 편집�
   assert.equal(files.get(SOUL_PATH), withBlock)
 })
 
-test('상세 설정: 봇 Home 대화를 --focus로 엶', async () => {
+test('Orca에서 열기: 봇 Home 대화를 --focus로 엶', async () => {
   const { worker, calls } = await start([], { ...CLI_ANSWERS, 'bot chats': { chats: [{ id: 'c2', title: '일' }, { id: 'c1', title: 'Home' }] } })
   const out = await worker.request('bot.open', { bot: '개발팀장' })
   assert.equal(out.ok, true, out.message)
@@ -459,4 +459,99 @@ test('지침 문안 파일이 없으면 이미 있는 지침 구간을 예시 �
   assert.equal(files.get(SOUL_PATH)!.includes('주인이 쓴 지침'), false)
   const org = await worker.request('org.read')
   assert.deepEqual([org.drift, org.automationAgent], [[], null])
+})
+
+const GUIDES_PATH = '/home/me/.orca/hossam-office-manager/guides.json'
+const DETAIL_ANSWERS = {
+  ...CLI_ANSWERS,
+  'bot list': { bots: [{ id: 'b1', name: '비서실장', agent: 'codex' }, { id: 'b2', name: '개발팀장', agent: 'claude', linked: ['GitHub'] }] },
+  'bot tools': { own: [{ name: 'docs', detail: 'https://docs.example/mcp' }], inherited: [{ name: 'a' }, { name: 'b' }] },
+  'bot memory': { forgot: true }
+}
+
+test('0.8.0 봇 상세: 연결된 서비스·도구를 읽고, 밖에서 바뀐 SOUL.md는 덮지 않으며 지침 구간은 칸에서 못 바꿈', async () => {
+  const { worker, files } = await start([], DETAIL_ANSWERS)
+  const d = await worker.request('bot.read', { bot: '개발팀장' })
+  assert.deepEqual(d.connectors, ['GitHub'])
+  assert.deepEqual(d.tools, { own: [{ name: 'docs', detail: 'https://docs.example/mcp' }], inherited: 2 })
+  // 띄운 뒤 밖에서 바뀜 → 쓰지 않고 새 글을 돌려줌
+  files.set(SOUL_PATH, SOUL_TEXT + '밖에서 더한 줄\n')
+  const late = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'keep', soul: d.soul + '내 글\n', soulHash: d.soulHash })
+  assert.deepEqual([late.failed, late.changed], [['soul'], ['soul']])
+  assert.equal(files.get(SOUL_PATH), SOUL_TEXT + '밖에서 더한 줄\n')
+  assert.equal(late.detail!.soul, SOUL_TEXT + '밖에서 더한 줄\n')
+  // 지침 구간 안을 고친 글은 거절
+  await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '팀장' })
+  const d2 = await worker.request('bot.read', { bot: '개발팀장' })
+  const edited = d2.soul.replace('<!-- HOM 지침 끝 -->', '고친 줄\n<!-- HOM 지침 끝 -->')
+  const refused = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'keep', soul: edited, soulHash: d2.soulHash })
+  assert.deepEqual(refused.failed, ['soul'])
+  assert.match(refused.outcomes[0].message, /드롭다운/)
+  assert.equal(files.get(SOUL_PATH), d2.soul)
+  // 구간 밖만 고치면 저장됨
+  const ok = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'keep', soul: d2.soul + '구간 밖 줄\n', soulHash: d2.soulHash })
+  assert.deepEqual(ok.failed, [])
+  assert.match(files.get(SOUL_PATH)!, /구간 밖 줄/)
+})
+
+test('0.8.0 MEMORY.md: 지우기는 bot memory forget(줄 전체)으로만, 더하기는 끝에, 밖에서 바뀌면 아무것도 안 함', async () => {
+  const { worker, files, calls } = await start([], DETAIL_ANSWERS)
+  const d = await worker.request('bot.read', { bot: '개발팀장' })
+  const res = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'keep', forget: ['- 첫 사실'], add: ['- 새 사실'], memoryHash: d.memoryHash })
+  assert.deepEqual(res.failed, [], JSON.stringify(res.outcomes))
+  assert.deepEqual(calls.filter((c) => c[1] === 'memory').at(-1), ['bot', 'memory', 'forget', '--bot', '개발팀장', '--fact', '- 첫 사실'])
+  // 가짜 Orca는 줄을 지우지 않으므로 더한 줄만 끝에 붙음
+  assert.equal(files.get(MEMORY_PATH), '# Memory\n- 첫 사실\n- 새 사실\n')
+  assert.equal((await worker.request('journal.read'))[0].action, 'memory-edit')
+  // 밖에서 바뀜 → forget도 쓰기도 하지 않음
+  const before = calls.length
+  files.set(MEMORY_PATH, '# Memory\n- 봇이 더한 줄\n')
+  const late = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'keep', forget: ['- 봇이 더한 줄'], add: ['- 또'], memoryHash: d.memoryHash })
+  assert.deepEqual([late.failed, late.changed], [['memory'], ['memory']])
+  assert.equal(calls.slice(before).some((c) => c[1] === 'memory'), false)
+  assert.equal(files.get(MEMORY_PATH), '# Memory\n- 봇이 더한 줄\n')
+})
+
+test('0.8.0 MEMORY.md: forgot이 true가 아니면 실패로 알리고 더할 줄도 쓰지 않음', async () => {
+  const { worker, files } = await start([], { ...DETAIL_ANSWERS, 'bot memory': { forgot: false } })
+  const d = await worker.request('bot.read', { bot: '개발팀장' })
+  const res = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'keep', forget: ['- 첫 사실'], add: ['- 새 사실'], memoryHash: d.memoryHash })
+  assert.deepEqual(res.failed, ['memory'])
+  assert.equal(files.get(MEMORY_PATH), '# Memory\n- 첫 사실\n')
+})
+
+test('0.8.0 둘러보기·봇 도구: 고른 것만 Orca 명령으로 넘기고 기록하며 되돌리지 않음', async () => {
+  const { worker, calls } = await start([], DETAIL_ANSWERS)
+  const look = await worker.request('bot.lookAround', { bot: '개발팀장', on: true, every: 'every-2h', weekdaysOnly: null, focus: '' })
+  assert.equal(look.ok, true, look.message)
+  assert.deepEqual(calls.at(-1), ['bot', 'look-around', 'set', '--bot', '개발팀장', '--on', '--every', 'every-2h', '--focus', ''])
+  const before = calls.length
+  assert.equal((await worker.request('bot.lookAround', { bot: '개발팀장', on: null, every: null, weekdaysOnly: null, focus: null })).message, '바꿀 것이 없습니다.')
+  assert.equal(calls.slice(before).some((c) => c[1] === 'look-around'), false)
+  assert.equal((await worker.request('bot.tools.add', { bot: '개발팀장', source: 'https://mcp.example/x', name: 'x' })).ok, true)
+  assert.deepEqual(calls.at(-1), ['bot', 'tools', 'add', 'https://mcp.example/x', '--bot', '개발팀장', '--name', 'x'])
+  assert.equal((await worker.request('bot.tools.rm', { bot: '개발팀장', name: 'docs' })).ok, true)
+  assert.deepEqual(calls.at(-1), ['bot', 'tools', 'rm', 'docs', '--bot', '개발팀장'])
+  const journal = await worker.request('journal.read')
+  assert.deepEqual(journal.slice(0, 3).map((e) => e.action), ['tool-rm', 'tool-add', 'look-around'])
+  assert.equal((await worker.request('journal.undo', { id: journal[2].id })).ok, false)
+})
+
+test('0.8.0 백업: guides.json을 settings/guides.json으로 담고, 복원·되돌리기는 이 컴퓨터 경로에', async () => {
+  const { worker, files } = await start()
+  files.set(GUIDES_PATH, '{"version":1}\n')
+  const plan = await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/hom' })
+  assert.equal((await worker.request('backup.export', { planId: plan.id })).ok, true)
+  const dir = `/home/me/Dropbox/hom/${plan.folder}`
+  assert.equal(files.get(`${dir}/settings/guides.json`), '{"version":1}\n')
+  files.set(GUIDES_PATH, '{"version":2}\n')
+  const restore = await worker.request('backup.inspect', { path: dir })
+  const item = restore.items.find((i) => i.name === 'guides.json')!
+  assert.equal(item.status, 'changed')
+  const outcomes = await worker.request('backup.apply', { planId: restore.id, keys: [item.key] })
+  assert.ok(outcomes.every((o) => o.ok), JSON.stringify(outcomes))
+  assert.equal(files.get(GUIDES_PATH), '{"version":1}\n')
+  const [entry] = await worker.request('journal.read')
+  assert.equal((await worker.request('journal.undo', { id: entry.id })).ok, true)
+  assert.equal(files.get(GUIDES_PATH), '{"version":2}\n')
 })

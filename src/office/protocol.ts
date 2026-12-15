@@ -103,6 +103,11 @@ export type JournalAction =
   | 'worker-cleanup'
   | 'worker-cleanup-undo'
   | 'bot-copy'
+  /** 봇 상세의 MEMORY.md 줄 더하기·지우기, 둘러보기, 봇 도구(0.8.0). 되돌리기는 하지 않는다 */
+  | 'memory-edit'
+  | 'look-around'
+  | 'tool-add'
+  | 'tool-rm'
 
 export type ModelChoice = { model: string | null; effort: string | null }
 
@@ -214,6 +219,8 @@ export type RestoreStep =
   | { type: 'automation'; name: string; id: string }
   | { type: 'register'; repoId: string; name: string; path: string; home: string; kind: 'git' | 'folder'; reused: boolean }
   | { type: 'hidden'; repoId: string; name: string; before: boolean; after: boolean }
+  /** 지침 문안·조직 정책 파일(guides.json) 바꿈. 경로는 이 컴퓨터의 것 */
+  | { type: 'guides'; path: string; existed: boolean; afterHash: string; original: string | null }
 
 export type RestoreStatus = 'new' | 'changed' | 'same' | 'manual'
 
@@ -275,7 +282,7 @@ export type GuideChoice = 'keep' | 'none' | GuideRole
 export type BotAutomation = { id: string; name: string; agent: string | null; model: string | null; effort: string | null; schedule: string; enabled: boolean }
 
 export type BotDetail = {
-  /** Orca 봇 id. 「상세 설정」(orca://bot/<id>)에 씀 */
+  /** Orca 봇 id. 「Orca에서 열기」에 씀 */
   id: string
   name: string
   agent: string
@@ -289,8 +296,15 @@ export type BotDetail = {
   automations: BotAutomation[]
   /** 끝나지 않은 항목 수. 읽지 못하면 null */
   openItems: number | null
-  /** MEMORY.md 글(읽기만). 없으면 null */
+  /** MEMORY.md 글. 없으면 null. 줄 지우기는 Orca 명령(bot memory forget)으로만 한다 */
   memory: string | null
+  /** 화면에 띄운 MEMORY.md·SOUL.md의 해시. 저장할 때 그 뒤 밖에서 바뀌었는지 본다(없는 파일은 빈 글의 해시) */
+  memoryHash: string
+  soulHash: string
+  /** 연결된 서비스(bot list의 linked: Slack·Linear·GitHub·Discord). 읽기만 */
+  connectors: string[]
+  /** 봇 자신의 도구(MCP 서버)와 AI 설정에서 받은 도구 수. 읽지 못하면 null */
+  tools: { own: { name: string; detail: string }[]; inherited: number } | null
   /** SOUL.md 안 HOM 지침 구간의 역할. 없으면 null, 깨졌으면 'broken' */
   guide: GuideRole | 'broken' | null
   soul: string
@@ -298,14 +312,40 @@ export type BotDetail = {
   path: string
 }
 
-/** soul: 편집 칸의 SOUL.md 전체 글(바꾸지 않았으면 null). 편집 글을 먼저 쓰고 지침 드롭다운 값을 그 위에 맞춤 */
-export type BotSave = { bot: string; model: string | null; effort: string | null; purpose: string | null; guide: GuideChoice; soul?: string | null }
+/**
+ * soul: 편집 칸의 SOUL.md 전체 글(바꾸지 않았으면 null). 편집 글을 먼저 쓰고 지침 드롭다운 값을 그 위에 맞춤.
+ * 지침 구간은 편집 칸에서 바꾸지 못한다(드롭다운으로만). soulHash·memoryHash는 화면에 띄운 파일의 해시로, 그 뒤 밖에서 바뀌었으면 쓰지 않는다.
+ * forget: MEMORY.md에서 지울 줄(그 줄 전체 글), add: 끝에 더할 줄
+ */
+export type BotSave = {
+  bot: string
+  model: string | null
+  effort: string | null
+  purpose: string | null
+  guide: GuideChoice
+  soul?: string | null
+  soulHash?: string
+  forget?: string[]
+  add?: string[]
+  memoryHash?: string
+}
+
+/** 둘러보기 바꾸기. null은 바꾸지 않음. 지금 값을 읽는 공식 명령이 없어 화면은 지금 값을 보이지 않는다 */
+export type LookAround = {
+  bot: string
+  on: boolean | null
+  every: 'every-4h' | 'every-2h' | 'twice-daily' | 'mornings' | null
+  weekdaysOnly: boolean | null
+  /** 볼 것. 빈 글이면 지움(무엇이든 주인을 기다리는 것을 봄) */
+  focus: string | null
+}
 
 /**
  * 저장 결과. detail은 저장 뒤 상세(저장한 값이 바로 보이게 settleLaunches를 거침). 읽지 못하면 null.
- * failed: 실패한 쪽(model = 모델·강도, soul = SOUL.md·지침). 패널은 이 쪽만 저장 전 값으로 되돌림
+ * failed: 실패한 쪽(model = 모델·강도, soul = SOUL.md·지침, memory = MEMORY.md). 패널은 이 쪽만 저장 전 값으로 되돌림.
+ * changed: 화면에 띄운 뒤 밖에서 바뀌어 쓰지 않은 파일. 패널은 새로 읽은 글을 보이고 주인이 고친 글은 따로 남긴다
  */
-export type BotSaveResult = { outcomes: Outcome[]; detail: BotDetail | null; failed: ('model' | 'soul')[] }
+export type BotSaveResult = { outcomes: Outcome[]; detail: BotDetail | null; failed: ('model' | 'soul' | 'memory')[]; changed?: ('soul' | 'memory')[] }
 
 export type BotForm = {
   source: string
@@ -362,8 +402,13 @@ declare module 'orca' {
     'projects.act': { input: { action: Action; ids: string[] }; output: Outcome[] }
     'bot.read': { input: { bot: string }; output: BotDetail }
     'bot.save': { input: BotSave; output: BotSaveResult }
-    /** 「상세 설정」: Orca에 봇 설정 화면 주소가 없어 그 봇의 Home 대화를 Orca 창 앞에 띄움 */
+    /** 「Orca에서 열기」: Orca에 봇 설정 화면 주소가 없어 그 봇의 Home 대화를 Orca 창 앞에 띄움 */
     'bot.open': { input: { bot: string }; output: Outcome }
+    /** 둘러보기 바꾸기(orca bot look-around set). 바로 적용하고 기록에 남긴다 */
+    'bot.lookAround': { input: LookAround; output: Outcome }
+    /** 봇 자신의 도구 더하기(orca bot tools add)와 빼기(orca bot tools rm). 바로 적용하고 기록에 남긴다 */
+    'bot.tools.add': { input: { bot: string; source: string; name: string | null }; output: Outcome }
+    'bot.tools.rm': { input: { bot: string; name: string }; output: Outcome }
     'bot.template': { input: { source: string }; output: BotForm }
     /** Orca에서 같은 이름으로 만든 봇(form.name)에 양식의 SOUL.md·skills·모델을 씀. 봇 만들기는 Orca 봇 대화에서만 되어 HOM은 만들지 않음 */
     'bot.copy': { input: BotForm; output: Outcome[] }

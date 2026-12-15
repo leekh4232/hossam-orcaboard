@@ -50,9 +50,9 @@ export function botRow(
   catalog: ModelCatalog
 ): ChangeRow {
   const record = records?.bots[name] ?? null
-  const before = record ? `${show(record.model)} / ${show(record.effort)}` : '알 수 없음(HOM 기록 없음)'
+  const before = record ? `${show(record.model)} / ${show(record.effort)}` : '알 수 없음(이 플러그인의 기록 없음)'
   const after = `${show(want.model ?? record?.model)} / ${show(want.effort ?? record?.effort)}`
-  const base = { key: name, name, before, after, undo: record ? '이전 HOM 기록값으로' : '되돌릴 값 없음' }
+  const base = { key: name, name, before, after, undo: record ? '이전 기록값으로' : '되돌릴 값 없음' }
   if (!bot) return { ...base, ok: false, reason: '지금 없는 봇' }
   if (!want.model && !want.effort) return { ...base, ok: false, reason: '모델이나 강도를 골라 주세요' }
   const problem = choiceProblem(catalog, bot.agent, want.model, want.effort)
@@ -235,7 +235,7 @@ export async function undoBotSet(run: Run, original: JournalEntry, opts: Opts): 
   const change = original.change
   if (change?.kind !== 'bot' || !change.before || (!change.before.model && !change.before.effort)) {
     const entry = baseEntry('bot-set', original.target.name, opts)
-    entry.message = '되돌릴 값 없음: 적용 전 모델·강도를 HOM이 몰랐습니다.'
+    entry.message = '되돌릴 값 없음: 적용 전 모델·강도를 이 플러그인이 몰랐습니다.'
     return entry
   }
   return performBotSet(run, change.bot, change.before, change.after, opts)
