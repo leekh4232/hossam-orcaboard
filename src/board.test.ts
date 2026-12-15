@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { createBoardReader, openAsking, runnerOf, weekStart, writtenProjects, type Asking } from './board'
+import { chatWorkTitle, createBoardReader, openAsking, runnerOf, weekStart, writtenProjects, type Asking } from './board'
 import { copyCommand, openCommand } from './cli'
 
 const NOW = new Date(2026, 11, 16, 15, 0).getTime() // 수요일
@@ -633,4 +633,26 @@ test('클립보드 명령은 글을 인자가 아니라 표준 입력으로 받�
   assert.match(file, /\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/)
   assert.match(args.at(-1) ?? '', /Set-Clipboard/)
   assert.throws(() => copyCommand('linux'), /복사할 수 없습니다/)
+})
+
+test('메일로 깨어난 대화는 머리글 대신 Subject나 본문 첫 줄을 제목으로 쓴다', () => {
+  const title = (lastAsked: string) => chatWorkTitle({ id: 'c', title: 'Home', lastAsked })
+  const head = '──── From: ORCA_SESSION_ID:CEFACE56-3AFC-4E50-8073-C1E70C9E838E (orca_session_id:ceface56-3afc-4e50-8073-c1e70c9e838e) (handoff) ────'
+  assert.equal(
+    title(`${head}\nSubject: 신규 워커 Claude 우선 배정\n주인 결정입니다.\n[Payload: {"a":[1]}]`),
+    '신규 워커 Claude 우선 배정'
+  )
+  // Orca가 한 줄로 이어 붙인 실제 글. Subject 뒤 본문까지 이어지므로 60자로 줄인다
+  assert.equal(
+    title(`${head} Subject: 신규 워커 Claude 우선 배정 주인 결정입니다. Claude 구독이 Codex보다 상위 요금제이므로`),
+    '신규 워커 Claude 우선 배정 주인 결정입니다. Claude 구독이 Codex보다 상위 요금제이므로'
+  )
+  assert.equal(
+    title(`[Orca: you have no live work now.]\n[Orca: Item 79 is In progress but nothing is running.]\n${head}\nSubject: 블로그 계획 재개`),
+    '블로그 계획 재개'
+  )
+  assert.equal(title(`${head}\n[Reply: msg_1]\n────────\n\n본문 첫 줄\n둘째 줄`), '본문 첫 줄')
+  assert.equal(title('[Orca: you have no live work now.] 남은 작업 정리해 줘'), '남은 작업 정리해 줘')
+  assert.equal(title(head), head.slice(0, 59) + '…')
+  assert.equal(title('그냥 요청 "──── From: X" 이런 글'), '그냥 요청 "──── From: X" 이런 글')
 })

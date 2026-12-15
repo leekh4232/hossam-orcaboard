@@ -70,9 +70,29 @@ type Chat = { id: string; title: string | null; lastAsked?: string | null }
 
 const COMPUTERS: Record<string, string> = { windows: '윈도우', mac: '맥' }
 
+/**
+ * 다른 봇·워커의 메일로 깨어난 대화는 마지막 요청이 Orca 안내와 메일 머리글로 시작한다.
+ * 안내를 건너뛰고 머리글이면 Subject를, 없으면 본문 첫 줄을 고른다.
+ * Orca가 요청 글을 한 줄로 이어 붙여 주기도 해서 줄바꿈이 없어도 같은 규칙으로 읽는다
+ */
+export function askedText(asked: string): string {
+  let rest = asked.replace(/^(\s*\[Orca:[^\]]*\])+\s*/, '')
+  const header = /^─+[ \t]*From:[^\n]*?─{2,}/.exec(rest)
+  if (header) {
+    rest = rest.slice(header[0].length)
+    const subject = /^\s*Subject:[ \t]*(.*)/.exec(rest)?.[1].trim()
+    if (subject) return subject
+    rest = rest
+      .split('\n')
+      .filter((line) => !/^\s*(\[(Payload|Reply):.*|[─-]{3,}\s*)$/.test(line))
+      .join('\n')
+  }
+  return firstLine(rest) || firstLine(asked)
+}
+
 /** 일하는 대화의 제목. 마지막 요청의 첫 줄을 줄이고, 없으면 대화 제목을 쓴다 */
 export function chatWorkTitle({ title, lastAsked }: Chat): string {
-  const asked = firstLine(lastAsked ?? '')
+  const asked = firstLine(askedText(lastAsked ?? ''))
   if (!asked) return title || '제목 없음'
   return asked.length > 60 ? `${asked.slice(0, 59)}…` : asked
 }
