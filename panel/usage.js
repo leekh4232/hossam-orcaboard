@@ -133,9 +133,8 @@ const EFFORTS = /** @type {Record<string, string>} */ ({
 export function aiLines({ computer, runners, unread }, report, now) {
   if (!runners.length) return [unread ? 'AI 확인 불가(워커를 읽지 못함)' : 'AI 확인 불가(일하는 워커 없음)']
   return runners.flatMap(({ agent, model, effort, configured }) => {
-    const known = (/** @type {string | null} */ value) => value ?? '확인 불가'
     const setting = configured ? ' (설정값)' : ''
-    const who = `AI ${agent ? aiName(agent) : '확인 불가'} · 모델 ${known(model)} · 추론 강도 ${effort ? (EFFORTS[effort] ?? effort) : '확인 불가'}${setting}`
+    const who = `[${agent ? aiName(agent) : 'AI 확인 불가'}] ${model ?? '모델 확인 불가'} / ${effort ? (EFFORTS[effort] ?? effort) : '추론 강도 확인 불가'}${setting}`
     return [who, usageLine(agent, computer, report, now)]
   })
 }

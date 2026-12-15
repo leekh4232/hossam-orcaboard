@@ -116,12 +116,12 @@ const CODEX = usage({ agent: 'codex', limits: [sessionLimit(null), { name: '주�
 
 test('카드에 일하는 AI와 그 AI의 단기 사용량을 계정 기준으로 적는다', () => {
   assert.deepEqual(aiLines(ai([runner({})]), report([CLAUDE]), NOW), [
-    'AI Claude · 모델 claude-opus-5-5 · 추론 강도 중간',
+    '[Claude] claude-opus-5-5 / 중간',
     '5시간 남은 5% · 사용량 많음(95% 사용) · 계정 기준'
   ])
   // 실제 실행값이 없어 설정값을 보이면 그렇다고 적는다.
   assert.equal(aiLines(ai([runner({ effort: null, configured: true })]), null, NOW)[0],
-    'AI Claude · 모델 claude-opus-5-5 · 추론 강도 확인 불가 (설정값)')
+    '[Claude] claude-opus-5-5 / 추론 강도 확인 불가 (설정값)')
 })
 
 test('자료가 없으면 지어내지 않고 확인 불가로 적는다', () => {
@@ -134,7 +134,7 @@ test('자료가 없으면 지어내지 않고 확인 불가로 적는다', () =>
   assert.equal(aiLines(ai([runner({ agent: 'gemini' })]), report([CLAUDE]), NOW)[1], '사용량 확인 불가')
   assert.equal(aiLines(ai([runner({})]), null, NOW)[1], '사용량 확인 불가')
   // 대화 작업은 Orca가 AI 이름만 알려 준다.
-  assert.equal(aiLines(ai([runner({ model: null, effort: null })]), null, NOW)[0], 'AI Claude · 모델 확인 불가 · 추론 강도 확인 불가')
+  assert.equal(aiLines(ai([runner({ model: null, effort: null })]), null, NOW)[0], '[Claude] 모델 확인 불가 / 추론 강도 확인 불가')
 })
 
 /** @param {Runner[]} runners @param {string | null} [computer] @returns {Board} */
