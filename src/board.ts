@@ -1,6 +1,6 @@
 // 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 답할 곳을 여는 openAsking만 예외다.
 import type { RunOrca } from './cli'
-import type { AnswerAt, Board, DoneTask, Labels, OpenTask, WaitingChat, WorkingChat } from './protocol'
+import type { Ai, AnswerAt, Board, DoneTask, Labels, OpenTask, Runner, WaitingChat, WorkingChat } from './protocol'
 import type { DispatchLink, Owners } from './detail'
 import { estimate, firstLine, minutesIn, parseSteps, WORKING, type ItemEvent } from './steps'
 
@@ -27,9 +27,15 @@ export type Item = {
 }
 
 type Workers = {
-  workers: { dispatchId: string; workspace: string | null }[]
+  workers: { dispatchId: string; workspace: string | null; liveness?: string; agent?: string | null }[]
   nextCursor?: string | null
 }
+
+/** `orchestration worker-show`의 settings. runtime이 실제 실행값, configured가 설정값이다 */
+type Settings = {
+  runtime?: { model?: string; effort?: string } | null
+  configured?: { model?: string; effort?: string } | null
+} | null
 
 type Ask = { questions?: { prompt?: string }[] }
 
@@ -56,7 +62,7 @@ export type Known = {
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 type Agents = {
-  agents: { orcaSessionId: string | null; kind: string; state: string }[]
+  agents: { orcaSessionId: string | null; kind: string; state: string; agent?: string | null }[]
   truncated?: boolean
 }
 
@@ -127,12 +133,27 @@ function answerAt(item: Item, computer: string | null): AnswerAt {
   return safe ? { kind: 'item' } : { kind: 'none' }
 }
 
+/**
+ * 워커 하나의 AI. 실제 실행값이 있으면 그것만 쓰고, 없으면 설정값임을 표시한다.
+ * @param listed worker-list의 agent(「claude/claude-opus-5-5」). AI 이름은 여기서만 안다
+ */
+export function runnerOf(listed: string | null | undefined, settings: Settings): Runner {
+  const [agent = null, model = null] = listed ? listed.split('/') : []
+  const runtime = settings?.runtime
+  if (runtime?.model) return { agent, model: runtime.model, effort: runtime.effort ?? null, configured: false }
+  const configured = settings?.configured
+  return { agent, model: configured?.model ?? model, effort: configured?.effort ?? null, configured: true }
+}
+
+const NO_AI: Ai = { computer: null, runners: [], unread: false }
+
 function openTask(
   item: Item,
   events: ItemEvent[],
   labels: Labels,
   computer: string | null,
-  now: number
+  now: number,
+  ai: Ai = { ...NO_AI, computer }
 ): OpenTask {
   const steps = parseSteps(item.description)
   return {
@@ -146,7 +167,8 @@ function openTask(
     waitsOn: item.status === 'waiting' ? (item.wait?.text ?? null) : null,
     question: item.status === 'needs_you' ? questionOf(item, events) : null,
     askedAt: item.status === 'needs_you' ? askedAt(events) : null,
-    answerAt: item.status === 'needs_you' ? answerAt(item, computer) : null
+    answerAt: item.status === 'needs_you' ? answerAt(item, computer) : null,
+    ai
   }
 }
 
@@ -184,6 +206,41 @@ export function createBoardReader(
 
   // 워커가 일한 프로젝트는 바뀌지 않으므로 한 번 찾으면 다시 묻지 않는다. 없는 워커는 null
   const projectOf = new Map<string, string | null>()
+
+  // 실제 실행값은 워커가 끝날 때까지 바뀌지 않으므로 한 번 읽으면 다시 묻지 않는다.
+  const ranWith = new Map<string, Runner>()
+
+  /** 한 컴퓨터에서 지금 일하는 워커의 dispatch id와 worker-list의 agent */
+  async function readLive(on: string[], signal?: AbortSignal) {
+    const live = new Map<string, string | null>()
+    let cursor: string | null | undefined
+    do {
+      const more = cursor ? ['--cursor', cursor] : []
+      const page = (await runOrca(['orchestration', 'worker-list', ...more, ...on], signal)) as Workers
+      for (const { dispatchId, liveness, agent } of page.workers) {
+        if (liveness === 'live') live.set(dispatchId, agent ?? null)
+      }
+      cursor = page.nextCursor
+    } while (cursor)
+    return live
+  }
+
+  /** 일하는 워커의 AI. 읽지 못한 워커는 null */
+  async function readRunner(ref: string, listed: string | null, on: string[], signal?: AbortSignal) {
+    const kept = ranWith.get(ref)
+    if (kept) return kept
+    try {
+      const shown = (await runOrca(
+        ['orchestration', 'worker-show', '--dispatch', ref, ...on],
+        signal
+      )) as { settings?: Settings }
+      const runner = runnerOf(listed, shown.settings ?? null)
+      if (!runner.configured) ranWith.set(ref, runner)
+      return runner
+    } catch {
+      return null
+    }
+  }
 
   async function findProjects(refs: Set<string>, on: string[], signal?: AbortSignal) {
     const { repos } = (await runOrca(['repo', 'list', ...on], signal)) as {
@@ -232,15 +289,17 @@ export function createBoardReader(
   async function readChats(bots: Bot[], computer: string | null, signal?: AbortSignal) {
     const server = bots[0].server
     const on = server ? ['--environment', server.on] : []
-    const found: { bot: Bot; chat: Chat; working: boolean }[] = []
+    const found: { bot: Bot; chat: Chat; working: boolean; agent: string | null }[] = []
     let complete = true
     try {
       const { agents, truncated } = (await runOrca(['agent', 'list', ...on], signal)) as Agents
       complete = !truncated
       // blocked와 waiting은 모두 사람이 필요하다는 뜻이다. 어느 쪽인지는 에이전트마다 다르다.
       const working = new Map<string, boolean>()
-      for (const { kind, state, orcaSessionId } of agents) {
+      const agentOf = new Map<string, string | null>()
+      for (const { kind, state, orcaSessionId, agent } of agents) {
         if (kind !== 'chat' || !orcaSessionId) continue
+        agentOf.set(orcaSessionId, agent ?? null)
         if (state === 'blocked' || state === 'waiting') working.set(orcaSessionId, false)
         else if (state === 'working') working.set(orcaSessionId, true)
       }
@@ -257,7 +316,9 @@ export function createBoardReader(
           else {
             for (const chat of list.value.chats) {
               const busy = working.get(chat.id)
-              if (busy !== undefined) found.push({ bot: bots[at], chat, working: busy })
+              if (busy !== undefined) {
+                found.push({ bot: bots[at], chat, working: busy, agent: agentOf.get(chat.id) ?? null })
+              }
             }
           }
         })
@@ -287,6 +348,37 @@ export function createBoardReader(
     const busyBots = new Set<string>()
     // 같은 컴퓨터의 봇들은 워커 목록을 차례로 물어, 앞에서 찾은 것을 다시 묻지 않는다.
     const asked = new Map<string, Promise<void>>()
+    // 일하는 워커는 컴퓨터마다 한 번만 읽는다. 읽지 못하면 null
+    const liveOn = new Map<string, Promise<Map<string, string | null> | null>>()
+
+    /** 열린 항목마다 일하는 AI. 워커 기록이 없는 항목에는 묻지 않는다 */
+    async function learnAis(items: Item[], on: string[], computer: string | null) {
+      const ais = new Map<string, Ai>()
+      const refs = items.filter(({ status }) => status !== 'done').flatMap(dispatches)
+      if (!refs.length) return ais
+      const key = on.join(' ')
+      if (!liveOn.has(key)) liveOn.set(key, readLive(on, signal).catch(() => null))
+      const live = await liveOn.get(key)
+      const runners = new Map<string, Runner | null>()
+      if (live) {
+        await Promise.all(
+          refs.map(async (ref) => {
+            if (live.has(ref)) runners.set(ref, await readRunner(ref, live.get(ref) ?? null, on, signal))
+          })
+        )
+      }
+      for (const item of items) {
+        const refs = dispatches(item)
+        const mine = refs.filter((ref) => runners.has(ref))
+        ais.set(item.uid, {
+          computer,
+          runners: mine.flatMap((ref) => runners.get(ref) ?? []),
+          // 워커를 맡긴 적이 없는 항목은 읽지 못한 것이 아니라 일하는 워커가 없는 것이다.
+          unread: refs.length > 0 && (!live || mine.some((ref) => runners.get(ref) === null))
+        })
+      }
+      return ais
+    }
 
     function learnProjects(items: Item[], on: string[]): Promise<void> {
       const computer = on.join(' ')
@@ -317,7 +409,10 @@ export function createBoardReader(
         list(bot, ['--status', 'done'], since, signal)
       ])
       const items = [...openItems, ...doneItems.filter((item) => (item.closedAt ?? 0) >= since)]
-      await learnProjects(items, bot.server ? ['--environment', bot.server.on] : [])
+      const [, ais] = await Promise.all([
+        learnProjects(items, bot.server ? ['--environment', bot.server.on] : []),
+        learnAis(openItems, bot.server ? ['--environment', bot.server.on] : [], computer)
+      ])
       // CLI를 항목마다 한 번씩 띄우므로 봇마다 네 개씩만 동시에 읽는다.
       const queue = items.values()
       const readEvents = async () => {
@@ -348,7 +443,7 @@ export function createBoardReader(
             tasks.set(item.uid, { task: last, item, events, on, readAt: now })
             if (computer) doneBy.get(computer)?.push(task)
           } else {
-            const task = openTask(item, events, labels, computer, now)
+            const task = openTask(item, events, labels, computer, now, ais.get(item.uid))
             open.set(item.uid, task)
             if (item.status === 'in_progress') {
               if (item.chat?.id) busyChats.add(item.chat.id)
@@ -396,14 +491,17 @@ export function createBoardReader(
       if (!complete && !(computer && offline.has(computer))) {
         chatsUnread.push(computer ?? '이 컴퓨터')
       }
-      for (const { bot, chat, working } of found) {
+      for (const { bot, chat, working, agent } of found) {
         // 항목으로 보이는 일을 대화로 한 번 더 세지 않는다.
         if (working && (busyChats.has(chat.id) || busyBots.has(bot.id))) continue
         const id = `chat:${chat.id}`
         if (!computer) openable.set(id, { botId: bot.id, chatId: chat.id, ...(working && { working }) })
         const labels = { bot: botLabel(bot.name, computer), botId: computer ? null : bot.id, projects: [] }
         const answerAt: AnswerAt = computer ? { kind: 'computer', name: computer } : { kind: 'chat' }
-        if (working) workingChats.push({ id, title: chatWorkTitle(chat), labels, answerAt })
+        // 대화는 Orca가 AI 이름만 알려 준다. 모델과 추론 강도는 모른다.
+        const runners = agent ? [{ agent, model: null, effort: null, configured: false }] : []
+        const ai = { computer, runners, unread: false }
+        if (working) workingChats.push({ id, title: chatWorkTitle(chat), labels, answerAt, ai })
         else waitingChats.push({ id, title: chat.title, labels, answerAt })
       }
     }

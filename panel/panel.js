@@ -13,13 +13,14 @@ import {
   startOfDay,
   summary
 } from './format.js'
-import { ageText, meters } from './usage.js'
+import { ageText, aiLines, meters, usageGroups } from './usage.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
 /** @typedef {import('../src/protocol').WorkingChat} WorkingChat */
 /** @typedef {import('../src/protocol').Labels} Labels */
 /** @typedef {import('../src/protocol').Board} Board */
-/** @typedef {import('../src/protocol').Usage} Usage */
+/** @typedef {import('../src/protocol').UsageReport} UsageReport */
+/** @typedef {import('../src/protocol').Ai} Ai */
 /** @typedef {import('../src/protocol').Avatar} Avatar */
 
 const STATUS = { planned: '시작 전', in_progress: '진행 중', waiting: '기다리는 중', needs_you: '' }
@@ -138,6 +139,19 @@ function fact(label, value, className = '') {
   return el('li', className, label ? `${label} ` : '', label ? el('strong', '', value) : value)
 }
 
+/** 작업을 하고 있는 AI와 그 AI의 남은 사용량 @param {Ai} ai @param {number} now */
+function drawAi(ai, now) {
+  return el('ul', 'ai', ...aiLines(ai, usage, now).map((line) => el('li', '', line)))
+}
+
+/** 진행 중인 작업에만 붙이는 회전 표시. 움직임을 줄인 설정에서는 돌지 않는다 */
+function spinner() {
+  const node = el('span', 'spinner')
+  node.setAttribute('role', 'img')
+  node.setAttribute('aria-label', '진행 중')
+  return node
+}
+
 /** @param {Board} data */
 function drawSummary(data) {
   const all = summary(data)
@@ -176,7 +190,8 @@ function drawAsking(task, now) {
     waited,
     true,
     task.question ? el('p', 'question', task.question) : null,
-    el('ul', 'facts', fact(...etaText(task, now)))
+    el('ul', 'facts', fact(...etaText(task, now))),
+    drawAi(task.ai, now)
   )
 }
 
@@ -310,7 +325,8 @@ function drawTask(task, now) {
         ? el('span', '', '여는 중')
         : steps.length
           ? el('span', '', `${Math.floor((done / steps.length) * 100)}%`)
-          : null
+          : null,
+      task.status === 'in_progress' ? spinner() : null
     ),
     el('div', 'labels', ...drawLabels(task.labels)),
     steps.length ? bar(steps) : null,
@@ -327,13 +343,14 @@ function drawTask(task, now) {
       task.lateMinutes ? fact('', `예상보다 ${duration(task.lateMinutes)} 늦음`, 'warn') : null,
       task.minutes === null ? null : fact('', `${duration(task.minutes)}째`)
     ),
+    drawAi(task.ai, now),
     drawOpened(task.id)
   )
   return onPress(box, () => void open(task.id, 'timeline', '타임라인을 열었습니다'))
 }
 
-/** 항목 없이 대화에서 일하는 봇. 누르면 그 대화를 연다 @param {WorkingChat} chat */
-function drawWorkingChat(chat) {
+/** 항목 없이 대화에서 일하는 봇. 누르면 그 대화를 연다 @param {WorkingChat} chat @param {number} now */
+function drawWorkingChat(chat, now) {
   const canOpen = chat.answerAt.kind === 'chat'
   const elsewhere = answerText(chat.answerAt)
   const title = canOpen
@@ -345,9 +362,16 @@ function drawWorkingChat(chat) {
   const box = el(
     'article',
     canOpen ? 'task openable' : 'task',
-    el('div', 'head', el('h3', '', title), opening?.id === chat.id ? el('span', '', '여는 중') : null),
+    el(
+      'div',
+      'head',
+      el('h3', '', title),
+      opening?.id === chat.id ? el('span', '', '여는 중') : null,
+      spinner()
+    ),
     el('div', 'labels', ...drawLabels(chat.labels)),
     el('ul', 'facts', fact('', '대화 작업'), fact('', '단계 기록 없음')),
+    drawAi(chat.ai, now),
     elsewhere ? el('p', 'elsewhere', elsewhere) : null,
     drawOpened(chat.id)
   )
@@ -420,16 +444,16 @@ function draw() {
   redraw(get('rest', HTMLElement), [
     el('h2', '', '남은 작업'),
     ...rest.map((task) => drawTask(task, now)),
-    ...workingChats.map(drawWorkingChat),
+    ...workingChats.map((chat) => drawWorkingChat(chat, now)),
     ...(rest.length || workingChats.length ? [] : [el('p', 'muted', '남은 작업이 없습니다')])
   ])
   drawDone(shown)
   get('board', HTMLElement).hidden = false
 }
 
-// ---------- Claude 사용량 ----------
+// ---------- AI별 남은 사용량 ----------
 
-/** 아직 읽지 않았거나 Claude를 쓰지 않는 컴퓨터면 null @type {Usage | null} */
+/** 아직 읽지 않았으면 null. 새로고침 한 번에 한 번만 읽고, 카드도 이 값을 쓴다 @type {UsageReport | null} */
 let usage = null
 let readingUsage = false
 
@@ -451,32 +475,47 @@ function ring({ percent, value }) {
   }
   const node = el('div', 'ring', svg, el('strong', '', value))
   node.setAttribute('role', 'img')
-  node.setAttribute('aria-label', percent === null ? '남은 양 모름' : `${value} 남음`)
+  node.setAttribute('aria-label', percent === null ? '남은 양 확인 불가' : `${value} 남음`)
   return node
 }
 
-function drawUsage() {
-  usageBox.hidden = !usage
-  if (!usage) return
-  const now = Date.now()
-  const age = ageText(usage, now)
-  const list = meters(usage, now).map((meter) =>
+/** @param {import('./usage.js').Meter} meter */
+function drawMeter(meter) {
+  // 고리 가운데의 숫자는 남은 비율이다. 쓴 비율로 매긴 「사용량 많음」과 헷갈리지 않게 「남은」을 붙인다.
+  const left = meter.percent === null ? '확인 불가' : `남은 ${meter.value}`
+  return el(
+    'li',
+    meter.level,
+    ring(meter),
     el(
-      'li',
-      meter.level,
-      ring(meter),
-      el(
-        'div',
-        '',
-        el('b', '', meter.name),
-        meter.word ? el('em', '', meter.word) : null,
-        el('small', '', meter.detail)
-      )
+      'div',
+      '',
+      el('b', '', `${meter.name} ${left}`),
+      meter.word ? el('em', '', meter.word) : null,
+      el('small', '', meter.detail)
     )
   )
+}
+
+function drawUsage() {
+  const groups = usage ? usageGroups(usage, board) : []
+  usageBox.hidden = !usage || (!groups.length && !usage.failed)
+  if (!usage) return
+  const now = Date.now()
   usageBox.replaceChildren(
-    el('div', 'usage-head', el('h2', '', 'Claude 남은 사용량'), el('span', 'muted', age || '이 컴퓨터')),
-    ...(list.length ? [el('ul', age ? 'meters old' : 'meters', ...list)] : [])
+    el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량'), el('span', 'muted', '이 컴퓨터')),
+    ...(groups.length ? [] : [el('p', 'muted', '사용량을 읽지 못했습니다')]),
+    ...groups.map(({ name, usage: one }) => {
+      const age = one ? ageText(one, now) : ''
+      const list = one ? meters(one, now).map(drawMeter) : []
+      const note = !one ? '확인 불가(Orca가 사용량을 주지 않음)' : list.length ? age : age || '확인 불가(값 없음)'
+      return el(
+        'div',
+        'ai-usage',
+        el('h3', '', name, el('span', 'muted', note)),
+        ...(list.length ? [el('ul', age ? 'meters old' : 'meters', ...list)] : [])
+      )
+    })
   )
 }
 
@@ -491,6 +530,8 @@ async function refreshUsage() {
   }
   readingUsage = false
   drawUsage()
+  // 카드의 사용량도 같은 값을 쓴다.
+  draw()
 }
 // 자동 새로고침을 꺼 두어도 풀리는 시각이 지난 값이 지금 값처럼 남지 않게, 읽지 않고 다시 그리기만 한다.
 setInterval(drawUsage, 30_000)
@@ -520,6 +561,8 @@ async function refresh() {
     readAt.textContent = `${clock(board.readAt)} 갱신`
     problem.hidden = true
     draw()
+    // 일하는 AI가 바뀌면 사용량 묶음도 바뀐다.
+    drawUsage()
     void loadAvatars(board)
   } catch (error) {
     // 마지막으로 읽은 화면은 그대로 두고 언제 것인지 알린다.

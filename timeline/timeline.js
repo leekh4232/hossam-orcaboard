@@ -549,6 +549,19 @@ function show(next) {
   })
 }
 
+// 탭이 닫히면 Orca가 이 요청을 끊고, worker는 그것으로 탭이 닫힌 것을 안다. 끝나면 다시 건다.
+async function hold() {
+  for (;;) {
+    const held = await orca.plugin.request('task.hold', null, { timeoutMs: 120_000 }).then(
+      () => true,
+      () => false
+    )
+    // worker가 다시 켜지는 때처럼 바로 실패하면 잠시 쉬었다 건다.
+    if (!held) await new Promise((resolve) => setTimeout(resolve, 5000))
+  }
+}
+void hold()
+
 orca.document?.onDidChange(({ content }) => show(content.kind === 'text' ? content.text.trim() : ''))
 orca.plugin.on('task.changed', (change) => show(change.id))
 

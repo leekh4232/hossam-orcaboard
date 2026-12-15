@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { createBoardReader, openAsking, weekStart, writtenProjects, type Asking } from './board'
+import { createBoardReader, openAsking, runnerOf, weekStart, writtenProjects, type Asking } from './board'
 import { openCommand } from './cli'
 
 const NOW = new Date(2026, 11, 16, 15, 0).getTime() // 수요일
@@ -29,7 +29,14 @@ function item(number: number, status: string, more: Record<string, unknown> = {}
 const local = { id: 'b1', name: '팀장' }
 const remote = { id: 'b2', name: '비서', server: { name: 'windows', on: 'windows' } }
 
-function fakeOrca(options: { roster?: unknown; open?: unknown[]; done?: unknown[]; remote?: () => unknown; workers?: unknown }) {
+function fakeOrca(options: {
+  roster?: unknown
+  open?: unknown[]
+  done?: unknown[]
+  remote?: () => unknown
+  workers?: unknown
+  shows?: Record<string, unknown>
+}) {
   const calls: string[] = []
   const run = async (args: string[]) => {
     const line = args.join(' ')
@@ -41,6 +48,11 @@ function fakeOrca(options: { roster?: unknown; open?: unknown[]; done?: unknown[
     if (line.startsWith('orchestration worker-list')) {
       if (options.workers instanceof Error) throw options.workers
       return options.workers ?? { workers: [] }
+    }
+    if (line.startsWith('orchestration worker-show')) {
+      const shown = options.shows?.[args[3]]
+      if (!shown || shown instanceof Error) throw shown ?? new Error('없음')
+      return shown
     }
     if (line.startsWith('bot item list')) {
       return { items: line.includes('--status done') ? (options.done ?? []) : (options.open ?? []) }
@@ -134,7 +146,7 @@ test('바뀌지 않은 항목의 기록은 다시 읽지 않고, 읽기 명령�
   await read(NOW)
   await read(NOW + 30_000)
   assert.equal(calls.filter((call) => call.startsWith('bot item show')).length, 1)
-  assert.ok(calls.every((call) => /^(bot (list|item list|item show)|agent list|repo list|orchestration worker-list)\b/.test(call)))
+  assert.ok(calls.every((call) => /^(bot (list|item list|item show)|agent list|repo list|orchestration worker-(list|show))\b/.test(call)))
 })
 
 const worker = (ref: string) => ({ kind: 'dispatch', ref })
@@ -160,7 +172,62 @@ test('워커가 일한 프로젝트를 찾고, 한 번 찾으면 다시 묻지 �
     assert.deepEqual(open[1].labels.projects, [])
     assert.deepEqual(done[0].labels, { bot: '팀장', botId: 'b1', projects: ['old-app'] })
   }
-  assert.equal(calls.filter((call) => call.startsWith('orchestration')).length, 1)
+  // 프로젝트는 다시 묻지 않는다. 워커 목록은 지금 일하는 워커를 알려고 새로 읽을 때마다 한 번씩 읽는다.
+  assert.equal(calls.filter((call) => call.startsWith('repo list')).length, 1)
+  assert.equal(calls.filter((call) => call.startsWith('orchestration worker-list')).length, 3)
+})
+
+test('작업마다 지금 일하는 워커의 AI를 실제 실행값으로 알리고, 없거나 읽지 못하면 비워 둔다', async () => {
+  const live = (dispatchId: string, agent: string) => ({ dispatchId, workspace: null, liveness: 'live', agent })
+  const options = {
+    open: [
+      item(1, 'in_progress', { links: [worker('c1'), worker('c0')] }),
+      item(2, 'in_progress', { links: [worker('c2')] }),
+      item(3, 'planned'),
+      item(4, 'in_progress', { links: [worker('c4')] })
+    ],
+    workers: {
+      workers: [
+        live('c1', 'claude/claude-opus-5-5'),
+        { dispatchId: 'c0', workspace: null, liveness: 'exited' },
+        live('c2', 'codex/gpt-5'),
+        live('c4', 'claude/claude-opus-5-5')
+      ]
+    },
+    shows: {
+      // 설정과 실제가 다르면 실제 실행값을 쓴다.
+      c1: { settings: { configured: { model: 'claude-sonnet-5-5' }, runtime: { model: 'claude-opus-5-5', effort: 'high' } } },
+      c2: { settings: { configured: { model: 'gpt-5' } } },
+      c4: new Error('읽지 못함')
+    } as Record<string, unknown>
+  }
+  const { run, calls } = fakeOrca(options)
+  const read = createBoardReader(run)
+  const { open } = await read(NOW)
+  assert.deepEqual(open.map(({ ai }) => ai), [
+    { computer: null, runners: [{ agent: 'claude', model: 'claude-opus-5-5', effort: 'high', configured: false }], unread: false },
+    { computer: null, runners: [{ agent: 'codex', model: 'gpt-5', effort: null, configured: true }], unread: false },
+    { computer: null, runners: [], unread: false },
+    { computer: null, runners: [], unread: true }
+  ])
+  // 실제 실행값은 다시 묻지 않는다.
+  await read(NOW + 30_000)
+  assert.equal(calls.filter((call) => call.includes('worker-show --dispatch c1')).length, 1)
+  assert.equal(calls.filter((call) => call.includes('worker-show --dispatch c2')).length, 2)
+  // 워커 목록을 읽지 못하면 일하는 AI를 짐작하지 않는다.
+  const broken = fakeOrca({ ...options, workers: new Error('끊김') })
+  const { open: unread } = await createBoardReader(broken.run)(NOW)
+  assert.deepEqual(unread[0].ai, { computer: null, runners: [], unread: true })
+  assert.deepEqual(unread[2].ai, { computer: null, runners: [], unread: false })
+})
+
+test('워커 목록의 AI 이름과 실행값을 나누어 읽는다', () => {
+  assert.deepEqual(runnerOf('claude/claude-opus-5-5', null), {
+    agent: 'claude', model: 'claude-opus-5-5', effort: null, configured: true
+  })
+  assert.deepEqual(runnerOf(null, { runtime: { model: 'm', effort: 'low' } }), {
+    agent: null, model: 'm', effort: 'low', configured: false
+  })
 })
 
 test('설명에 적은 프로젝트를 먼저 쓴다', async () => {
@@ -185,7 +252,7 @@ test('프로젝트를 찾지 못해도 작업은 보이고, 다음에 다시 묻
   const read = createBoardReader(run)
   assert.equal((await read(NOW)).open.length, 1)
   await read(NOW + 30_000)
-  assert.equal(calls.filter((call) => call.startsWith('orchestration')).length, 2)
+  assert.equal(calls.filter((call) => call.startsWith('repo list')).length, 2)
 })
 
 test('다른 컴퓨터의 봇에는 컴퓨터 이름을 붙인다', async () => {
@@ -352,6 +419,7 @@ const agent = (id: string | null, state: string, kind = 'chat') => ({
   orcaSessionId: id,
   kind,
   state,
+  agent: 'claude',
   workspace: '팀장',
   title: '팀장'
 })
@@ -469,13 +537,15 @@ test('항목 없이 일하는 봇의 대화는 대화 작업으로 넣고, 마�
       id: 'chat:c3',
       title: '남은 작업에 비서실장도 보이게 해 줘',
       labels: { bot: '팀장', botId: 'b1', projects: [] },
-      answerAt: { kind: 'chat' }
+      answerAt: { kind: 'chat' },
+      ai: { computer: null, runners: [{ agent: 'claude', model: null, effort: null, configured: false }], unread: false }
     },
     {
       id: 'chat:w1',
       title: '설치',
       labels: { bot: '비서(윈도우)', botId: null, projects: [] },
-      answerAt: { kind: 'computer', name: '윈도우' }
+      answerAt: { kind: 'computer', name: '윈도우' },
+      ai: { computer: '윈도우', runners: [{ agent: 'claude', model: null, effort: null, configured: false }], unread: false }
     }
   ])
   assert.deepEqual(board.waitingChats.map(({ id }) => id), ['chat:c1'])

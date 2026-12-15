@@ -271,6 +271,19 @@ dl dt,
 .critical :is(strong, em, small) {
   color: var(--level);
 }
+/* AI마다 한 묶음. 값이 없는 AI도 이름과 「확인 불가」를 보인다. */
+.ai-usage h3 {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 10px;
+  margin: 12px 0 6px;
+  font-size: 12px;
+}
+.ai-usage h3 span {
+  font-weight: 400;
+}
 
 .task {
   padding: 11px 12px;
@@ -342,6 +355,41 @@ dl dt,
 .head span {
   flex: none;
   font-variant-numeric: tabular-nums;
+}
+/* 진행 중 표시. 제목 오른쪽에 자기 자리를 차지해 제목과 진행률을 가리지 않는다. */
+.head:has(.spinner) h3 {
+  flex: 1;
+}
+.spinner {
+  align-self: flex-start;
+  margin-top: 3px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid color-mix(in srgb, var(--now) 30%, transparent);
+  border-top-color: var(--now);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* 움직임을 줄인 설정에서는 돌지 않는 점으로 보인다. */
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+    border-color: var(--now);
+    background: radial-gradient(circle, var(--now) 0 2px, transparent 2.5px);
+  }
+}
+/* 작업을 하고 있는 AI와 그 AI의 남은 사용량 */
+.ai {
+  margin-top: 6px;
+  list-style: none;
+  font-size: 12px;
+  color: var(--orca-muted-foreground);
+  overflow-wrap: anywhere;
 }
 @media (min-width: 560px) {
   dl {

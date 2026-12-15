@@ -27,13 +27,26 @@ function accounts(claude: Record<string, unknown> | null) {
   }
 }
 const USAGE = {
+  agent: 'claude',
   updatedAt: READ,
   failed: false,
-  session: { used: 19, resetsAt: new Date(2026, 11, 15, 0, 10).getTime() },
-  weekly: { used: 55, resetsAt: null },
-  fableWeekly: null,
+  limits: [
+    { name: '5시간', kind: 'session', window: { used: 19, resetsAt: new Date(2026, 11, 15, 0, 10).getTime() } },
+    { name: '주간', kind: 'weekly', window: { used: 55, resetsAt: null } }
+  ],
   extra: { spent: 91.4, limit: 100, currency: 'USD' }
 }
+const CODEX = {
+  provider: 'codex',
+  session: null,
+  weekly: { usedPercent: 11, windowMinutes: 10080, resetsAt: null },
+  monthly: null,
+  updatedAt: READ,
+  error: null,
+  status: 'ok',
+  usageMetadata: { readingAccount: { accountId: 'secret-id' } }
+}
+const report = (...ais: unknown[]) => ({ failed: false, ais })
 
 test('필요한 숫자만 보내고 계정 정보는 보내지 않는다', async () => {
   const calls: string[] = []
@@ -41,7 +54,7 @@ test('필요한 숫자만 보내고 계정 정보는 보내지 않는다', async
     calls.push(args.join(' '))
     return accounts({})
   })()
-  assert.deepEqual(usage, USAGE)
+  assert.deepEqual(usage, report(USAGE))
   assert.ok(!JSON.stringify(usage).includes('secret'))
   assert.deepEqual(calls, ['account list'])
 })
@@ -50,10 +63,32 @@ test('꺼진 추가 사용은 빼고, 모양이 다른 값은 없는 값으로 �
   const usage = await createUsageReader(async () =>
     accounts({ session: { usedPercent: 'secret' }, extraUsage: { enabled: false, spent: 1 } })
   )()
-  assert.deepEqual(usage, { ...USAGE, session: null, extra: null })
+  const limits = [{ ...USAGE.limits[0], window: null }, USAGE.limits[1]]
+  assert.deepEqual(usage, report({ ...USAGE, limits, extra: null }))
 })
 
-test('Claude를 쓰지 않는 컴퓨터에는 보낼 것이 없다', async () => {
+test('여러 AI를 따로 보내고, 한 AI에 없는 기간은 그 칸만 비운다', async () => {
+  const fable = { usedPercent: 21, windowMinutes: 10080, resetsAt: null }
+  const answer = accounts({ fableWeekly: fable })
+  const usage = await createUsageReader(async () => ({
+    ...answer,
+    rateLimits: { ...answer.rateLimits, codex: CODEX, gemini: { session: null, status: 'unavailable' } }
+  }))()
+  const claude = { ...USAGE, limits: [...USAGE.limits, { name: 'Fable 주간', kind: 'model', window: { used: 21, resetsAt: null } }] }
+  const codex = {
+    agent: 'codex',
+    updatedAt: READ,
+    failed: false,
+    limits: [
+      { name: '5시간', kind: 'session', window: null },
+      { name: '주간', kind: 'weekly', window: { used: 11, resetsAt: null } }
+    ],
+    extra: null
+  }
+  assert.deepEqual(usage, report(claude, codex))
+})
+
+test('쓰지 않는 AI는 보내지 않고, 아무 AI도 없으면 빈 목록이다', async () => {
   const none = { session: null, weekly: null, extraUsage: null }
   for (const claude of [
     null,
@@ -61,7 +96,7 @@ test('Claude를 쓰지 않는 컴퓨터에는 보낼 것이 없다', async () =>
     { ...none, status: 'fetching', updatedAt: 0 },
     { ...none, status: 'error', usageMetadata: { failureKind: 'missing-credentials' } }
   ]) {
-    assert.equal(await createUsageReader(async () => accounts(claude))(), null)
+    assert.deepEqual(await createUsageReader(async () => accounts(claude))(), report())
   }
 })
 
@@ -69,7 +104,7 @@ test('Orca가 새 값을 받지 못하면 남은 값과 실패를 함께 알리�
   const kept = await createUsageReader(async () =>
     accounts({ status: 'error', error: 'secret@example.com' })
   )()
-  assert.deepEqual(kept, { ...USAGE, failed: true })
+  assert.deepEqual(kept, report({ ...USAGE, failed: true }))
 })
 
 test('명령이 실패하면 마지막 값을 실패와 함께 보낸다', async () => {
@@ -77,16 +112,15 @@ test('명령이 실패하면 마지막 값을 실패와 함께 보낸다', async
     throw new Error('secret')
   }
   const read = createUsageReader(async () => answer())
-  const empty = { updatedAt: null, failed: true, session: null, weekly: null, fableWeekly: null, extra: null }
-  assert.deepEqual(await read(), empty)
+  assert.deepEqual(await read(), { failed: true, ais: [] })
   const fail = answer
   answer = () => accounts({})
   await read()
   answer = fail
-  assert.deepEqual(await read(), { ...USAGE, failed: true })
-  // Claude를 쓰지 않는 컴퓨터로 알고 있으면 한 번 실패했다고 자리를 차지하지 않는다.
+  assert.deepEqual(await read(), { failed: true, ais: [{ ...USAGE, failed: true }] })
+  // 쓰는 AI가 없는 컴퓨터로 알고 있으면 실패해도 빈 목록이다.
   answer = () => accounts(null)
   await read()
   answer = fail
-  assert.equal(await read(), null)
+  assert.deepEqual(await read(), { failed: true, ais: [] })
 })

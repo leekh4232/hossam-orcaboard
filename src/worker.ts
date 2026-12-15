@@ -10,7 +10,7 @@ import { findAssets, openUrl, runOrca } from './cli'
 import { createComeback } from './comeback'
 import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { createFinder } from './find'
-import { currentPlace, findPluginKey, goTo, type Place } from './tab'
+import { createCloseWatch, currentPlace, findPluginKey, goTo, type Place } from './tab'
 import { createUsageReader } from './usage'
 import { countSpending, type Files } from './spending'
 
@@ -106,6 +106,20 @@ export default function activate(orca: OrcaWorkerApi): void {
     return null
   })
   orca.panels.handle('task.canReturn', () => cameFrom !== null)
+  // 탭을 닫으면 빈 탭 폴더 작업 공간이 남으므로 보던 곳으로 돌아간다. 돌아가지 못해도 알릴 화면이 없어 기록만 남긴다.
+  const watchClose = createCloseWatch({
+    run: runOrca,
+    tabFolder: TAB_FOLDER,
+    back: async () => {
+      if (cameFrom) await goTo(cameFrom, runOrca, openUrl)
+    }
+  })
+  orca.panels.handle('task.hold', (_input, { signal }) =>
+    watchClose(signal).catch((error) => {
+      orca.log(`탭을 닫은 뒤 보던 화면으로 돌아가지 못함: ${error}`)
+      return null
+    })
+  )
   orca.panels.handle('task.return', async () => {
     if (!cameFrom) throw new Error('돌아갈 화면을 모릅니다')
     await goTo(cameFrom, runOrca, openUrl)

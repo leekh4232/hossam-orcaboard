@@ -33,6 +33,7 @@ const task = (more) => ({
   question: null,
   askedAt: null,
   answerAt: null,
+  ai: { computer: null, runners: [], unread: false },
   ...more
 })
 
@@ -169,7 +170,13 @@ test('항목이 아닌 답 대기는 기다리는 수에만 넣고, 필터를 �
 
 test('일하는 대화는 남은 작업 수에 넣고, 진행률과 예상 시각은 단계 없는 작업처럼 뺀다', () => {
   /** @param {string} id @param {string} bot @returns {import('../src/protocol').WorkingChat} */
-  const chat = (id, bot) => ({ id, title: '일', labels: labels(bot), answerAt: { kind: 'chat' } })
+  const chat = (id, bot) => ({
+    id,
+    title: '일',
+    labels: labels(bot),
+    answerAt: { kind: 'chat' },
+    ai: { computer: null, runners: [], unread: false }
+  })
   const board = { ...mixed, workingChats: [chat('x', '팀장'), chat('y', '조교')] }
   const now = summary(board)
   const before = summary(mixed)

@@ -40,6 +40,7 @@ export type OpenTask = {
   askedAt: number | null
   /** 답을 기다리는 일이 아니면 null */
   answerAt: AnswerAt | null
+  ai: Ai
 }
 
 export type DoneTask = {
@@ -65,6 +66,7 @@ export type WorkingChat = {
   title: string
   labels: Labels
   answerAt: AnswerAt
+  ai: Ai
 }
 
 export type OfflineComputer = {
@@ -93,19 +95,46 @@ export type Avatar = { image: string } | { emoji: string }
 /** 쓴 비율(0~100)과 풀리는 시각 */
 export type UsageWindow = { used: number; resetsAt: number | null }
 
-/** 이 컴퓨터의 Claude 계정 사용량. 계정을 알아볼 수 있는 값은 넣지 않는다 */
+/** 한 기간의 제한. kind가 session이면 단기 제한(보통 5시간)이고, model이면 그 모델만의 제한이다 */
+export type UsageLimit = {
+  name: string
+  kind: 'session' | 'weekly' | 'model' | 'monthly'
+  /** Orca가 값을 주지 않았으면 null */
+  window: UsageWindow | null
+}
+
+/** 이 컴퓨터의 한 AI 계정 사용량. 계정을 알아볼 수 있는 값은 넣지 않는다 */
 export type Usage = {
+  /** Orca가 부르는 AI 이름(claude, codex 등) */
+  agent: string
   /** Orca가 값을 받은 시각. 읽은 적이 없으면 null */
   updatedAt: number | null
   /** 이번에 새 값을 읽지 못함. 나머지는 마지막으로 읽은 값이다 */
   failed: boolean
-  session: UsageWindow | null
-  weekly: UsageWindow | null
-  /** Fable 모델만의 주간 제한 */
-  fableWeekly: UsageWindow | null
+  limits: UsageLimit[]
   /** 제한을 넘은 뒤의 추가 요금. 꺼져 있으면 null */
   extra: { spent: number | null; limit: number | null; currency: string } | null
 }
+
+/** 이 컴퓨터에서 쓰는 AI들의 사용량. failed는 명령 자체가 실패했다는 뜻이다 */
+export type UsageReport = { failed: boolean; ais: Usage[] }
+
+/** 작업을 실제로 하고 있는 AI 하나. Orca가 알려 준 값만 담고, 모르면 null이다 */
+export type Runner = {
+  /** Orca가 부르는 AI 이름(claude, codex 등) */
+  agent: string | null
+  model: string | null
+  /** 추론 강도(low, medium, high 등) */
+  effort: string | null
+  /** 실제 실행값이 없어 설정값을 담았으면 true */
+  configured: boolean
+}
+
+/**
+ * 작업을 하고 있는 AI. runners가 비었으면 일하는 워커가 없거나 읽지 못한 것이다(unread가 true면 읽지 못함).
+ * computer는 다른 컴퓨터의 작업일 때 그 이름이다. 그 컴퓨터의 사용량은 읽지 못하므로 이 컴퓨터 값을 붙이지 않는다
+ */
+export type Ai = { computer: string | null; runners: Runner[]; unread: boolean }
 
 export type Outcome = 'running' | 'succeeded' | 'failed' | 'stopped'
 
@@ -186,8 +215,8 @@ declare module 'orca' {
     'board.read': { input: null; output: Board }
     /** 봇마다 한 번만 묻는다. 그림을 찾지 못하면 null */
     'avatar.read': { input: { id: string }; output: Avatar | null }
-    /** Claude를 쓰지 않는 컴퓨터면 null */
-    'usage.read': { input: null; output: Usage | null }
+    /** 이 컴퓨터에서 쓰는 AI가 없으면 ais가 빈 목록 */
+    'usage.read': { input: null; output: UsageReport }
     /** 작업의 요약과 타임라인. 마지막으로 읽은 현황이 오래됐으면 현황부터 다시 읽는다 */
     'task.read': { input: { id: string }; output: TaskDetail }
     /** 대화 기록 파일을 훑으므로 탭을 열 때와 누를 때만 부른다 */
@@ -197,6 +226,8 @@ declare module 'orca' {
     /** 탭에서 보기 전의 화면으로 돌아간다. 돌아갈 곳을 모르면 canReturn이 false다 */
     'task.return': { input: null; output: null }
     'task.canReturn': { input: null; output: boolean }
+    /** 탭이 열려 있는 동안 걸어 두는 요청. 탭이 닫혀 끊기면 탭을 열기 전에 보던 곳으로 돌아간다. 100초마다 끝나므로 다시 건다 */
+    'task.hold': { input: null; output: null }
     /** 답을 기다리는 항목의 카드나 기다리는 대화를 Orca 화면에 연다. 실패하면 까닭을 던진다 */
     'asking.open': { input: { id: string }; output: null }
   }
