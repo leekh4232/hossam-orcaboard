@@ -157,6 +157,8 @@ dd { margin-top: 6px; color: var(--soft); }
 .ways { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px clamp(32px, 5vw, 64px); margin-top: 44px; }
 .ways p { margin-top: 6px; }
 .ways code { white-space: nowrap; }
+.upgrade { margin-top: 40px; max-width: 72ch; }
+.install .upgrade p { color: #d8f0e1; margin-top: 6px; }
 
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 40px; padding-block: 40px 56px; font-size: 0.95rem; color: var(--soft); }
 footer ul { display: flex; flex-wrap: wrap; gap: 8px 24px; }

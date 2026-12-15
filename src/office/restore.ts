@@ -54,7 +54,7 @@ export type LocalState = {
   plugins: RawPlugin[]
   tools: BackupTool[]
   connectors: BackupConnector[]
-  /** 이 컴퓨터의 guides.json 경로(~/.orca/hossam-office-manager/guides.json) */
+  /** 이 컴퓨터의 guides.json 경로(~/.orca/hossam-orcaboard/guides.json) */
   guidesPath: string
 }
 

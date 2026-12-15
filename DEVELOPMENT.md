@@ -31,6 +31,7 @@
 - 백업 폴더 기억(0.8.7): 패널의 `backup.export`가 성공하면 쓴 폴더(`~`를 푼 전체 경로)를 설정 `backupDir`에 씀. 설정이 이미 같은 폴더를 가리키면(`~` 풀이 포함) 쓰지 않음. 바꿨으면 결과 둘째 줄에 「이 폴더를 백업 폴더로 저장했습니다」를 줌(그래서 출력이 `Outcome[]`). `backup.setDir`처럼 설정만 바꾸고 변경 기록에는 따로 남기지 않음. `backup.previewExport`, `backup.browse`, 자동 내보내기는 설정을 바꾸지 않음. 0.8.6까지는 설정이 비어 있을 때만 처음 내보낸 폴더를 남겼음
 - 경로 칸 배치(0.8.7): 내보내기·가져오기의 경로 칸이 한 줄을 다 쓰고 「찾아보기」「미리보기」「비교」는 아래 줄에 둠. 좁은 패널에서 긴 경로 끝이 잘려 보였음
 - zip 백업(0.8.8): 내보내기(패널·자동)가 폴더 대신 zip 파일 하나를 만듦. 아래 「백업 zip」
+- 남은 HOM 이름 바꿈(0.8.9): 자료 폴더 `~/.orca/hossam-orcaboard/`(아래 「자료 폴더」), SOUL.md 구간 표시 `<!-- 사무실 지침 시작·끝 -->`(아래 「SOUL.md 지침 구간」), 설정 「백업 폴더」 예시 글 `~/Dropbox/orcaboard-backups`
 - 차이 상자(0.8.7): 줄 앞 표시(`-`·`+`)와 본문 사이를 한 칸 띄움. 본문이 `- `로 시작하면 「--」「+-」처럼 붙어 보였음
 - 변경 기록 모양(0.8.7): 「되돌림」 표시가 좁은 폭에서 줄어 글자가 꺾이며 원처럼 늘어나던 것을 줄바꿈 없이 줄 가운데에 둠. 제목 옆 안내 문장은 좁은 폭에서 잘려 제목 아래 줄로 옮기고, 끊겨 있던 글을 「사무실 관리 탭에서 바꾼 것을 최근 순으로 보입니다. 되돌리기는 바꾸기 전 값으로 돌립니다.」로 끝맺음
 - 알 수 없는 값(0.8.2): 카드와 워커 줄은 「AI 확인 불가」, 「예상 시각 없음」, 「단계 기록 없음」 같은 자리 채움 글을 쓰지 않고 그 줄이나 칸을 뺌. 맨 위 요약의 설명 글은 그대로 둠
@@ -162,7 +163,7 @@
 - 「찾은 백업」(`listBundles`): 백업 폴더 안의 `orcaboard-backup-*.zip`과 옛 `hom-backup-*` 폴더. zip은 파일 끝의 목록과 `manifest.json` 항목만 범위로 읽어(`Fs.readPart`) 동기화 폴더의 큰 파일을 통째로 읽지 않음
 - 옛 백업(0.8.7까지의 `hom-backup-*` 폴더)은 계속 목록에 보이고 비교·복원됨. 옛 백업을 지우거나 이름을 바꾸거나 zip으로 바꾸지 않음
 - 0.8.8이 만든 zip은 0.8.7 이하에서 가져오지 못함(0.8.7은 폴더만 읽음)
-- 복구 지점(`~/.orca/hossam-office-manager/restore-points/<컴퓨터>-<YYYYMMDD-HHMM>-<id>/`)은 내보내기가 아니라 전처럼 폴더로 남김. 되돌리기가 그 폴더의 파일을 읽음
+- 복구 지점(`~/.orca/hossam-orcaboard/restore-points/<컴퓨터>-<YYYYMMDD-HHMM>-<id>/`)은 내보내기가 아니라 전처럼 폴더로 남김. 되돌리기가 그 폴더의 파일을 읽음
 
 ### 백업·복원 찾아보기
 
@@ -175,15 +176,17 @@
 
 ### 지침 문안과 조직 정책
 
-- 사람마다 다른 자료라 코드에 넣지 않고 `~/.orca/hossam-office-manager/guides.json`에서 읽음(`src/office/profile.ts`). 저장소에 넣지 않음
+- 사람마다 다른 자료라 코드에 넣지 않고 `~/.orca/hossam-orcaboard/guides.json`에서 읽음(`src/office/profile.ts`). 저장소에 넣지 않음
 - 모양: `sections`(절마다 `title`, 비서실장용 `chief`, 팀장용 `lead` 줄 목록. `{warn5h}`, `{warnWeekly}`, `{workerLimit}`는 설정값으로 바뀜. 워커 기준이 0이면 `{workerLimit}`이 든 줄은 빠짐)와 `policy`(`notes`: 백업의 `office.json`과 `org.json`에 남길 정책 메모. 화면에는 보이지 않음). 0.8.6까지 쓰던 `policy.chiefAgent`·`automationAgent`는 0.8.7부터 읽지 않음. 파일에 남아 있어도 오류 없이 무시하고 파일은 고치지 않음
 - 역할은 봇 이름으로 가름: 「비서실장」이 들어가면 비서실장, 「팀장」이 들어가면 팀장
 - 파일이 없으면 지침은 일반 예시 문안임. 이때 봇 상세에서 지침을 다른 역할로 바꾸면, 이미 있는 지침 구간을 예시 문안으로 덮지 않고 저장 줄에 까닭을 보임(구간이 없던 SOUL.md에 더하기와 「없음」은 됨)
-- 백업에는 `settings/guides.json`으로 담고, 복원할 때는 그 컴퓨터의 `~/.orca/hossam-office-manager/guides.json`(Windows는 `%USERPROFILE%\.orca\hossam-office-manager\guides.json`)에 씀. 바꾸기 전 파일은 복구 지점에 남기고 되돌리기로 돌림(0.8.0)
+- 백업에는 `settings/guides.json`으로 담고, 복원할 때는 그 컴퓨터의 `~/.orca/hossam-orcaboard/guides.json`(Windows는 `%USERPROFILE%\.orca\hossam-orcaboard\guides.json`)에 씀. 바꾸기 전 파일은 복구 지점에 남기고 되돌리기로 돌림(0.8.0)
 
 ### SOUL.md 지침 구간
 
-- `<!-- HOM 지침 시작 -->` ~ `<!-- HOM 지침 끝 -->` 구간만 넣고 바꿈. 표시는 HOM 때와 같아 이미 넣은 봇에서 그대로 쓰임
+- `<!-- 사무실 지침 시작 -->` ~ `<!-- 사무실 지침 끝 -->` 구간만 넣고 바꿈(0.8.9). 쓸 때는 늘 이 표시로 씀
+- 읽을 때는 0.8.8까지의 옛 표시 `<!-- HOM 지침 시작 -->` ~ `<!-- HOM 지침 끝 -->`도 알아봄(`soul.ts`의 `OLD_START`·`OLD_END`, 패널 `view.js`의 `splitSoul`). 새·옛 표시를 합쳐 시작 하나·끝 하나여야 구간으로 봄. 옛 표시만 다른 구간은 바뀐 것으로 치지 않음(`refreshNotice`)
+- 0.8.9가 처음 켜질 때 한 번(저장소 `soulMarkers`) 모든 봇의 SOUL.md에서 옛 표시 두 줄만 새 표시로 바꿈(`renameMarkers`). 구간 안팎의 글은 한 글자도 바꾸지 않음. 바꾸기 전 원본은 SOUL.md를 바꿀 때처럼 `backups/soul/`과 변경 기록(`soul-markers`, 되돌리지 않음)에 남김. 옛 표시가 없거나, SOUL.md가 없거나, 표시가 한 쌍이 아니거나, 쓰지 못하면 건너뛰고 까닭을 로그에 남김. 두 번 해도 결과가 같음
 - 구간 첫 줄 안내는 「hossam-orcaboard 조직 탭에서 봇을 눌러 바꾸세요」. HOM이 넣은 옛 안내는 안내만 다르면 바뀐 것으로 치지 않고, 그 봇의 SOUL.md나 지침을 저장할 때 함께 새 안내로 바뀜
 
 ### 봇 상세 0.8.0
@@ -221,8 +224,17 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - 플러그인 저장소와 설정은 플러그인 key마다 따로라(`<사용자 자료>/plugins-data/<key>/storage.json`, `settings.json`) 처음 켤 때 한 번 가져옴(`src/office/import.ts`). `*.hossam-office-manager` 폴더 가운데 가장 최근에 쓴 것을 읽음
 - 가져오는 것: 저장소의 변경 기록(`journal`), 봇 모델 기록, 모델 목록, 알림 상태, 자동 내보내기 시각 등 모든 키(마지막으로 본 탭 `tab`은 뺌), 설정에서 바꾼 값(경고 기준·보호 목록·백업 폴더 등)
 - 이미 값이 있는 키는 덮어쓰지 않고, HOM 파일은 읽기만 함. 가져온 결과는 저장소 `officeImport`에 남기고 다시 가져오지 않음. 그 뒤 HOM에서 바꾼 것은 이 플러그인에 보이지 않음
-- 파일 자료(`~/.orca/hossam-office-manager/`의 날짜별 기록 `journal/*.jsonl`, `org.json`, 복구 지점, SOUL.md 원본 사본)는 같은 폴더를 그대로 씀
+- 파일 자료(날짜별 기록 `journal/*.jsonl`, `org.json`, 복구 지점, SOUL.md 원본 사본)는 HOM이 쓰던 `~/.orca/hossam-office-manager/`를 0.8.8까지 그대로 썼고, 0.8.9부터 `~/.orca/hossam-orcaboard/`로 옮겨 씀(아래 「자료 폴더」)
 - 가져오기가 끝날 때까지 사무실 쪽의 저장소·설정 읽기는 기다림(`afterImport`). 요청 처리기는 바로 등록함
+
+### 자료 폴더
+
+- `~/.orca/hossam-orcaboard/`(0.8.9). 이름은 `src/office/datadir.ts`의 `DATA_DIR_NAME` 한 곳에만 있고, 워커는 `settleDataDir`가 정한 폴더만 씀(기록 파일, `org.json`, `guides.json`, 복구 지점, `backups/soul/`)
+- 처음 켤 때 한 번 옮김. 옛 폴더(`hossam-office-manager`)만 있으면 이름 바꾸기(rename) 한 번으로 통째로 옮김. 새 폴더만 있거나 둘 다 없으면 아무것도 하지 않음
+- 둘 다 있을 때: 새 폴더에 플러그인이 쓰는 이름(`guides.json`, `journal`, `org.json`, `backups`, `restore-points`)이 하나도 없고 옛 폴더 항목 이름이 새 폴더와 하나도 겹치지 않으면(대소문자 무시) 옛 폴더 항목을 하나씩 옮기고, 새 폴더에 원래 있던 다른 파일은 읽지도 바꾸지도 않음. 겹치면 아무것도 옮기지 않고 새 폴더를 쓰며 알림
+- 옮기기 직전마다 대상 이름이 없는지 다시 확인해 덮어쓰지 않음. 하나라도 실패하면 이미 옮긴 항목을 옛 폴더로 되돌리고 옛 폴더를 씀. 옛 폴더는 완전히 비었을 때만 지움(`rmdir`, 안까지 한꺼번에 지우지 않음)
+- 옮겼거나, 옛 폴더가 남았거나, 옮기지 못했으면 로그와 변경 기록(`data-move`, 같은 알림은 한 번)에 남김. 옛 폴더가 남았거나 옮기지 못했으면 변경 기록 탭 아래 알림 상자로도 보임(`data.info`)
+- 0.8.8까지의 복원 기록은 옛 자료 폴더의 복구 지점·`guides.json` 경로를 담고 있어, 되돌릴 때 옮긴 곳으로 바꿔 읽음(`movedPath`)
 
 ### 안전 장치
 

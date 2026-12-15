@@ -37,7 +37,9 @@ export const JOURNAL_LABEL = {
   'memory-edit': 'MEMORY.md',
   'look-around': '둘러보기',
   'tool-add': '봇 도구 더함',
-  'tool-rm': '봇 도구 뺌'
+  'tool-rm': '봇 도구 뺌',
+  'soul-markers': 'SOUL.md 구간 표시',
+  'data-move': '자료 폴더'
 }
 
 /** 아바타 대신 보일 이름 첫 글자 */
@@ -97,21 +99,28 @@ export function guideChoices(current) {
   return withCurrent(list, current === null ? 'none' : current, () => '표시 깨짐')
 }
 
-// SOUL.md의 사무실 지침 구간 표시(src/office/soul.ts의 START·END와 같은 글). 표식 글은 바꾸지 않는다
-const BLOCK_START = '<!-- HOM 지침 시작 -->'
-const BLOCK_END = '<!-- HOM 지침 끝 -->'
+// SOUL.md의 사무실 지침 구간 표시(src/office/soul.ts의 START·END·OLD_START·OLD_END와 같은 글). 표식 글은 바꾸지 않는다.
+// 0.8.9부터 새 표시를 쓰고, 0.8.8까지의 옛 표시(HOM)도 읽음
+const BLOCK_STARTS = ['<!-- 사무실 지침 시작 -->', '<!-- HOM 지침 시작 -->']
+const BLOCK_ENDS = ['<!-- 사무실 지침 끝 -->', '<!-- HOM 지침 끝 -->']
+
+/** 표시 목록 가운데 글에 든 것 하나의 자리. 모두 합쳐 정확히 한 번이 아니면 null */
+function onlyMark(text, marks) {
+  const found = []
+  for (const m of marks) for (let at = text.indexOf(m); at >= 0; at = text.indexOf(m, at + 1)) found.push({ at, len: m.length })
+  return found.length === 1 ? found[0] : null
+}
 
 /**
  * SOUL.md를 구간 앞 · 사무실 지침 구간 · 구간 뒤로 나눔. 구간은 봇 상세에서 읽기만 한다.
  * 표시가 없거나 깨졌으면(시작·끝이 하나씩이 아님) block은 ''이고 글 전체가 before
  */
 export function splitSoul(text) {
-  const start = text.indexOf(BLOCK_START)
-  const endAt = text.indexOf(BLOCK_END)
-  const once = (mark, at) => at >= 0 && text.indexOf(mark, at + 1) < 0
-  if (!once(BLOCK_START, start) || !once(BLOCK_END, endAt) || endAt < start) return { before: text, block: '', after: '' }
-  const end = endAt + BLOCK_END.length
-  return { before: text.slice(0, start), block: text.slice(start, end), after: text.slice(end) }
+  const s = onlyMark(text, BLOCK_STARTS)
+  const e = onlyMark(text, BLOCK_ENDS)
+  if (!s || !e || e.at < s.at) return { before: text, block: '', after: '' }
+  const end = e.at + e.len
+  return { before: text.slice(0, s.at), block: text.slice(s.at, end), after: text.slice(end) }
 }
 
 /** MEMORY.md의 줄(빈 줄 빼고, 줄 전체 글). 지우기는 이 글을 그대로 bot memory forget --fact에 넘김 */

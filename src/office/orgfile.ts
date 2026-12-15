@@ -1,4 +1,4 @@
-// Orcaboard가 읽는 공유 파일 `~/.orca/hossam-office-manager/org.json`의 내용. 비밀값은 넣지 않는다.
+// Orcaboard가 읽는 공유 파일 `~/.orca/hossam-orcaboard/org.json`의 내용. 비밀값은 넣지 않는다.
 import type { Org, Usage } from './protocol'
 
 export function orgFileText(org: Org, usage: Usage | null, now: number, policy: string[] = []): string {

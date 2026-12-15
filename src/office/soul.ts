@@ -1,4 +1,4 @@
-// 봇 SOUL.md의 HOM 관리 구간. 구간 밖 주인 글은 한 글자도 바꾸지 않는다.
+// 봇 SOUL.md의 사무실 지침 관리 구간. 구간 밖 주인 글은 한 글자도 바꾸지 않는다.
 // 파일 쓰기는 이 파일의 writeSoul 한 곳에서만 하고, 봇 홈의 SOUL.md가 아니면 거부한다.
 import { createHash } from 'node:crypto'
 import { readdir, readFile, realpath, writeFile } from 'node:fs/promises'
@@ -6,10 +6,16 @@ import { join } from 'node:path'
 import type { DiffLine, GuideRole } from './protocol'
 import type { GuideSection } from './profile'
 
-export const START = '<!-- HOM 지침 시작 -->'
-export const END = '<!-- HOM 지침 끝 -->'
+/** 구간 표시(0.8.9~). 쓸 때는 늘 이것 */
+export const START = '<!-- 사무실 지침 시작 -->'
+export const END = '<!-- 사무실 지침 끝 -->'
+/** 0.8.8까지(따로 쓰던 HOM 때부터) 쓴 표시. 읽을 때만 알아봄 */
+export const OLD_START = '<!-- HOM 지침 시작 -->'
+export const OLD_END = '<!-- HOM 지침 끝 -->'
+const STARTS = [START, OLD_START]
+const ENDS = [END, OLD_END]
 
-/** 구간 첫 줄 안내. 구간 표시(START·END)는 따로 쓰던 HOM 때와 같게 두고, 안내만 합친 플러그인을 가리킴 */
+/** 구간 첫 줄 안내 */
 export const NOTICE = '<!-- 이 구간은 hossam-orcaboard가 관리합니다. 고치려면 hossam-orcaboard 조직 탭에서 봇을 눌러 바꾸세요. -->'
 /** 따로 쓰던 HOM이 넣은 옛 안내(0.5.0까지, 0.6.0) */
 const OLD_NOTICES = [
@@ -17,21 +23,42 @@ const OLD_NOTICES = [
   '<!-- 이 구간은 Hossam Office Manager가 관리합니다. 고치려면 HOM 사무실 관리의 봇 상세 화면에서 바꾸세요. -->'
 ]
 
-/** 옛 안내를 새 안내로. 안내만 다른 것은 바뀐 것으로 치지 않고, SOUL.md를 다른 까닭으로 쓸 때(저장) 함께 바꿈 */
-export const refreshNotice = (text: string): string => OLD_NOTICES.reduce((out, old) => out.split(old).join(NOTICE), text)
+/** 옛 안내·옛 구간 표시를 새 것으로. 이것만 다른 것은 바뀐 것으로 치지 않고, SOUL.md를 다른 까닭으로 쓸 때(저장) 함께 바꿈 */
+export const refreshNotice = (text: string): string =>
+  OLD_NOTICES.reduce((out, old) => out.split(old).join(NOTICE), text).split(OLD_START).join(START).split(OLD_END).join(END)
+
+/**
+ * 옛 구간 표시 두 줄만 새 표시로 바꾼 글(0.8.9 첫 실행 때 한 번). 표시 밖·구간 안 글은 한 글자도 바꾸지 않음.
+ * 옛 표시가 없거나, 표시가 한 쌍이 아니거나(새·옛 표시를 함께 셈), 끝이 시작보다 앞이면 바꾸지 않고 까닭을 줌
+ */
+export function renameMarkers(text: string): { next: string } | { skip: string } {
+  const oldCount = count(text, OLD_START) + count(text, OLD_END)
+  if (oldCount === 0) return { skip: '옛 표시가 없습니다.' }
+  let found: SoulBlock
+  try {
+    found = findBlock(text)
+  } catch (error) {
+    return { skip: error instanceof Error ? error.message : String(error) }
+  }
+  if (!found) return { skip: '옛 표시가 없습니다.' }
+  return { next: text.split(OLD_START).join(START).split(OLD_END).join(END) }
+}
 
 export type SoulBlock = { start: number; end: number } | null
 
 /** 관리 구간 위치(START 줄 앞 ~ END 줄 끝). 표시가 깨졌으면 까닭을 던짐 */
 export function findBlock(text: string): SoulBlock {
-  const starts = count(text, START)
-  const ends = count(text, END)
+  // 새 표시와 옛 표시를 함께 셈. 둘을 섞어 한 쌍이어도 구간으로 봄
+  const starts = STARTS.reduce((n, m) => n + count(text, m), 0)
+  const ends = ENDS.reduce((n, m) => n + count(text, m), 0)
   if (starts === 0 && ends === 0) return null
   if (starts !== 1 || ends !== 1) throw new Error(`사무실 지침 구간 표시가 깨졌습니다(시작 ${starts}개, 끝 ${ends}개). SOUL.md에서 직접 정리해 주세요.`)
-  const start = text.indexOf(START)
-  const endAt = text.indexOf(END)
+  const startMark = STARTS.find((m) => text.includes(m))!
+  const endMark = ENDS.find((m) => text.includes(m))!
+  const start = text.indexOf(startMark)
+  const endAt = text.indexOf(endMark)
   if (endAt < start) throw new Error('사무실 지침 구간의 끝 표시가 시작 표시보다 앞에 있습니다. SOUL.md에서 직접 정리해 주세요.')
-  return { start, end: endAt + END.length }
+  return { start, end: endAt + endMark.length }
 }
 
 function count(text: string, needle: string): number {
@@ -251,7 +278,7 @@ export function setSoulPurpose(text: string, purpose: string): string {
   return next.join(eol)
 }
 
-/** SOUL.md 안 HOM 지침 구간의 역할. 구간이 없으면 null, 표시가 깨졌으면 'broken' */
+/** SOUL.md 안 사무실 지침 구간의 역할. 구간이 없으면 null, 표시가 깨졌으면 'broken' */
 export function guideRoleOf(text: string): GuideRole | 'broken' | null {
   let found: SoulBlock
   try {
@@ -266,7 +293,7 @@ export function guideRoleOf(text: string): GuideRole | 'broken' | null {
   return null
 }
 
-/** HOM 지침 구간과 그 앞 빈 줄 하나를 뺀 글. 구간 밖 글은 그대로 */
+/** 사무실 지침 구간과 그 앞 빈 줄 하나를 뺀 글. 구간 밖 글은 그대로 */
 export function removeBlock(text: string): string {
   const found = findBlock(text)
   if (!found) return text

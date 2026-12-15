@@ -104,6 +104,9 @@ export type JournalAction =
   | 'look-around'
   | 'tool-add'
   | 'tool-rm'
+  /** 0.8.9 켤 때 한 번: SOUL.md 구간 표시를 새 표시로(change는 soul, 되돌리지 않음), 자료 폴더 옮김 */
+  | 'soul-markers'
+  | 'data-move'
 
 export type ModelChoice = { model: string | null; effort: string | null }
 
@@ -322,7 +325,7 @@ export type BotDetail = {
   connectors: string[]
   /** 봇 자신의 도구(MCP 서버)와 AI 설정에서 받은 도구 수. 읽지 못하면 null */
   tools: { own: { name: string; detail: string }[]; inherited: number } | null
-  /** SOUL.md 안 HOM 지침 구간의 역할. 없으면 null, 깨졌으면 'broken' */
+  /** SOUL.md 안 사무실 지침 구간의 역할. 없으면 null, 깨졌으면 'broken' */
   guide: GuideRole | 'broken' | null
   soul: string
   skills: string[]
@@ -401,6 +404,8 @@ declare module 'orca' {
     /** 봇 프로필 그림. 없거나 읽지 못하면 null(화면은 이름 첫 글자) */
     'office.avatar.read': { input: { bot: string }; output: Avatar | null }
     'journal.undo': { input: { id: string }; output: Outcome }
+    /** 자료 폴더(~ 줄임)와, 옛 자료 폴더가 남았거나 옮기지 못했을 때의 알림(없으면 '')(0.8.9) */
+    'data.info': { output: { dir: string; warning: string } }
     'guides.read': { output: Guide[] }
     'guides.copy': { input: { id: string }; output: null }
     'models.read': { input: { refresh?: boolean }; output: ModelCatalog }

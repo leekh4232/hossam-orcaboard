@@ -94,6 +94,7 @@ import {
   readSoul,
   refreshNotice,
   removeBlock,
+  renameMarkers,
   setSoulPurpose,
   soulBlock,
   soulPurpose,
@@ -102,6 +103,7 @@ import {
 import { NO_POLICY, readProfile, type GuideSection, type OfficePolicy, type OfficeProfile } from './profile'
 import { buildUsage, countLiveWorkers, newAlerts, statusText, type RawAccount } from './usage'
 import { appendFile, mkdir, writeFile } from 'node:fs/promises'
+import { DATA_DIR_NAME, movedPath, nodeDirFs, settleDataDir, type DataDir } from './datadir'
 import { homedir, hostname } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 
@@ -127,8 +129,6 @@ export type Deps = {
   backup: {
     fs: Fs
     botsDir: string
-    /** ~/.orca/hossam-office-manager(복구 지점을 둠) */
-    homDir: string
     hostname: string
     platform: string
     /** 「찾아보기」가 읽는 폴더 목록(읽기만) */
@@ -140,6 +140,11 @@ export type Deps = {
   assetsDir: string | null
   /** Orcaboard가 읽는 조직 파일 쓰기 */
   writeOrgFile: (text: string) => Promise<void>
+  /**
+   * 자료 폴더(~/.orca/hossam-orcaboard: 기록·org.json·guides.json·복구 지점·SOUL.md 사본).
+   * 처음 부를 때 0.8.8까지의 ~/.orca/hossam-office-manager를 옮기고(datadir.ts), 그 뒤로는 같은 값을 줌
+   */
+  data: () => Promise<DataDir>
   /** 시험에서는 끔 */
   timers: boolean
   /** 지침 문안과 조직 정책(사용자 파일 guides.json). 없거나 읽지 못하면 null: 예시 문안 */
@@ -249,17 +254,25 @@ export function activateWith(deps: Deps) {
       }
     }
 
+    const dataDir = async () => (await deps.data()).dir
+
     const journal = async (): Promise<JournalStore> => readJournal(await orca.storage.get('journal'))
 
-    const record = async (entry: JournalEntry, undoOf?: string) => {
-      let store = addEntry(await journal(), entry)
-      if (undoOf && entry.ok) store = markUndone(store, undoOf, entry.id)
-      await orca.storage.set('journal', store)
-      try {
-        await deps.writeJournal(entry)
-      } catch (error) {
-        orca.log(`기록 파일에 쓰지 못함: ${error}`)
-      }
+    // 켤 때 하는 일(자료 폴더·구간 표시)과 패널 요청이 함께 기록해도 서로 지우지 않게 한 줄씩 씀
+    let recording: Promise<void> = Promise.resolve()
+    const record = (entry: JournalEntry, undoOf?: string): Promise<void> => {
+      const next = recording.then(async () => {
+        let store = addEntry(await journal(), entry)
+        if (undoOf && entry.ok) store = markUndone(store, undoOf, entry.id)
+        await orca.storage.set('journal', store)
+        try {
+          await deps.writeJournal(entry)
+        } catch (error) {
+          orca.log(`기록 파일에 쓰지 못함: ${error}`)
+        }
+      })
+      recording = next.catch(() => {})
+      return next
     }
 
     const changed = () => orca.panels.post('office.changed', { at: deps.now() })
@@ -1051,7 +1064,7 @@ export function activateWith(deps: Deps) {
         } catch {}
       }
       // 지침 문안·조직 정책(guides.json). 컴퓨터마다 경로가 달라 백업 안에서는 settings/guides.json에 둠
-      const guides = await fs.read(join(deps.backup.homDir, PROFILE_NAME))
+      const guides = await fs.read(join(await dataDir(), PROFILE_NAME))
       if (guides) files.set(GUIDES_REL, guides)
       const remotes = new Map<string, string | null>()
       for (const r of repos.repos ?? []) {
@@ -1241,7 +1254,7 @@ export function activateWith(deps: Deps) {
         plugins: plugins.plugins ?? [],
         tools: office.tools,
         connectors: office.connectors,
-        guidesPath: join(deps.backup.homDir, PROFILE_NAME)
+        guidesPath: join(await dataDir(), PROFILE_NAME)
       }
     }
 
@@ -1268,7 +1281,7 @@ export function activateWith(deps: Deps) {
     /** 고른 항목 적용. 적용 직전 이 컴퓨터 상태를 복구 지점으로 남기고, 단계를 한 기록에 모음 */
     async function applyPlanned(planned: Planned[], title: string, action: 'restore' | 'bot-copy', target: string, backupDir: string): Promise<Outcome[]> {
       const at = deps.now()
-      const pointDir = join(deps.backup.homDir, 'restore-points', `${computerName(deps.backup.hostname)}-${stamp(at)}-${newId('p')}`)
+      const pointDir = join(await dataDir(), 'restore-points', `${computerName(deps.backup.hostname)}-${stamp(at)}-${newId('p')}`)
       const entry = baseEntry(action, target, { source: 'panel', now: at, id: newId('j') })
       const outcomes: Outcome[] = []
       try {
@@ -1290,7 +1303,7 @@ export function activateWith(deps: Deps) {
         botsDir: deps.backup.botsDir,
         botIds: new Set(bots.map((b) => b.id)),
         pointDir,
-        guidesPath: join(deps.backup.homDir, PROFILE_NAME),
+        guidesPath: join(await dataDir(), PROFILE_NAME),
         setSetting: (key: string, value: SettingValue) => orca.settings.set(key, value),
         knownRepoIds: new Set((repos ?? []).map((r) => r.id)),
         botRecord: (bot: string) => {
@@ -1345,15 +1358,18 @@ export function activateWith(deps: Deps) {
         fs,
         botsDir: deps.backup.botsDir,
         botIds: new Set(bots.map((b) => b.id)),
-        pointDir: original.change.point,
-        guidesPath: join(deps.backup.homDir, PROFILE_NAME),
+        // 0.8.8까지의 기록은 옛 자료 폴더 경로를 담고 있어 옮긴 곳으로 바꿔 읽음(0.8.9)
+        pointDir: movedPath(original.change.point, await deps.data()),
+        guidesPath: join(await dataDir(), PROFILE_NAME),
         getSetting: async (key: string) => ((await orca.settings.get()) as Record<string, unknown>)[key],
         setSetting: (key: string, value: SettingValue) => orca.settings.set(key, value)
       }
       const results: string[] = []
       let failed = 0
       let manual = 0
-      for (const step of [...original.change.steps].reverse()) {
+      const data = await deps.data()
+      for (const raw of [...original.change.steps].reverse()) {
+        const step = raw.type === 'guides' ? { ...raw, path: movedPath(raw.path, data) } : raw
         const r = await undoStep(step, ctx)
         if (r.manual) manual++
         else if (!r.ok) failed++
@@ -1490,6 +1506,99 @@ export function activateWith(deps: Deps) {
       }
     }
 
+    // ── 0.8.9 켤 때 한 번: 자료 폴더 옮기기, SOUL.md 구간 표시 바꾸기 ─────────────
+
+    /** 자료 폴더를 옮겼거나 옮기지 못했으면 로그와 기록에 남김. 같은 알림은 한 번만 기록함 */
+    const noteDataDir = async () => {
+      const data = await deps.data()
+      if (!data.message) return
+      orca.log(data.message)
+      const key = `${data.outcome}:${data.dir}`
+      if ((await orca.storage.get('dataDirNote')) === key) return
+      const entry = baseEntry('data-move', DATA_DIR_NAME, { source: 'auto', now: deps.now(), id: newId('j') })
+      entry.target.path = data.dir
+      entry.ok = data.outcome === 'moved'
+      entry.message = data.message
+      await record(entry)
+      startupRecorded = true
+      await orca.storage.set('dataDirNote', key)
+    }
+
+    /**
+     * 0.8.8까지의 구간 표시(<!-- HOM 지침 시작·끝 -->) 두 줄만 새 표시로 바꿈. 처음 켤 때 한 번(storage soulMarkers).
+     * 바꾸기 전 원본은 SOUL.md를 바꿀 때처럼 사본과 기록에 남김. 표시가 없거나 한 쌍이 아니거나 쓰지 못하면 건너뛰고 로그에 남김
+     */
+    const migrateMarkers = async () => {
+      if ((await orca.storage.get('soulMarkers')) === 1) return
+      for (const bot of await readBots()) {
+        const skip = (why: string) => orca.log(`구간 표시 바꾸기 건너뜀(${bot.name}): ${why}`)
+        const home = await deps.soul.home(bot.id)
+        if (!home) {
+          skip('봇 홈 폴더를 찾지 못했습니다.')
+          continue
+        }
+        const path = join(home, 'SOUL.md')
+        let raw: Uint8Array | null
+        try {
+          raw = await fs.read(path)
+        } catch (error) {
+          skip(`SOUL.md를 읽지 못했습니다: ${error}`)
+          continue
+        }
+        if (raw === null) {
+          skip('SOUL.md가 없습니다.')
+          continue
+        }
+        const now = await deps.soul.read(path)
+        const out = renameMarkers(now)
+        if ('skip' in out) {
+          skip(out.skip)
+          continue
+        }
+        const entry = baseSoulEntry('soul-markers', bot.name, null)
+        entry.source = 'auto'
+        try {
+          await deps.soul.backup(bot.name, entry.at, now)
+          await deps.soul.write(path, out.next, new Set([bot.id]))
+          const written = await deps.soul.read(path)
+          entry.change = { kind: 'soul', bot: bot.name, path, backup: now, beforeHash: hashText(now), afterHash: hashText(written) }
+          entry.ok = true
+          entry.message = '구간 표시 두 줄을 새 표시(<!-- 사무실 지침 시작·끝 -->)로 바꿨습니다. 구간 안팎 글은 그대로입니다. 바꾸기 전 원본을 기록에 남겼습니다.'
+        } catch (error) {
+          entry.message = `구간 표시를 바꾸지 못했습니다: ${error instanceof Error ? error.message : String(error)}`
+          skip(entry.message)
+        }
+        await record(entry)
+        startupRecorded = true
+      }
+      await orca.storage.set('soulMarkers', 1)
+    }
+
+    // 켤 때 하는 일이 기록을 남겼는지(열린 패널에 알릴지)
+    let startupRecorded = false
+    const startup = (async () => {
+      try {
+        await noteDataDir()
+      } catch (error) {
+        orca.log(`자료 폴더 확인 실패: ${error}`)
+      }
+      try {
+        await migrateMarkers()
+      } catch (error) {
+        orca.log(`구간 표시 바꾸기 실패: ${error}`)
+      }
+      // 기록을 남겼을 때만 열린 패널에 알림
+      if (startupRecorded) changed()
+    })()
+
+    /** 변경 기록 탭 아래 줄: 기록 파일 폴더와, 옛 자료 폴더가 남았거나 옮기지 못했을 때의 알림 */
+    orca.panels.handle('data.info', async () => {
+      await startup
+      const data = await deps.data()
+      const short = (p: string) => (p === deps.home || p.startsWith(deps.home + '/') || p.startsWith(deps.home + '\\') ? '~' + p.slice(deps.home.length) : p)
+      return { dir: short(data.dir), warning: data.outcome === 'both' || data.outcome === 'failed' ? data.message : '' }
+    })
+
     if (deps.timers) {
       void tickUsage()
       void tickIdle()
@@ -1509,9 +1618,7 @@ export function activateWith(deps: Deps) {
   }
 }
 
-const HOM_DIR = join(homedir(), '.orca', 'hossam-office-manager')
-const JOURNAL_DIR = join(HOM_DIR, 'journal')
-const SOUL_BACKUP_DIR = join(homedir(), '.orca', 'hossam-office-manager', 'backups', 'soul')
+const ORCA_DIR = join(homedir(), '.orca')
 const BOTS_DIR = join(homedir(), '.orca', 'bots')
 /** 지침 문안과 조직 정책(사용자 자료). 저장소에 넣지 않는다 */
 const PROFILE_NAME = 'guides.json'
@@ -1519,13 +1626,18 @@ const safeName = (name: string) => name.replace(/[\\/:*?"<>|\s]+/g, '_')
 
 /** 사무실 관리(옛 HOM) 탭의 워커 부분. src/worker.ts가 작업 현황과 함께 켠다 */
 export function activateOffice(orca: OrcaWorkerApi): void {
+  // 자료 폴더는 처음 부를 때 한 번 정함(옛 폴더 옮기기 포함). 기록·사본·org.json·guides.json은 모두 그 뒤에 씀
+  let settled: Promise<DataDir> | null = null
+  const data = () => (settled ??= settleDataDir(nodeDirFs, ORCA_DIR))
+  const dir = async () => (await data()).dir
   activateWith({
     run: runOrca,
     now: () => Date.now(),
     home: homedir(),
     writeJournal: async (entry) => {
-      await mkdir(JOURNAL_DIR, { recursive: true })
-      await appendFile(join(JOURNAL_DIR, journalFileName(entry.at)), journalLine(entry), 'utf8')
+      const journalDir = join(await dir(), 'journal')
+      await mkdir(journalDir, { recursive: true })
+      await appendFile(join(journalDir, journalFileName(entry.at)), journalLine(entry), 'utf8')
     },
     copy: copyText,
     workspaceRoot: join(homedir(), 'workspace'),
@@ -1535,14 +1647,14 @@ export function activateOffice(orca: OrcaWorkerApi): void {
       read: readSoul,
       write: (path, text, botIds) => writeSoul(path, text, { botsDir: BOTS_DIR, botIds }),
       backup: async (bot, at, text) => {
-        await mkdir(SOUL_BACKUP_DIR, { recursive: true })
-        await writeFile(join(SOUL_BACKUP_DIR, `${safeName(bot)}-${at}.md`), text, 'utf8')
+        const soulDir = join(await dir(), 'backups', 'soul')
+        await mkdir(soulDir, { recursive: true })
+        await writeFile(join(soulDir, `${safeName(bot)}-${at}.md`), text, 'utf8')
       }
     },
     backup: {
       fs: nodeFs,
       botsDir: BOTS_DIR,
-      homDir: HOM_DIR,
       hostname: hostname(),
       platform: process.platform,
       browse: nodeBrowseFs
@@ -1550,11 +1662,13 @@ export function activateOffice(orca: OrcaWorkerApi): void {
     state: createOrcaState(),
     assetsDir: findAssets(),
     writeOrgFile: async (text) => {
-      await mkdir(HOM_DIR, { recursive: true })
-      await writeFile(join(HOM_DIR, 'org.json'), text, 'utf8')
+      const d = await dir()
+      await mkdir(d, { recursive: true })
+      await writeFile(join(d, 'org.json'), text, 'utf8')
     },
+    data,
     timers: true,
-    profile: () => readProfile(join(HOM_DIR, PROFILE_NAME))
+    profile: async () => readProfile(join(await dir(), PROFILE_NAME))
   })(orca)
 }
 

@@ -87,6 +87,10 @@ test('0.8.0 봇 상세: SOUL.md 지침 구간 나누기, MEMORY.md 줄 지우기
   assert.deepEqual(splitSoul('구간 없음'), { before: '구간 없음', block: '', after: '' })
   // 표시가 깨지면(시작이 둘) 나누지 않음
   assert.equal(splitSoul(`${block}\n<!-- HOM 지침 시작 -->`).block, '')
+  // 0.8.9 새 표시도 같게 나누고, 새·옛 표시를 합쳐 한 쌍이 아니면 나누지 않음
+  const newBlock = '<!-- 사무실 지침 시작 -->\n지침\n<!-- 사무실 지침 끝 -->'
+  assert.deepEqual(splitSoul(`앞\n${newBlock}\n뒤\n`), { before: '앞\n', block: newBlock, after: '\n뒤\n' })
+  assert.equal(splitSoul(`${newBlock}\n${block}`).block, '')
   assert.deepEqual(memoryLines('# M\r\n- 가\n\n- 나\n'), ['# M', '- 가', '- 나'])
   assert.deepEqual(memoryLines(null), [])
   const d = { name: '봇', model: 'opus', effort: 'high', guide: '팀장', soul: 'a', memory: '- 가\n- 나\n', soulHash: 's1', memoryHash: 'm1' }

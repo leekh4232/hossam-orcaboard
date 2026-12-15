@@ -45,7 +45,7 @@ function workerMeter(workers, limit) {
 /** 자동화에 고를 수 있는 AI(automations edit --agent). 알파벳 순이고 어느 것도 먼저 고르지 않는다 */
 const AGENTS = ['claude', 'codex']
 
-const NAMES = { org: '조직', models: '모델 목록', projects: '프로젝트', usage: '사용량', cleanup: '워커 정리 목록', journal: '변경 기록', backup: '백업' }
+const NAMES = { org: '조직', models: '모델 목록', projects: '프로젝트', usage: '사용량', cleanup: '워커 정리 목록', journal: '변경 기록', dataInfo: '자료 폴더', backup: '백업' }
 const LONG = { timeoutMs: 120_000 }
 const MID = { timeoutMs: 60_000 }
 
@@ -64,6 +64,8 @@ const state = {
   usage: null,
   cleanup: null,
   journal: null,
+  /** 자료 폴더와 알림(data.info, 0.8.9) */
+  dataInfo: null,
   backup: null,
   avatars: new Map(),
   detail: null,
@@ -238,7 +240,7 @@ const loaders = {
   projects: () => load('projects', () => orca.plugin.request('projects.read', undefined, MID)),
   workers: () => Promise.all([load('usage', () => orca.plugin.request('office.usage.read')), load('cleanup', () => orca.plugin.request('cleanup.read', undefined, MID))]),
   backup: () => load('backup', () => orca.plugin.request('backup.read', undefined, MID)),
-  journal: () => load('journal', () => orca.plugin.request('journal.read'))
+  journal: () => Promise.all([load('journal', () => orca.plugin.request('journal.read')), load('dataInfo', () => orca.plugin.request('data.info'))])
 }
 
 /** 지금 보는 화면을 다시 읽음 */
@@ -899,7 +901,9 @@ function journalView() {
             )
           )
         ),
-    el('p', { class: 'small muted' }, '기록은 ~/.orca/hossam-office-manager/journal/에도 남습니다.')
+    // 자료 폴더는 워커가 알려 줌(0.8.9에 ~/.orca/hossam-orcaboard로 옮김). 옛 폴더가 남았거나 옮기지 못했으면 알림 상자
+    state.dataInfo?.warning ? el('div', { class: 'box warn small', role: 'status' }, state.dataInfo.warning) : null,
+    el('p', { class: 'small muted' }, `기록은 ${state.dataInfo?.dir ?? '~/.orca/hossam-orcaboard'}/journal/에도 남습니다.`)
   )
 }
 

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { applyBlock, compactDiff, diffLines, END, findBlock, guideText, NOTICE, outside, refreshNotice, soulBlock, soulRefusal, START } from './soul'
+import { applyBlock, compactDiff, diffLines, END, findBlock, guideRoleOf, guideText, NOTICE, OLD_END, OLD_START, outside, refreshNotice, removeBlock, renameMarkers, soulBlock, soulRefusal, START } from './soul'
 
 const N = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }
 
@@ -31,10 +31,11 @@ test('구간이 없으면 끝에 더하고, 있으면 구간만 바꿈(구간 �
   assert.equal(applyBlock(second.next, soulBlock('비서실장', N)).mode, 'same')
 })
 
-test('안내는 합친 플러그인의 조직 탭을 가리키고, 구간 표시는 HOM 때와 같으며, 옛 안내만 다른 구간은 같음으로 봄', () => {
+test('안내는 합친 플러그인의 조직 탭을 가리키고, 구간 표시는 0.8.9부터 새 표시이며, 옛 안내만 다른 구간은 같음으로 봄', () => {
   assert.match(NOTICE, /hossam-orcaboard 조직 탭/)
-  assert.equal(START, '<!-- HOM 지침 시작 -->')
-  assert.equal(END, '<!-- HOM 지침 끝 -->')
+  assert.equal(START, '<!-- 사무실 지침 시작 -->')
+  assert.equal(END, '<!-- 사무실 지침 끝 -->')
+  assert.equal(soulBlock('팀장', N).includes('HOM'), false)
   assert.equal(/HOM 지침 탭|Hossam Office Manager/.test(soulBlock('팀장', N)), false)
   const fresh = applyBlock('# 봇\n', soulBlock('팀장', N)).next
   for (const notice of [
@@ -89,4 +90,40 @@ test('워커 기준 0이면 {workerLimit}이 든 지침 줄을 빼고 나머지�
   assert.equal(off, '## 사무실 지침(팀장)\n\n### 워커\n\n- 코드는 워커에게 맡김')
   assert.ok(!/0개/.test(guideText('팀장', { ...N, workerLimit: 0 })))
   assert.match(guideText('팀장', { ...N, sections }), /- 워커는 4개를 넘기지 않음/)
+})
+
+test('0.8.9 구간 표시: 옛 표시도 구간으로 읽고, 다시 쓰면 새 표시', () => {
+  const old = `# 봇\n\n${OLD_START}\n<!-- 안내 -->\n\n## 사무실 지침(팀장)\n\n- 지침\n\n${OLD_END}\n뒤 글\n`
+  assert.ok(findBlock(old))
+  assert.equal(guideRoleOf(old), '팀장')
+  assert.equal(removeBlock(old), '# 봇\n뒤 글\n')
+  assert.equal(outside(old), outside(old.split(OLD_START).join(START).split(OLD_END).join(END)))
+  const { next, mode } = applyBlock(old, soulBlock('비서실장', N))
+  assert.equal(mode, 'replace')
+  assert.ok(next.includes(START) && next.includes(END) && !next.includes(OLD_START) && !next.includes(OLD_END))
+  // 새·옛 표시를 합쳐 한 쌍이 아니면 깨진 것
+  assert.throws(() => findBlock(`${OLD_START}\n${START}\n${END}`), /깨졌습니다/)
+})
+
+test('0.8.9 표시 바꾸기: 옛 표시 두 줄만 바꾸고 나머지는 한 글자도 그대로, 두 번 해도 같음', () => {
+  const body = '# 봇\r\n\r\n주인 글 <!-- 주석 -->\r\n\r\n'
+  const inner = '\r\n<!-- 안내 -->\r\n\r\n## 사무실 지침(팀장)\r\n\r\n- 지침 HOM 그대로\r\n\r\n'
+  const old = `${body}${OLD_START}${inner}${OLD_END}\r\n끝\r\n`
+  const first = renameMarkers(old)
+  assert.ok('next' in first)
+  assert.equal(first.next, `${body}${START}${inner}${END}\r\n끝\r\n`)
+  // 두 번째는 옛 표시가 없어 건너뜀(결과 같음)
+  assert.deepEqual(renameMarkers(first.next), { skip: '옛 표시가 없습니다.' })
+  // 새·옛이 섞인 한 쌍은 옛 쪽만 바꿈
+  const mixed = renameMarkers(`${OLD_START}\n가\n${END}\n`)
+  assert.deepEqual(mixed, { next: `${START}\n가\n${END}\n` })
+})
+
+test('0.8.9 표시 바꾸기: 표시 없음·시작만·두 쌍·끝이 앞이면 바꾸지 않음', () => {
+  assert.deepEqual(renameMarkers('# 봇\n'), { skip: '옛 표시가 없습니다.' })
+  assert.deepEqual(renameMarkers(''), { skip: '옛 표시가 없습니다.' })
+  for (const text of [`${OLD_START}\n가\n`, `${OLD_START}\n가\n${OLD_END}\n${OLD_START}\n나\n${OLD_END}\n`, `${OLD_END}\n가\n${OLD_START}\n`, `${START}\n${OLD_END}\n${OLD_END}\n`]) {
+    const out = renameMarkers(text)
+    assert.ok('skip' in out, text)
+  }
 })

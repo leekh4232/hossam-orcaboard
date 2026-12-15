@@ -1,7 +1,7 @@
 // 따로 쓰던 Hossam Office Manager(HOM) 플러그인이 저장한 설정과 기록을 처음 켤 때 한 번 가져온다.
 // 플러그인 저장소(storage:own)와 설정(settings:own)은 플러그인 key마다 따로라 새 플러그인에서는 보이지 않는다.
 // Orca는 이를 <사용자 자료>/plugins-data/<플러그인 key>/storage.json, settings.json에 둔다(Orca 1.4.310 확인).
-// HOM 파일은 읽기만 하고, 이미 값이 있는 키는 덮어쓰지 않는다. ~/.orca/hossam-office-manager 아래 파일은 같은 곳을 그대로 쓴다.
+// HOM 파일은 읽기만 하고, 이미 값이 있는 키는 덮어쓰지 않는다. ~/.orca 아래 자료 폴더는 0.8.9부터 datadir.ts가 새 이름으로 옮긴다.
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'

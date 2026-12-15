@@ -2,6 +2,7 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { FolderCandidate, JournalEntry } from './protocol'
 import type { OfficeProfile } from './profile'
+import type { DataDir } from './datadir'
 import { CLI_ANSWERS, fakeOrca, memoryFs, NOW, TEST_PROFILE } from './testdata'
 import { activateWith } from './worker'
 import { makeBundle, writeBundle } from './backupfs'
@@ -9,16 +10,17 @@ import { makeZip, unzip } from './zip'
 
 const SOUL_PATH = '/home/me/.orca/bots/bot-1/SOUL.md'
 const SOUL_TEXT = '# 개발팀장\n\n주인 글\n'
+const DATA = { dir: '/home/me/.orca/hossam-orcaboard', oldDir: '/home/me/.orca/hossam-office-manager', newDir: '/home/me/.orca/hossam-orcaboard', outcome: 'new' as const, message: '' }
 
 type State = { launches: () => Promise<Map<string, { model: string | null; effort: string | null }> | null>; openItems: () => Promise<Map<string, number> | null> }
 const NO_STATE: State = { launches: async () => null, openItems: async () => null }
 
-async function start(candidates: FolderCandidate[] = [], answers: Record<string, unknown> = CLI_ANSWERS, state: State = NO_STATE, profile: OfficeProfile | null = TEST_PROFILE) {
+async function start(candidates: FolderCandidate[] = [], answers: Record<string, unknown> = CLI_ANSWERS, state: State = NO_STATE, profile: OfficeProfile | null = TEST_PROFILE, data: DataDir = DATA, soulText = SOUL_TEXT) {
   const orca = fakeOrca(answers)
   const written: JournalEntry[] = []
   const copied: string[] = []
   const files = new Map<string, string>([
-    [SOUL_PATH, SOUL_TEXT],
+    [SOUL_PATH, soulText],
     ['/home/me/.orca/bots/bot-1/bot.json', '{"id":"b2"}'],
     ['/home/me/.orca/bots/bot-1/MEMORY.md', '# Memory\n- 첫 사실\n']
   ])
@@ -47,7 +49,6 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
     backup: {
       fs,
       botsDir: '/home/me/.orca/bots',
-      homDir: '/home/me/.orca/hossam-office-manager',
       hostname: 'test-mac',
       platform: 'darwin',
       browse: { list: async (dir) => (dir === '/home/me' ? [{ name: 'Dropbox', dir: true }] : []), drives: async () => [] }
@@ -55,11 +56,14 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
     state,
     assetsDir: null,
     writeOrgFile: async (text) => void orgFiles.push(text),
+    data: async () => data,
     timers: false,
     profile: async () => profile
   })
   const host = mockHost({ capabilities: ['storage:own', 'settings:own', 'notifications:show'] })
   const worker = await mountWorker({ default: activate }, { host })
+  // 켤 때 하는 일(자료 폴더 알림·구간 표시 바꾸기)이 끝난 뒤 시험을 시작함
+  await worker.request('data.info')
   return { worker, host, calls: orca.calls, written, copied, files, writes, backups, orgFiles, fs }
 }
 
@@ -213,7 +217,7 @@ test('SOUL.md: 차이 미리보기 → 반영(구간 밖 그대로, 백업) → 
   const { worker, files, writes, backups } = await start()
   const plan = await worker.request('soul.preview', { bot: '개발팀장', role: '팀장' })
   assert.equal(plan.mode, 'insert')
-  assert.ok(plan.diff.some((d) => d.op === '+' && d.text.includes('HOM 지침 시작')))
+  assert.ok(plan.diff.some((d) => d.op === '+' && d.text.includes('<!-- 사무실 지침 시작 -->')))
   assert.deepEqual(writes, [])
 
   const result = await worker.request('soul.apply', { planId: plan.id })
@@ -278,7 +282,7 @@ test('봇 설정: 하는 일·지침·모델을 저장 한 번에, 각각 기록
   assert.deepEqual(calls.filter((c) => c[1] === 'set').at(-1), ['bot', 'set', '--bot', '개발팀장', '--model', 'claude-opus-5-5', '--effort', 'high'])
   const soul = files.get(SOUL_PATH)!
   assert.match(soul, /^# 개발팀장\n\n플러그인을 만듭니다\.\n/)
-  assert.match(soul, /HOM 지침 시작/)
+  assert.match(soul, /<!-- 사무실 지침 시작 -->/)
   const again = await worker.request('bot.read', { bot: '개발팀장' })
   assert.equal(again.guide, '팀장')
   // 같은 값이면 바꿀 것 없음
@@ -337,7 +341,7 @@ test('백업: 내보내기(비밀값 줄 뺌) → 비교 → 고른 것 적용(�
   assert.ok(outcomes.every((o) => o.ok), JSON.stringify(outcomes))
   assert.equal(files.get(SOUL_PATH), SOUL_TEXT)
   assert.equal(files.get(MEMORY_PATH), '# Memory\n- 첫 사실\n')
-  assert.ok([...files.keys()].some((k) => k.startsWith('/home/me/.orca/hossam-office-manager/restore-points/') && k.endsWith('steps.json')))
+  assert.ok([...files.keys()].some((k) => k.startsWith('/home/me/.orca/hossam-orcaboard/restore-points/') && k.endsWith('steps.json')))
 
   const [entry] = await worker.request('journal.read')
   assert.equal(entry.action, 'restore')
@@ -480,7 +484,7 @@ test('봇 설정 0.5.0: Orca 실제 모델·강도·항목 수, SOUL.md 편집�
   const { outcomes: out } = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'none', soul: withBlock + '\n덧붙인 줄\n' })
   assert.equal(out.length, 1, JSON.stringify(out))
   const soul = files.get(SOUL_PATH)!
-  assert.ok(!/HOM 지침 시작/.test(soul))
+  assert.ok(!/지침 시작/.test(soul))
   assert.match(soul, /덧붙인 줄/)
   const last = (await worker.request('journal.read')).find((e) => e.action === 'soul-apply')!
   assert.equal((await worker.request('journal.undo', { id: last.id })).ok, true)
@@ -551,7 +555,7 @@ test('지침 문안 파일이 없으면 이미 있는 지침 구간을 예시 �
   assert.equal(files.get(SOUL_PATH)!.includes('주인이 쓴 지침'), false)
 })
 
-const GUIDES_PATH = '/home/me/.orca/hossam-office-manager/guides.json'
+const GUIDES_PATH = '/home/me/.orca/hossam-orcaboard/guides.json'
 const DETAIL_ANSWERS = {
   ...CLI_ANSWERS,
   'bot list': { bots: [{ id: 'b1', name: '비서실장', agent: 'codex' }, { id: 'b2', name: '개발팀장', agent: 'claude', linked: ['GitHub'] }] },
@@ -573,7 +577,7 @@ test('0.8.0 봇 상세: 연결된 서비스·도구를 읽고, 밖에서 바뀐 
   // 지침 구간 안을 고친 글은 거절
   await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '팀장' })
   const d2 = await worker.request('bot.read', { bot: '개발팀장' })
-  const edited = d2.soul.replace('<!-- HOM 지침 끝 -->', '고친 줄\n<!-- HOM 지침 끝 -->')
+  const edited = d2.soul.replace('<!-- 사무실 지침 끝 -->', '고친 줄\n<!-- 사무실 지침 끝 -->')
   const refused = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'keep', soul: edited, soulHash: d2.soulHash })
   assert.deepEqual(refused.failed, ['soul'])
   assert.match(refused.outcomes[0].message, /드롭다운/)
@@ -644,4 +648,52 @@ test('0.8.0 백업: guides.json을 settings/guides.json으로 담고, 복원·�
   const [entry] = await worker.request('journal.read')
   assert.equal((await worker.request('journal.undo', { id: entry.id })).ok, true)
   assert.equal(files.get(GUIDES_PATH), '{"version":2}\n')
+})
+
+const OLD_BLOCK = '<!-- HOM 지침 시작 -->\n<!-- 안내 -->\n\n## 사무실 지침(팀장)\n\n- 주인이 쓴 지침\n\n<!-- HOM 지침 끝 -->'
+
+test('0.8.9 켤 때: 옛 구간 표시 두 줄만 새 표시로 바꾸고 원본 사본·기록을 남김(한 번만)', async () => {
+  const old = `${SOUL_TEXT}\n${OLD_BLOCK}\n뒤 글\n`
+  const { worker, files, backups, written } = await start([], CLI_ANSWERS, NO_STATE, TEST_PROFILE, DATA, old)
+  assert.equal(files.get(SOUL_PATH), `${SOUL_TEXT}\n${OLD_BLOCK.replace('HOM 지침 시작', '사무실 지침 시작').replace('HOM 지침 끝', '사무실 지침 끝')}\n뒤 글\n`)
+  assert.deepEqual(backups, [old])
+  const entries = await worker.request('journal.read')
+  assert.deepEqual(entries.map((e) => [e.action, e.target.name, e.ok, e.source, e.undoable]), [['soul-markers', '개발팀장', true, 'auto', false]])
+  assert.equal(written.length, 1)
+  // 저장소 표시가 남아 다시 켜도(같은 저장소) 하지 않음: 여기서는 같은 워커에 되묻기만 함
+  assert.equal((await worker.request('data.info')).warning, '')
+  assert.equal((await worker.request('journal.read')).length, 1)
+})
+
+test('0.8.9 켤 때: 새 표시·표시 없음·한 쌍이 아닌 SOUL.md는 그대로 두고 기록하지 않음', async () => {
+  for (const soul of [`${SOUL_TEXT}\n<!-- 사무실 지침 시작 -->\n가\n<!-- 사무실 지침 끝 -->\n`, SOUL_TEXT, `${SOUL_TEXT}\n${OLD_BLOCK}\n${OLD_BLOCK}\n`, `${SOUL_TEXT}\n<!-- HOM 지침 시작 -->\n`]) {
+    const { worker, files, writes, backups } = await start([], CLI_ANSWERS, NO_STATE, TEST_PROFILE, DATA, soul)
+    assert.equal(files.get(SOUL_PATH), soul)
+    assert.deepEqual([writes, backups], [[], []])
+    assert.deepEqual(await worker.request('journal.read'), [])
+  }
+})
+
+test('0.8.9 옛 표시가 든 SOUL.md에 지침을 다시 적용하면 새 표시로 씀', async () => {
+  // 켤 때 바꾸기를 이미 한 뒤(예: 그 뒤 옛 파일을 되살림)를 흉내 냄
+  const { worker, files } = await start()
+  files.set(SOUL_PATH, `${SOUL_TEXT}\n${OLD_BLOCK}\n`)
+  const plan = await worker.request('soul.preview', { bot: '개발팀장', role: '팀장' })
+  assert.equal(plan.mode, 'replace')
+  assert.equal((await worker.request('soul.apply', { planId: plan.id })).ok, true)
+  const soul = files.get(SOUL_PATH)!
+  assert.ok(soul.includes('<!-- 사무실 지침 시작 -->') && soul.includes('<!-- 사무실 지침 끝 -->'))
+  assert.equal(soul.includes('HOM'), false)
+})
+
+test('0.8.9 자료 폴더: 옮기지 못했거나 옛 폴더가 남으면 변경 기록에 한 줄, 변경 기록 탭에 알림', async () => {
+  const both = { ...DATA, outcome: 'both' as const, message: '옛 자료 폴더 /home/me/.orca/hossam-office-manager가 남아 있습니다.' }
+  const { worker } = await start([], CLI_ANSWERS, NO_STATE, TEST_PROFILE, both)
+  assert.deepEqual(await worker.request('data.info'), { dir: '~/.orca/hossam-orcaboard', warning: both.message })
+  const [entry] = await worker.request('journal.read')
+  assert.deepEqual([entry.action, entry.ok, entry.message, entry.undoable], ['data-move', false, both.message, false])
+  const moved = { ...DATA, outcome: 'moved' as const, message: '자료 폴더를 옮겼습니다.' }
+  const second = await start([], CLI_ANSWERS, NO_STATE, TEST_PROFILE, moved)
+  assert.deepEqual(await second.worker.request('data.info'), { dir: '~/.orca/hossam-orcaboard', warning: '' })
+  assert.deepEqual((await second.worker.request('journal.read')).map((e) => [e.action, e.ok]), [['data-move', true]])
 })
