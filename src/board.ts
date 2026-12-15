@@ -232,10 +232,13 @@ export async function openChat(runOrca: RunOrca, talking: Talking, id: unknown, 
 /**
  * 「내 답을 기다리는 일」에서 답할 곳을 연다. 답을 기다리는 항목은 열린 질문에 답하는 항목 카드를, 항목 없이 답을 기다리는 대화는 그 대화를 연다.
  * 항목 카드를 여는 CLI 명령은 없어서 Orca 주소를 쓴다. 주소에 넣는 값은 마지막으로 읽은 자료에서 꺼낸 것이다
+ * 항목 카드는 Orca가 오른쪽 사이드바(bot-activity 탭)에 띄우므로, 그 뒤 작업 현황 패널을 다시 열면 카드가 덮인다.
+ * 그래서 openBoard는 대화를 열었을 때만 부른다
  */
 export async function openAnswer(
   runOrca: RunOrca,
   openUrl: (url: string) => Promise<void>,
+  openBoard: () => Promise<void>,
   talking: Talking,
   answering: Answering,
   id: unknown,
@@ -245,7 +248,8 @@ export async function openAnswer(
   if (card) return openUrl(`orca://bot/${card.botId}?botItem=${card.item}`)
   // 대화로 답하는 것은 대화 상자의 id(chat:…)뿐이다. 항목인데 카드를 열 수 없으면 대화로 대신하지 않는다.
   if (typeof id !== 'string' || !id.startsWith('chat:')) throw new Error(missing)
-  return openChat(runOrca, talking, id, missing)
+  await openChat(runOrca, talking, id, missing)
+  await openBoard()
 }
 
 /** @param talking 카드를 누르면 열 봇의 대화 @param answering 답을 기다리는 카드를 누르면 열 항목 카드 */

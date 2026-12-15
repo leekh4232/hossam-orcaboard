@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "hossam-orcaboard",
   "name": "hossam-orcaboard",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "이 컴퓨터와 연결된 컴퓨터의 모든 봇 작업을 한 화면에서 봅니다. 진행률, 예상 종료 시각, 내 답을 기다리는 일, 오늘 끝낸 작업을 보여 줍니다. 카드를 누르면 그 작업을 맡은 봇의 대화를 가운데 화면에 열고, 「대시보드」 단추로 가운데 탭에서 시간축, 주요 이슈, 워커 사용량과 추정 요금을 봅니다. 작업 내용은 바꾸지 않습니다.",
   "author": { "name": "이광호", "url": "https://github.com/leekh4232" },
   "repository": "https://github.com/leekh4232/hossam-orcaboard",

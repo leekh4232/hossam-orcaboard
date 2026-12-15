@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { chatWorkTitle, createBoardReader, openChat, runnerOf, weekStart, writtenProjects, type Talking } from './board'
+import { chatWorkTitle, createBoardReader, openAnswer, openChat, runnerOf, weekStart, writtenProjects, type Talking } from './board'
 import { openCommand } from './cli'
 
 const NOW = new Date(2026, 11, 16, 15, 0).getTime() // 수요일
@@ -714,4 +714,31 @@ test('메일로 깨어난 대화는 머리글 대신 Subject나 본문 첫 줄�
   assert.equal(title('[Orca: you have no live work now.] 남은 작업 정리해 줘'), '남은 작업 정리해 줘')
   assert.equal(title(head), head.slice(0, 59) + '…')
   assert.equal(title('그냥 요청 "──── From: X" 이런 글'), '그냥 요청 "──── From: X" 이런 글')
+})
+
+// 0.6.1은 항목 카드를 연 뒤 작업 현황 패널을 다시 열어, 오른쪽 사이드바의 항목 카드가 바로 덮였다.
+test('답 대기 항목은 항목 카드만 열고 패널을 다시 열지 않는다. 대화는 연 뒤 패널을 다시 연다', async () => {
+  const calls: string[] = []
+  const run = async (args: string[]) => {
+    calls.push(args.join(' '))
+    return args[2] === 'open' ? { focused: true } : { chats: [] }
+  }
+  const urls: string[] = []
+  const openUrl = async (url: string) => void urls.push(url)
+  let boards = 0
+  const openBoard = async () => void boards++
+  const talking: Talking = new Map([['chat:c1', { botId: 'b1', chatId: 'c1' }]])
+  const answering = new Map([['u7', { botId: 'b1', item: 7 }]])
+
+  await openAnswer(run, openUrl, openBoard, talking, answering, 'u7', '없음')
+  assert.deepEqual(urls, ['orca://bot/b1?botItem=7'])
+  assert.equal(boards, 0)
+  assert.equal(calls.length, 0)
+
+  await openAnswer(run, openUrl, openBoard, talking, answering, 'chat:c1', '없음')
+  assert.ok(calls.includes('bot chats open c1 --bot b1 --focus'))
+  assert.equal(boards, 1)
+
+  await assert.rejects(openAnswer(run, openUrl, openBoard, talking, answering, 'u9', '없음'), /없음/)
+  assert.equal(boards, 1)
 })

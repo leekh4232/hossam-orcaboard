@@ -56,9 +56,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     return null
   })
   // 「내 답을 기다리는 일」의 카드는 답할 곳을 연다. 항목이면 열린 질문에 답하는 항목 카드, 항목 없는 대화면 그 대화
+  // 항목 카드는 오른쪽 사이드바에 열리므로 패널은 대화를 열었을 때만 다시 연다(openAnswer).
   orca.panels.handle('answer.open', async ({ id }) => {
-    await openAnswer(runOrca, openUrl, talking, answering, id, '지금 답을 기다리는 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
-    await openBoard()
+    const missing = '지금 답을 기다리는 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.'
+    await openAnswer(runOrca, openUrl, openBoard, talking, answering, id, missing)
     return null
   })
 
