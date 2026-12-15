@@ -16,7 +16,7 @@ import {
   startOfDay,
   summary
 } from './format.js'
-import { ageText, aiLines, meters, usageGroups } from './usage.js'
+import { ageText, aiLines, usageGroups } from './usage.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
 /** @typedef {import('../src/protocol').WorkingChat} WorkingChat */
@@ -523,23 +523,21 @@ function drawMeter(meter) {
   )
 }
 
+/** 값을 읽지 못한 AI와 기간은 그리지 않고, 읽은 것이 하나도 없으면 칸째 숨긴다 */
 function drawUsage() {
-  const groups = usage ? usageGroups(usage, board) : []
-  usageBox.hidden = !usage || (!groups.length && !usage.failed)
-  if (!usage) return
   const now = Date.now()
+  const groups = usage ? usageGroups(usage, now) : []
+  usageBox.hidden = !groups.length
+  if (!groups.length) return
   usageBox.replaceChildren(
     el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량'), el('span', 'muted', '이 컴퓨터')),
-    ...(groups.length ? [] : [el('p', 'muted', '사용량을 읽지 못했습니다')]),
-    ...groups.map(({ name, usage: one }) => {
-      const age = one ? ageText(one, now) : ''
-      const list = one ? meters(one, now).map(drawMeter) : []
-      const note = !one ? '확인 불가(Orca가 사용량을 주지 않음)' : list.length ? age : age || '확인 불가(값 없음)'
+    ...groups.map(({ name, usage: one, meters: list }) => {
+      const age = ageText(one, now)
       return el(
         'div',
         'ai-usage',
-        el('h3', '', name, el('span', 'muted', note)),
-        ...(list.length ? [el('ul', age ? 'meters old' : 'meters', ...list)] : [])
+        el('h3', '', name, el('span', 'muted', age)),
+        el('ul', age ? 'meters old' : 'meters', ...list.map(drawMeter))
       )
     })
   )
@@ -593,8 +591,11 @@ function schedule() {
   if (view.every) timer = setTimeout(refresh, Math.max(0, lastTry + view.every * 1000 - Date.now()))
 }
 
+/** 사무실 관리 탭을 보는 동안에는 작업 현황을 읽지 않는다(office/panel.js가 #board-root를 숨김) */
+const boardRoot = get('board-root', HTMLElement)
+
 async function refresh() {
-  if (reading) return
+  if (reading || boardRoot.hidden) return
   reading = true
   clearTimeout(timer)
   void refreshUsage()
@@ -703,6 +704,11 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) void refresh()
 })
 window.addEventListener('focus', wake)
+// 다른 탭에서 작업 현황 탭으로 돌아옴. 숨어 있는 동안 멈춘 자동 주기도 다시 건다.
+window.addEventListener('board:shown', () => {
+  if (Date.now() - lastTry > 5_000) void refresh()
+  else if (!reading) schedule()
+})
 window.addEventListener('pageshow', wake)
 
 draw()

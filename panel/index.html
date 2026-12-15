@@ -5,43 +5,53 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>작업 현황</title>
     <link rel="stylesheet" href="panel.css" />
+    <link rel="stylesheet" href="office/panel.css" />
   </head>
   <body>
-    <!-- 갱신할 때 초점과 열린 선택 칸이 유지되도록 조작 단추는 다시 그리지 않는다. -->
-    <header>
-      <div class="refresh">
-        <span id="read-at" class="muted">아직 읽지 않음</span>
-        <button id="refresh" type="button">새로고침</button>
-        <label>자동 <select id="every"></select></label>
-      </div>
-      <div class="filters">
-        <label>봇 <select id="bot"></select></label>
-        <label>프로젝트 <select id="project"></select></label>
-      </div>
-    </header>
-    <p id="problem" class="warn" role="alert" hidden></p>
-    <p id="stale" class="warn" role="status" hidden></p>
-    <p id="offline" class="warn" role="status" hidden></p>
-    <p id="open-status" role="status"></p>
-    <button id="hidden-asking" type="button" hidden></button>
-    <main id="board" hidden>
-      <section id="summary"></section>
-      <section id="asking"></section>
-      <section id="usage" aria-label="AI별 남은 사용량" hidden></section>
-      <section id="rest"></section>
-      <section>
-        <div class="done-head">
-          <h2>
-            <button id="done-toggle" type="button" aria-expanded="false" aria-controls="done"></button>
-          </h2>
-          <div class="period" role="group" aria-label="기간">
-            <button id="today" type="button" aria-pressed="true">오늘</button>
-            <button id="week" type="button" aria-pressed="false">이번 주</button>
-          </div>
+    <!-- 탭 줄은 office/panel.js가 그린다. 작업 현황은 #board-root, 사무실 관리 탭은 #office-root -->
+    <nav id="tabs" role="tablist" aria-label="hossam-orcaboard"></nav>
+    <div id="board-root">
+      <!-- 갱신할 때 초점과 열린 선택 칸이 유지되도록 조작 단추는 다시 그리지 않는다. -->
+      <header>
+        <div class="refresh">
+          <span id="read-at" class="muted">아직 읽지 않음</span>
+          <button id="refresh" type="button">새로고침</button>
+          <label>자동 <select id="every"></select></label>
         </div>
-        <div id="done" hidden></div>
-      </section>
-    </main>
+        <div class="filters">
+          <label>봇 <select id="bot"></select></label>
+          <label>프로젝트 <select id="project"></select></label>
+        </div>
+      </header>
+      <p id="problem" class="warn" role="alert" hidden></p>
+      <p id="stale" class="warn" role="status" hidden></p>
+      <p id="offline" class="warn" role="status" hidden></p>
+      <p id="open-status" role="status"></p>
+      <button id="hidden-asking" type="button" hidden></button>
+      <main id="board" hidden>
+        <section id="summary"></section>
+        <section id="asking"></section>
+        <section id="usage" aria-label="AI별 남은 사용량" hidden></section>
+        <section id="rest"></section>
+        <section>
+          <div class="done-head">
+            <h2>
+              <button id="done-toggle" type="button" aria-expanded="false" aria-controls="done"></button>
+            </h2>
+            <div class="period" role="group" aria-label="기간">
+              <button id="today" type="button" aria-pressed="true">오늘</button>
+              <button id="week" type="button" aria-pressed="false">이번 주</button>
+            </div>
+          </div>
+          <div id="done" hidden></div>
+        </section>
+      </main>
+    </div>
+    <div id="office-root" hidden>
+      <div id="result" role="status" hidden></div>
+      <main id="main"></main>
+    </div>
     <script type="module" src="panel.js"></script>
+    <script type="module" src="office/panel.js"></script>
   </body>
 </html>

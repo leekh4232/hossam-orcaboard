@@ -1,0 +1,467 @@
+/* 사무실 관리 탭(옛 HOM). 규칙은 #office-root 안에만 걸고, 탭 줄(nav#tabs)은 두 화면이 함께 쓴다 */
+:root {
+  color-scheme: light;
+  --ok: #15803d;
+  --warn: #a13d05;
+  --warn-line: #e0a366;
+  --danger: #b91c1c;
+}
+:root.dark {
+  color-scheme: dark;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --warn-line: #92600f;
+  --danger: #f87171;
+}
+#office-root h2 {
+  font-size: 15px;
+  margin: 0;
+}
+#office-root h3 {
+  font-size: 13px;
+  margin: 16px 0 6px;
+}
+#office-root p {
+  margin: 4px 0;
+}
+#office-root .muted {
+  color: var(--orca-muted-foreground);
+}
+#office-root .small {
+  font-size: 12px;
+}
+#office-root .warn {
+  color: var(--warn);
+}
+#office-root .bad {
+  color: var(--danger);
+}
+#office-root button,
+#office-root select,
+#office-root input,
+#office-root textarea {
+  font: inherit;
+  color: inherit;
+}
+#office-root button {
+  padding: 4px 10px;
+  border: 1px solid var(--orca-border);
+  border-radius: 6px;
+  background: var(--orca-card);
+  cursor: pointer;
+}
+#office-root button.primary {
+  background: var(--orca-primary, #2563eb);
+  color: var(--orca-primary-foreground, #fff);
+  border-color: transparent;
+}
+#office-root button.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+#office-root button.link {
+  border: none;
+  background: none;
+  padding: 2px 0;
+  color: var(--orca-muted-foreground);
+}
+#office-root button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#office-root button:focus-visible,
+#office-root select:focus-visible,
+#office-root input:focus-visible,
+#office-root textarea:focus-visible {
+  outline: 2px solid var(--orca-ring);
+  outline-offset: 1px;
+}
+#office-root select,
+#office-root input,
+#office-root textarea {
+  padding: 4px 6px;
+  border: 1px solid var(--orca-border);
+  border-radius: 6px;
+  background: var(--orca-background);
+  max-width: 100%;
+}
+#office-root textarea {
+  width: 100%;
+  resize: vertical;
+}
+#office-root label.field {
+  display: block;
+  margin: 10px 0;
+}
+#office-root label.field > span {
+  display: block;
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+#office-root .row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+#office-root .head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+nav#tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--orca-border);
+  margin-bottom: 12px;
+}
+nav#tabs button {
+  font: inherit;
+  cursor: pointer;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  padding: 6px 10px;
+  color: var(--orca-muted-foreground);
+}
+nav#tabs button:focus-visible {
+  outline: 2px solid var(--orca-ring);
+  outline-offset: -2px;
+}
+nav#tabs button[aria-selected='true'] {
+  color: var(--orca-foreground);
+  border-bottom-color: var(--orca-foreground);
+  font-weight: 600;
+}
+#office-root #result {
+  border: 1px solid var(--orca-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+}
+#office-root #result.ok {
+  border-color: var(--ok);
+}
+#office-root #result.fail {
+  border-color: var(--warn-line);
+}
+/* 봇 프로필 카드 */
+#office-root .cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+#office-root .card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  padding: 14px 10px;
+  border: 1px solid var(--orca-border);
+  border-radius: 12px;
+  background: var(--orca-card);
+}
+#office-root .card:hover {
+  border-color: var(--orca-ring);
+}
+#office-root .card .name {
+  font-weight: 600;
+  font-size: 14px;
+}
+#office-root .card .purpose {
+  font-size: 12px;
+  color: var(--orca-muted-foreground);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+#office-root .avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--orca-foreground) 10%, transparent);
+  font-weight: 600;
+}
+#office-root .avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+#office-root .avatar.lg {
+  width: 72px;
+  height: 72px;
+  font-size: 28px;
+}
+#office-root .avatar.xl {
+  width: 96px;
+  height: 96px;
+  font-size: 38px;
+}
+#office-root .avatar.sm {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+}
+#office-root .profile {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin: 6px 0 4px;
+}
+#office-root .profile .name {
+  font-size: 18px;
+  font-weight: 600;
+}
+#office-root .badge {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--orca-border);
+  font-size: 11px;
+}
+/* 표 */
+#office-root table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 6px 0;
+}
+#office-root th,
+#office-root td {
+  text-align: left;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--orca-border);
+  vertical-align: top;
+}
+#office-root th {
+  font-weight: 600;
+  color: var(--orca-muted-foreground);
+  font-size: 12px;
+}
+#office-root td.check,
+#office-root th.check {
+  width: 26px;
+}
+#office-root tr.off td {
+  color: var(--orca-muted-foreground);
+}
+#office-root .box {
+  border: 1px solid var(--orca-border);
+  border-radius: 8px;
+  padding: 10px;
+  margin: 10px 0;
+}
+#office-root .box.warn {
+  border-color: var(--warn-line);
+}
+#office-root pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: 12px/1.45 var(--orca-font-mono, monospace);
+  max-height: 320px;
+  overflow: auto;
+  margin: 6px 0;
+}
+#office-root ul.plain {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+#office-root ul.plain > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--orca-border);
+}
+#office-root .meter {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+}
+/* 0.5.0 봇 상세: 드롭다운 세 개 한 줄, 좁으면 줄바꿈 */
+#office-root .dds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0 4px;
+}
+#office-root .dd {
+  position: relative;
+  flex: 1 1 120px;
+  min-width: 0;
+}
+#office-root .dd-label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+#office-root .dd-button {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#office-root .dd-list {
+  position: absolute;
+  z-index: 10;
+  left: 0;
+  right: 0;
+  top: 100%;
+  margin: 2px 0 0;
+  padding: 4px 0;
+  list-style: none;
+  border: 1px solid var(--orca-border);
+  border-radius: 8px;
+  background: var(--orca-card, var(--orca-background));
+  box-shadow: 0 6px 18px rgb(0 0 0 / 18%);
+  max-height: 260px;
+  overflow: auto;
+}
+#office-root .dd-list li {
+  display: flex;
+  gap: 6px;
+  padding: 5px 10px 5px 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#office-root .dd-list li:hover,
+#office-root .dd-list li.on {
+  background: color-mix(in srgb, var(--orca-foreground) 8%, transparent);
+}
+#office-root .dd-list .tick {
+  width: 14px;
+  flex-shrink: 0;
+  color: var(--ok);
+  font-weight: 700;
+}
+#office-root textarea.soul {
+  font: 12px/1.5 var(--orca-font-mono, monospace);
+}
+#office-root .infos {
+  margin-top: 14px;
+  border-top: 1px solid var(--orca-border);
+}
+#office-root .info {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--orca-border);
+}
+#office-root ul.plain.compact > li {
+  padding: 2px 0;
+  border: none;
+  flex-wrap: wrap;
+}
+#office-root .badge.warn {
+  border-color: var(--warn-line);
+}
+/* 0.5.0 프로젝트 두 줄 목록 */
+#office-root ul.plist {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+#office-root ul.plist > li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--orca-border);
+}
+#office-root ul.plist input {
+  margin-top: 3px;
+}
+#office-root .pbody {
+  flex: 1;
+  min-width: 0;
+}
+#office-root .pline {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#office-root .pname {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#office-root .pmeta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 0.5.0 변경 기록 단추(탭 줄 오른쪽)와 백업·복원 */
+nav#tabs button.journal-link {
+  margin-left: auto;
+}
+nav#tabs button.journal-link[aria-pressed='true'] {
+  color: var(--orca-foreground);
+  border-bottom-color: var(--orca-foreground);
+  font-weight: 600;
+}
+#office-root .lead {
+  margin: 0 0 12px;
+}
+#office-root .bigs {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+#office-root button.big {
+  flex: 1 1 160px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: 10px;
+}
+#office-root button.big.on {
+  border-color: var(--orca-ring);
+  outline: 1px solid var(--orca-ring);
+}
+#office-root .nowrap {
+  white-space: nowrap;
+}
+/* 0.6.0 봇 상세 저장 줄: 화면 아래에 붙어 긴 SOUL.md를 내려도 보임 */
+#office-root .has-bar {
+  padding-bottom: 120px;
+}
+#office-root .savebar {
+  position: fixed;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--orca-border);
+  background: var(--orca-background);
+  box-shadow: 0 -2px 8px rgb(0 0 0 / 8%);
+}
+#office-root .savebar.ok {
+  border-top: 2px solid var(--ok);
+}
+#office-root .savebar.fail {
+  border-top: 2px solid var(--warn-line);
+}
+#office-root .savebar .row {
+  align-items: center;
+}
+#office-root .savebar p {
+  margin: 2px 0;
+}

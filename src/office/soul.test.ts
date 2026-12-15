@@ -1,0 +1,84 @@
+import { assert, test } from 'orca/testing'
+import { applyBlock, compactDiff, diffLines, END, findBlock, guideText, NOTICE, outside, refreshNotice, soulBlock, soulRefusal, START } from './soul'
+
+const N = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }
+
+test('지침 문안: 사용자 파일의 문안을 역할마다 고르고 설정값을 채움, 없으면 일반 예시', () => {
+  const sections = [
+    { title: '보고', chief: ['맡긴 사실만 알림'], lead: ['결과를 직접 보고함'] },
+    { title: '워커', chief: [], lead: ['워커는 {workerLimit}개까지', '5시간 {warn5h}%·주간 {warnWeekly}%면 미룸'] }
+  ]
+  const chief = guideText('비서실장', { ...N, sections })
+  const lead = guideText('팀장', { ...N, sections })
+  assert.equal(chief, '## 사무실 지침(비서실장)\n\n### 보고\n\n- 맡긴 사실만 알림')
+  assert.match(lead, /### 워커\n\n- 워커는 4개까지\n- 5시간 80%·주간 90%면 미룸/)
+  assert.match(guideText('팀장', { ...N, workerLimit: 6, sections }), /6개까지/)
+  // 파일이 없으면 일반 예시 문안. 역할 제목은 같아 지침 드롭다운이 역할을 알아봄
+  assert.match(guideText('팀장', N), /^## 사무실 지침\(팀장\)/)
+  assert.match(guideText('팀장', N), /4개를 넘기지 않음/)
+})
+
+test('구간이 없으면 끝에 더하고, 있으면 구간만 바꿈(구간 밖은 그대로)', () => {
+  const owner = '# 봇\n\n주인 글\n'
+  const first = applyBlock(owner, soulBlock('팀장', N))
+  assert.equal(first.mode, 'insert')
+  assert.ok(first.next.startsWith(owner))
+  const withTail = first.next + '\n## 주인이 뒤에 더한 절\n'
+  const second = applyBlock(withTail, soulBlock('비서실장', N))
+  assert.equal(second.mode, 'replace')
+  assert.equal(outside(second.next), outside(withTail))
+  assert.match(second.next, /주인이 뒤에 더한 절/)
+  assert.equal(applyBlock(second.next, soulBlock('비서실장', N)).mode, 'same')
+})
+
+test('안내는 합친 플러그인의 조직 탭을 가리키고, 구간 표시는 HOM 때와 같으며, 옛 안내만 다른 구간은 같음으로 봄', () => {
+  assert.match(NOTICE, /hossam-orcaboard 조직 탭/)
+  assert.equal(START, '<!-- HOM 지침 시작 -->')
+  assert.equal(END, '<!-- HOM 지침 끝 -->')
+  assert.equal(/HOM 지침 탭|Hossam Office Manager/.test(soulBlock('팀장', N)), false)
+  const fresh = applyBlock('# 봇\n', soulBlock('팀장', N)).next
+  for (const notice of [
+    '<!-- 이 구간은 Hossam Office Manager가 관리합니다. 고치려면 HOM 지침 탭에서 반영하세요. -->',
+    '<!-- 이 구간은 Hossam Office Manager가 관리합니다. 고치려면 HOM 사무실 관리의 봇 상세 화면에서 바꾸세요. -->'
+  ]) {
+    const old = fresh.replace(NOTICE, notice)
+    assert.equal(applyBlock(old, soulBlock('팀장', N)).mode, 'same')
+    assert.equal(refreshNotice(old), fresh)
+  }
+})
+
+test('CRLF 파일은 CRLF로 더함, 빈 파일도 됨', () => {
+  const { next } = applyBlock('# 봇\r\n', soulBlock('팀장', N))
+  assert.equal(next.replace(/\r\n/g, '').includes('\n'), false)
+  assert.ok(applyBlock('', soulBlock('팀장', N)).next.startsWith(START))
+})
+
+test('깨진 구간 표시는 거부', () => {
+  assert.throws(() => findBlock(`${START}\n${START}\n${END}`), /깨졌습니다/)
+  assert.throws(() => findBlock(`${START}\n`), /깨졌습니다/)
+  assert.throws(() => findBlock(`${END}\n${START}`), /앞에 있습니다/)
+  assert.equal(findBlock('구간 없음'), null)
+})
+
+test('줄 차이와 줄임', () => {
+  const lines = diffLines('a\nb\nc\nd\ne\nf\ng', 'a\nb\nc\nX\ne\nf\ng')
+  assert.deepEqual(lines.filter((l) => l.op !== ' '), [
+    { op: '-', text: 'd' },
+    { op: '+', text: 'X' }
+  ])
+  assert.deepEqual(compactDiff(lines, 1).map((l) => l.op + l.text), [' …', ' c', '-d', '+X', ' e', ' …'])
+})
+
+test('쓰기 허용: 봇 홈 바로 아래 SOUL.md가 아니면 파일을 보기도 전에 거부', async () => {
+  const bots = '/home/me/.orca/bots'
+  const ids = new Set(['b1'])
+  for (const path of [
+    '/home/me/.orca/bots/bot-1/AGENTS.md',
+    '/home/me/.orca/bots/SOUL.md',
+    '/home/me/.orca/bots/bot-1/memory/SOUL.md',
+    '/home/me/.orca/bots/../x/SOUL.md',
+    '/home/me/workspace/app/SOUL.md'
+  ]) {
+    assert.match((await soulRefusal(path, bots, ids)) ?? '', /SOUL.md만/, path)
+  }
+})

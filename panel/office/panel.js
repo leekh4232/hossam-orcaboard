@@ -1,0 +1,886 @@
+// 사무실 관리 탭(옛 Hossam Office Manager 0.6.0). 탭 줄: 작업 현황 / 조직 / 프로젝트 / 워커 / 백업·복원. 한 화면에 한 가지 일.
+// 탭 줄은 이 파일이 그린다. 「작업 현황」 탭은 ../panel.js가 그리는 #board-root를 보이기만 한다.
+// 자료는 모두 워커에 물어서 받는다. 바꾼 것은 「변경 기록」(모든 탭 오른쪽 위)에 남고 거기서 되돌린다.
+// 화면은 상태가 바뀔 때 #main을 통째로 다시 그린다. 글 입력은 상태만 바꾸고 다시 그리지 않아 초점을 잃지 않는다.
+import {
+  afterSave,
+  changedLabels,
+  editOf,
+  patchBots,
+  effortChoices,
+  effortOptions,
+  guideChoices,
+  modelChoices,
+  projectMeta,
+  projectTags,
+  saveRequest,
+  errorText,
+  exportSummary,
+  GUIDES,
+  initial,
+  JOURNAL_LABEL,
+  KEEP,
+  modelLine,
+  modelOptions,
+  orNull,
+  projectGuard,
+  resultLines,
+  roleText,
+  STATUS_LABEL,
+  TABS,
+  toggle
+} from './view.js'
+
+/** 화면에 적을 AI 이름(src/office/profile.ts의 agentLabel과 같음) */
+const agentLabel = (agent) => ({ claude: 'Claude', codex: 'Codex' })[agent] ?? agent
+
+const NAMES = { org: '조직', models: '모델 목록', projects: '프로젝트', usage: '사용량', cleanup: '워커 정리 목록', journal: '변경 기록', backup: '백업' }
+const LONG = { timeoutMs: 120_000 }
+const MID = { timeoutMs: 60_000 }
+
+/** 첫 탭은 작업 현황(../panel.js) */
+const ALL_TABS = [{ id: 'board', label: '작업 현황' }, ...TABS]
+
+const state = {
+  tab: 'board',
+  /** 탭 안의 화면: org(list|bot|add|autos), 모든 탭(journal = 변경 기록) */
+  view: 'list',
+  busy: false,
+  error: '',
+  org: null,
+  models: null,
+  projects: null,
+  usage: null,
+  cleanup: null,
+  journal: null,
+  backup: null,
+  avatars: new Map(),
+  detail: null,
+  edit: { model: '', effort: '', guide: 'none', soul: '' },
+  /** 봇 상세 저장 줄의 마지막 결과 { ok, lines }. 값을 다시 바꾸면 지움 */
+  saveResult: null,
+  /** 저장하지 않고 나가려 할 때 미뤄 둔 이동(저장 줄에 경고) */
+  leaving: null,
+  /** 펼친 드롭다운(model|effort|guide) */
+  menu: null,
+  /** 백업·복원 화면에서 펼친 쪽(export|import) */
+  backupMode: null,
+  form: null,
+  formSkills: [],
+  autoSel: [],
+  auto: { agent: 'codex', model: KEEP, effort: KEEP },
+  changePlan: null,
+  picked: [],
+  confirmDelete: false,
+  cleanupSel: [],
+  dir: '',
+  exportPlan: null,
+  importPath: '',
+  restorePlan: null,
+  restoreSel: [],
+  focus: ''
+}
+
+const tabs = document.getElementById('tabs')
+const boardRoot = document.getElementById('board-root')
+const officeRoot = document.getElementById('office-root')
+const result = document.getElementById('result')
+const main = document.getElementById('main')
+
+// ── 그리기 도구 ───────────────────────────────────────────
+
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag)
+  for (const [key, value] of Object.entries(attrs ?? {})) {
+    if (value === undefined || value === null || value === false) continue
+    if (key.startsWith('on')) node.addEventListener(key.slice(2).toLowerCase(), value)
+    else if (key === 'class') node.className = value
+    else if (key === 'value') node.value = value
+    else if (key === 'checked') node.checked = true
+    else node.setAttribute(key, value === true ? '' : value)
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue
+    node.append(child instanceof Node ? child : String(child))
+  }
+  return node
+}
+
+const button = (label, onClick, extra = {}) => el('button', { type: 'button', onClick, disabled: state.busy || extra.disabled, class: extra.class, title: extra.title }, label)
+
+function select(options, value, onChange, label) {
+  return el(
+    'select',
+    { 'aria-label': label, onChange: (e) => onChange(e.target.value) },
+    options.map((o) => el('option', { value: o.value, selected: o.value === value }, o.label))
+  )
+}
+
+function field(label, control) {
+  return el('label', { class: 'field' }, el('span', {}, label), control)
+}
+
+/** 아바타: 그림이 오면 그림, 이모지면 글자, 없으면 이름 첫 글자 */
+function avatar(name, size) {
+  const node = el('span', { class: `avatar ${size}`, 'aria-hidden': 'true' })
+  const got = state.avatars.get(name)
+  if (got && 'image' in got) {
+    const img = el('img', { alt: '', src: got.image })
+    img.addEventListener('error', () => node.replaceChildren(initial(name)))
+    node.append(img)
+  } else node.append(got && 'emoji' in got ? got.emoji : initial(name))
+  return node
+}
+
+/** 처음 보는 봇의 그림만 묻는다. 오면 다시 그린다 */
+async function loadAvatars(names) {
+  const fresh = names.filter((n) => !state.avatars.has(n))
+  if (fresh.length === 0) return
+  for (const n of fresh) state.avatars.set(n, null)
+  await Promise.all(fresh.map(async (n) => state.avatars.set(n, await orca.plugin.request('office.avatar.read', { bot: n }).catch(() => null))))
+  draw()
+}
+
+function table(columns, rows, opts = {}) {
+  const head = el(
+    'tr',
+    {},
+    opts.select ? el('th', { class: 'check' }) : null,
+    columns.map((c) => el('th', {}, c.label))
+  )
+  const body = rows.map((r) =>
+    el(
+      'tr',
+      { class: r.disabled ? 'off' : undefined, onClick: opts.onRow ? () => opts.onRow(r.key) : undefined },
+      opts.select
+        ? el(
+            'td',
+            { class: 'check' },
+            el('input', {
+              type: 'checkbox',
+              'aria-label': `${r.cells[columns[0].key]} 고르기`,
+              checked: opts.select.picked.includes(r.key),
+              disabled: r.disabled,
+              onClick: (e) => e.stopPropagation(),
+              onChange: (e) => opts.select.onChange(toggle(opts.select.picked, r.key, e.target.checked))
+            })
+          )
+        : null,
+      columns.map((c) => el('td', {}, r.cells[c.key] ?? ''))
+    )
+  )
+  if (rows.length === 0) return el('p', { class: 'muted' }, opts.empty ?? '없습니다')
+  return el('table', { 'aria-label': opts.label }, el('thead', {}, head), el('tbody', {}, body))
+}
+
+// ── 결과와 오류 ───────────────────────────────────────────
+
+function showResult(title, list) {
+  const { ok, lines } = resultLines(list)
+  result.className = ok ? 'ok' : 'fail'
+  result.replaceChildren(el('strong', {}, title), ...lines.map((l) => el('p', { class: 'small' }, l)), button('닫기', () => (result.hidden = true), { class: 'link' }))
+  result.hidden = false
+}
+
+/** 워커에 일을 맡기고 결과를 위 상자에 보임 */
+async function act(title, ask, after) {
+  state.busy = true
+  result.hidden = true
+  draw()
+  try {
+    showResult(title, await ask())
+    await after?.()
+  } catch (error) {
+    showResult(title, { name: title, ok: false, message: errorText(error) })
+  }
+  state.busy = false
+  draw()
+}
+
+/** 읽기. 실패하면 화면 위에 까닭을 보임 */
+async function load(key, ask) {
+  try {
+    state[key] = await ask()
+    state.error = ''
+  } catch (error) {
+    state.error = `${NAMES[key] ?? key} 읽기 실패: ${errorText(error)}`
+  }
+  draw()
+}
+
+const loaders = {
+  // 작업 현황은 ../panel.js가 스스로 읽는다. 보이게 되면 board:shown으로 알린다.
+  board: async () => window.dispatchEvent(new Event('board:shown')),
+  org: async () => {
+    await Promise.all([load('org', () => orca.plugin.request('org.read')), state.models ? null : load('models', () => orca.plugin.request('models.read', { refresh: false }, LONG))])
+    if (state.org) void loadAvatars(state.org.bots.map((b) => b.name))
+  },
+  projects: () => load('projects', () => orca.plugin.request('projects.read', undefined, MID)),
+  workers: () => Promise.all([load('usage', () => orca.plugin.request('office.usage.read')), load('cleanup', () => orca.plugin.request('cleanup.read', undefined, MID))]),
+  backup: () => load('backup', () => orca.plugin.request('backup.read', undefined, MID)),
+  journal: () => load('journal', () => orca.plugin.request('journal.read'))
+}
+
+/** 지금 보는 화면을 다시 읽음 */
+const reload = () => (state.view === 'journal' ? loaders.journal() : loaders[state.tab]())
+
+/** 봇 상세에서 저장하지 않은 값이 있으면 바로 나가지 않고 저장 줄에 경고를 띄움 */
+function unsaved() {
+  return state.view === 'bot' && state.detail ? changedLabels(state.detail, state.edit) : []
+}
+
+function leave(go) {
+  if (unsaved().length === 0 || state.busy) return go()
+  state.leaving = go
+  state.menu = null
+  draw()
+}
+
+function openTab(id) {
+  state.tab = id
+  state.view = 'list'
+  state.menu = null
+  result.hidden = true
+  orca.storage.set('tab', id).catch(() => undefined)
+  draw()
+  void loaders[id]()
+}
+
+// ── 조직 ─────────────────────────────────────────────────
+
+function orgList() {
+  const org = state.org
+  if (!org) return el('p', { class: 'muted' }, '읽는 중')
+  // 정책은 사용자 파일(guides.json)에 있다. 없으면 어긋남도 없다.
+  const chief = org.drift.filter((d) => d.kind === 'chief')
+  const autoDrift = org.drift.filter((d) => d.kind === 'automation').length
+  const policyAgent = org.automationAgent ? agentLabel(org.automationAgent) : ''
+  return el(
+    'div',
+    {},
+    el('div', { class: 'head' }, el('h2', {}, `봇 ${org.bots.length}개`), button('봇 추가', () => go('add'))),
+    chief.length > 0 ? el('div', { class: 'box warn small' }, chief.map((d) => `${d.target}: ${d.rule}(${d.detail})`).join(', ')) : null,
+    el(
+      'div',
+      { class: 'cards' },
+      org.bots.map((b) =>
+        el(
+          'button',
+          { type: 'button', class: 'card', onClick: () => openBot(b.name), 'aria-label': `${b.name} 설정` },
+          avatar(b.name, 'lg'),
+          el('span', { class: 'name' }, b.paused ? `${b.name} (멈춤)` : b.name),
+          el('span', { class: 'badge' }, roleText(b.role)),
+          el('span', { class: 'purpose' }, b.purpose || '하는 일 없음'),
+          el('span', { class: 'small muted' }, modelLine(b))
+        )
+      )
+    ),
+    el('p', {}, button(`자동화 ${org.automations.length}개${autoDrift > 0 ? ` · ${policyAgent} 아님 ${autoDrift}개` : ''} ›`, () => go('autos'), { class: 'link' }))
+  )
+}
+
+function go(view) {
+  state.view = view
+  state.changePlan = null
+  result.hidden = true
+  if (view === 'add') {
+    state.form = null
+    state.formSkills = []
+  }
+  draw()
+}
+
+async function openBot(name) {
+  state.view = 'bot'
+  state.detail = null
+  state.saveResult = null
+  state.leaving = null
+  result.hidden = true
+  draw()
+  try {
+    const d = await orca.plugin.request('bot.read', { bot: name }, MID)
+    state.detail = d
+    state.edit = editOf(d)
+    state.menu = null
+  } catch (error) {
+    state.error = errorText(error)
+  }
+  draw()
+}
+
+const back = (label = '← 봇 목록') => el('p', {}, button(label, () => leave(() => { state.view = 'list'; state.menu = null; result.hidden = true; draw(); void loaders[state.tab]() }), { class: 'link' }))
+
+/** 펼치는 목록. 지금 값 왼쪽에 ✓, 고른 값은 단추에 보임. 네이티브 select는 ✓ 자리를 못 그려서 직접 그림 */
+function dropdown(key, label, choices, value, onPick) {
+  const picked = choices.find((c) => c.value === value) ?? choices[0]
+  const open = state.menu === key
+  return el(
+    'div',
+    { class: 'dd' },
+    el('span', { class: 'dd-label' }, label),
+    el(
+      'button',
+      { type: 'button', class: 'dd-button', 'aria-haspopup': 'listbox', 'aria-expanded': String(open), disabled: state.busy, onClick: (ev) => { ev.stopPropagation(); state.menu = open ? null : key; draw() } },
+      el('span', {}, picked?.label ?? '-'),
+      el('span', { class: 'muted' }, '▾')
+    ),
+    open
+      ? el(
+          'ul',
+          { class: 'dd-list', role: 'listbox', 'aria-label': label },
+          choices.map((c) =>
+            el(
+              'li',
+              { role: 'option', 'aria-selected': String(c.value === value), class: c.value === value ? 'on' : undefined, onClick: (ev) => { ev.stopPropagation(); state.menu = null; onPick(c.value); draw() } },
+              el('span', { class: 'tick' }, c.current ? '✓' : ''),
+              c.label
+            )
+          )
+        )
+      : null
+  )
+}
+
+/** Orca의 봇 화면 열기. 봇 설정만 여는 주소가 Orca에 없어 그 봇의 Home 대화를 앞에 띄움 */
+function openInOrca(d) {
+  return act('상세 설정', () => orca.plugin.request('bot.open', { bot: d.name }, MID))
+}
+
+function info(label, ...value) {
+  return el('div', { class: 'info' }, el('span', { class: 'muted' }, label), el('div', {}, ...value))
+}
+
+function botView() {
+  const d = state.detail
+  if (!d) return el('div', {}, back(), el('p', { class: 'muted' }, '읽는 중'))
+  const e = state.edit
+  const efforts = effortChoices(state.models, d.agent, e.model, d.effort, d.model)
+  const touched = () => {
+    state.saveResult = null
+    state.leaving = null
+  }
+  const pickModel = (v) => {
+    touched()
+    e.model = v
+    const next = effortChoices(state.models, d.agent, v, d.effort, d.model)
+    if (!next.some((c) => c.value === e.effort)) e.effort = next[0]?.value ?? ''
+  }
+  return el(
+    'div',
+    { class: 'has-bar' },
+    back(),
+    el(
+      'div',
+      { class: 'profile' },
+      avatar(d.name, 'xl'),
+      el(
+        'div',
+        { style: 'flex:1;min-width:0' },
+        el('div', { class: 'name' }, d.name),
+        el('div', { class: 'row small' }, el('span', { class: 'badge' }, roleText(d.role)), el('span', { class: 'badge' }, d.agent), d.paused ? el('span', { class: 'badge warn' }, '일시 정지') : null)
+      ),
+      button('상세 설정 ↗', () => openInOrca(d), { title: 'Orca의 이 봇 화면을 엽니다' })
+    ),
+    el(
+      'div',
+      { class: 'dds' },
+      dropdown('model', '모델', modelChoices(state.models, d.agent, d.model), e.model, pickModel),
+      dropdown('effort', '추론 강도', efforts, e.effort, (v) => { touched(); e.effort = v }),
+      dropdown('guide', '사무실 지침', guideChoices(d.guide), e.guide, (v) => { touched(); e.guide = v })
+    ),
+    d.modelRead ? null : el('p', { class: 'small warn' }, 'Orca 저장소를 읽지 못해 HOM 기록값을 보입니다.'),
+    el('h3', { style: 'margin:14px 0 4px' }, 'SOUL.md'),
+    el('textarea', { class: 'soul', rows: 16, 'aria-label': 'SOUL.md', spellcheck: 'false', onInput: (ev) => { touched(); e.soul = ev.target.value; drawBar() } }, e.soul),
+    el(
+      'div',
+      { class: 'infos' },
+      info('하는 일', d.purpose || '없음'),
+      info('진행 중 항목', d.openItems === null ? '읽지 못함' : `${d.openItems}개`),
+      info(
+        '맡은 자동화',
+        d.automations.length === 0
+          ? '없음'
+          : el(
+              'ul',
+              { class: 'plain compact' },
+              d.automations.map((a) => el('li', {}, el('span', {}, `${a.name}${a.enabled ? '' : ' (꺼짐)'}`), el('span', { class: 'small muted' }, `${a.agent ?? d.agent} · ${a.model ?? '기본'} · ${a.schedule}`)))
+            ),
+        d.automations.length ? button('자동화 화면 ›', () => leave(() => go('autos')), { class: 'link' }) : null
+      ),
+      info('skills', d.skills.length ? d.skills.join(', ') : '없음'),
+      info('MEMORY.md', d.memory ? el('details', {}, el('summary', { class: 'small muted' }, `보기(${d.memory.split('\n').length}줄)`), el('pre', {}, d.memory)) : '없음')
+    ),
+    saveBar()
+  )
+}
+
+/** 봇 상세 화면 아래에 붙은 저장 줄. 바뀐 것이 있거나 저장 결과가 있을 때만 보임 */
+function saveBar() {
+  const d = state.detail
+  const labels = changedLabels(d, state.edit)
+  const r = state.saveResult
+  if (labels.length === 0 && !r && !state.busy) return el('div', { id: 'savebar', hidden: true })
+  if (state.leaving) {
+    return el(
+      'div',
+      { id: 'savebar', class: 'savebar fail', role: 'alert' },
+      el('p', { class: 'small' }, `저장하지 않은 변경(${labels.join(', ')})이 사라집니다.`),
+      el(
+        'div',
+        { class: 'row' },
+        button('저장 안 하고 나가기', () => { const go = state.leaving; state.leaving = null; state.edit = editOf(d); go() }),
+        button('머무르기', () => { state.leaving = null; draw() }, { class: 'primary' })
+      )
+    )
+  }
+  const text = state.busy ? '저장하는 중' : labels.length ? `${labels.join(', ')} 바뀜` : ''
+  return el(
+    'div',
+    { id: 'savebar', class: `savebar${r ? (r.ok ? ' ok' : ' fail') : ''}`, role: 'status' },
+    r ? el('div', { class: 'small' }, el('strong', {}, r.ok ? '저장했습니다' : '일부를 저장하지 못했습니다'), r.lines.map((l) => el('p', {}, l))) : null,
+    el(
+      'div',
+      { class: 'row' },
+      el('span', { class: 'small', style: 'flex:1' }, text),
+      button('취소', () => { state.edit = editOf(d); state.saveResult = null; draw() }, { disabled: labels.length === 0, title: '저장 전 값으로 돌립니다' }),
+      button('변경 저장', saveBot, { class: 'primary', disabled: labels.length === 0 })
+    ),
+    r || labels.length === 0 ? null : el('p', { class: 'small muted' }, '바꾼 것만 적용하고 「변경 기록」에서 되돌릴 수 있습니다.')
+  )
+}
+
+/** SOUL.md 입력 중에는 화면 전체를 다시 그리지 않고 저장 줄만 바꿈(초점 유지) */
+function drawBar() {
+  main.querySelector('#savebar')?.replaceWith(saveBar())
+}
+
+/** 저장 결과의 저장 뒤 상세를 바로 씀. 다시 읽지 않아 Orca 저장소가 늦게 따라와도 옛 값으로 돌아가지 않음 */
+async function saveBot() {
+  const d = state.detail
+  const e = state.edit
+  state.busy = true
+  state.saveResult = null
+  state.menu = null
+  draw()
+  try {
+    const res = await orca.plugin.request('bot.save', saveRequest(d, e), LONG)
+    const { ok, lines } = resultLines(res.outcomes)
+    state.saveResult = { ok, lines }
+    if (res.detail) {
+      state.edit = afterSave(e, res)
+      state.detail = res.detail
+      if (state.org) state.org = { ...state.org, bots: patchBots(state.org.bots, res.detail) }
+    }
+  } catch (error) {
+    state.saveResult = { ok: false, lines: [errorText(error)] }
+  }
+  state.busy = false
+  draw()
+}
+
+function addView() {
+  const org = state.org
+  const f = state.form
+  const pick = select(
+    [{ value: '', label: '본뜰 봇 고르기' }, ...(org?.bots ?? []).map((b) => ({ value: b.name, label: b.name }))],
+    f?.source ?? '',
+    async (v) => {
+      if (!v) return
+      try {
+        const next = await orca.plugin.request('bot.template', { source: v }, MID)
+        state.formSkills = next.skills
+        state.form = next
+      } catch (error) {
+        showResult('본뜨기', { name: v, ok: false, message: errorText(error) })
+      }
+      draw()
+    },
+    '본뜰 봇'
+  )
+  const parts = [back(), el('h2', {}, '봇 추가'), field('본뜰 봇', pick)]
+  if (f) {
+    parts.push(
+      el('div', { class: 'profile' }, avatar(f.source, 'lg'), el('div', { class: 'muted small' }, `${f.source}의 설정으로 채웠습니다. 그림은 Orca에서 봇을 만들 때 고릅니다.`)),
+      field('새 봇 이름', el('input', { value: f.name, placeholder: '예: 디자인팀장', onInput: (ev) => (f.name = ev.target.value) })),
+      field('하는 일', el('textarea', { rows: 2, onInput: (ev) => (f.purpose = ev.target.value) }, f.purpose)),
+      el(
+        'div',
+        { class: 'row' },
+        field('모델', select(modelOptions(state.models, f.agent, '그 AI의 기본값'), f.model ?? KEEP, (v) => { f.model = orNull(v); f.effort = null; draw() }, '모델')),
+        field('추론 강도', select(effortOptions(state.models, f.agent, f.model ?? KEEP, '그 AI의 기본값'), f.effort ?? KEEP, (v) => (f.effort = orNull(v)), '추론 강도'))
+      ),
+      field('사무실 지침', select(GUIDES, f.guide, (v) => (f.guide = v), '사무실 지침')),
+      state.formSkills.length
+        ? field(
+            'skills',
+            el(
+              'div',
+              {},
+              state.formSkills.map((s) =>
+                el('label', { class: 'row' }, el('input', { type: 'checkbox', checked: f.skills.includes(s), onChange: (ev) => (f.skills = toggle(f.skills, s, ev.target.checked)) }), s)
+              )
+            )
+          )
+        : null,
+      el('details', {}, el('summary', { class: 'small muted' }, 'SOUL.md 고치기'), el('textarea', { rows: 10, onInput: (ev) => (f.soul = ev.target.value) }, f.soul)),
+      el('div', { class: 'box small' }, el('p', {}, `1. Orca 봇 목록에서 같은 이름의 봇을 ${f.agent}로 만듭니다(봇은 Orca에서만 만듦).`), el('p', {}, '2. 「설정 복사」로 SOUL.md·skills·모델을 씁니다.')),
+      el('p', {}, button('설정 복사', () => (f.name.trim() ? act(`${f.name} 설정 복사`, () => orca.plugin.request('bot.copy', { ...f }, LONG)) : showResult('설정 복사', { name: '이름', ok: false, message: '새 봇 이름을 적어 주세요.' })), { class: 'primary' }))
+    )
+  }
+  return el('div', {}, parts)
+}
+
+function autosView() {
+  const org = state.org
+  if (!org) return back()
+  const a = state.auto
+  const plan = state.changePlan
+  const preview = async (ask) => {
+    try {
+      state.changePlan = await ask()
+    } catch (error) {
+      showResult('미리보기', { name: '자동화', ok: false, message: errorText(error) })
+    }
+    draw()
+  }
+  return el(
+    'div',
+    {},
+    back(),
+    el('h2', {}, '자동화 AI'),
+    table(
+      [
+        { key: 'name', label: '이름' },
+        { key: 'bot', label: '담당' },
+        { key: 'agent', label: 'AI' },
+        { key: 'enabled', label: '켜짐' }
+      ],
+      org.automations.map((x) => ({
+        key: x.id,
+        disabled: Boolean(x.locked),
+        cells: { name: x.name, bot: x.bot ?? '-', agent: `${x.agent ?? '?'}${x.model ? ` · ${x.model}` : ''}`, enabled: x.enabled ? '켜짐' : '꺼짐' }
+      })),
+      { label: '자동화', empty: '자동화가 없습니다', select: { picked: state.autoSel, onChange: (k) => { state.autoSel = k; draw() } } }
+    ),
+    el(
+      'div',
+      { class: 'row' },
+      field('AI', select([{ value: 'codex', label: 'codex' }, { value: 'claude', label: 'claude' }], a.agent, (v) => { a.agent = v; a.model = KEEP; a.effort = KEEP; draw() }, 'AI')),
+      field('모델', select(modelOptions(state.models, a.agent, '기본값'), a.model, (v) => { a.model = v; a.effort = KEEP; draw() }, '모델')),
+      field('추론 강도', select(effortOptions(state.models, a.agent, a.model, '기본값'), a.effort, (v) => (a.effort = v), '추론 강도'))
+    ),
+    el(
+      'div',
+      { class: 'row' },
+      button('미리보기', () => preview(() => orca.plugin.request('automations.preview', { ids: state.autoSel, agent: a.agent, model: orNull(a.model), effort: orNull(a.effort) })), { disabled: state.autoSel.length === 0 }),
+      state.org?.automationAgent ? button(`모두 ${agentLabel(state.org.automationAgent)}로 맞추기`, () => preview(() => orca.plugin.request('automations.previewPolicy')), { class: 'link' }) : null
+    ),
+    plan
+      ? el(
+          'div',
+          { class: 'box' },
+          el('strong', {}, plan.title),
+          table(
+            [
+              { key: 'name', label: '대상' },
+              { key: 'before', label: '전' },
+              { key: 'after', label: '후' },
+              { key: 'reason', label: '못 하는 까닭' }
+            ],
+            plan.rows.map((r) => ({ key: r.key, disabled: !r.ok, cells: { name: r.name, before: r.before, after: r.after, reason: r.ok ? '' : r.reason } }))
+          ),
+          el(
+            'div',
+            { class: 'row' },
+            button(`${plan.rows.filter((r) => r.ok).length}개 적용`, () => act('자동화 AI 적용', () => orca.plugin.request('changes.apply', { planId: plan.id }, LONG), async () => { state.changePlan = null; state.autoSel = []; await loaders.org() }), { class: 'primary', disabled: !plan.rows.some((r) => r.ok) }),
+            button('취소', () => { state.changePlan = null; draw() }, { class: 'link' })
+          )
+        )
+      : null
+  )
+}
+
+// ── 프로젝트 ─────────────────────────────────────────────
+
+function projectsView() {
+  const p = state.projects
+  if (!p) return el('p', { class: 'muted' }, '읽는 중')
+  const picked = state.picked
+  const run = (action, title) =>
+    act(title, () => orca.plugin.request('projects.act', { action, ids: picked }, LONG), async () => {
+      state.picked = []
+      state.confirmDelete = false
+      await loaders.projects()
+    })
+  const none = picked.length === 0
+  return el(
+    'div',
+    {},
+    el(
+      'div',
+      { class: 'row' },
+      button('숨김', () => run('hide', '숨김'), { disabled: none }),
+      button('숨김 해제', () => run('unhide', '숨김 해제'), { disabled: none }),
+      button('삭제', () => { state.confirmDelete = true; draw() }, { class: 'danger', disabled: none || !p.unregisterEnabled, title: 'Orca 등록만 풀고 폴더와 파일은 그대로 둡니다' })
+    ),
+    state.confirmDelete
+      ? el(
+          'div',
+          { class: 'box warn' },
+          el('strong', {}, `${picked.length}개를 Orca에서 삭제(등록 해제)`),
+          el('p', { class: 'small' }, '폴더와 파일은 그대로 둡니다. 워크스페이스 이름·메모·연결은 사라지고, 기록에서 다시 등록할 수 있습니다.'),
+          el('div', { class: 'row' }, button('삭제(파일은 그대로 둠)', () => run('unregister', '삭제(등록 해제)'), { class: 'danger' }), button('취소', () => { state.confirmDelete = false; draw() }, { class: 'link' }))
+        )
+      : null,
+    p.rows.length === 0
+      ? el('p', { class: 'muted' }, '등록된 프로젝트가 없습니다')
+      : el(
+          'ul',
+          { class: 'plist', 'aria-label': '등록 프로젝트' },
+          p.rows.map((r) => {
+            const guard = projectGuard(r)
+            return el(
+              'li',
+              {},
+              el('input', {
+                type: 'checkbox',
+                'aria-label': `${r.name} 고르기`,
+                checked: picked.includes(r.id),
+                onChange: (ev) => { state.picked = toggle(picked, r.id, ev.target.checked); state.confirmDelete = false; draw() }
+              }),
+              el(
+                'div',
+                { class: 'pbody' },
+                el('div', { class: 'pline' }, el('span', { class: 'pname' }, r.name), ...projectTags(r).map((t) => el('span', { class: `badge${t === '보호' || t === '삭제 불가' ? ' warn' : ''}`, title: guard || undefined }, t))),
+                el('div', { class: 'pmeta small muted', title: `${r.path}${guard ? `\n${guard}` : ''}` }, projectMeta(r, Date.now()))
+              )
+            )
+          })
+        )
+  )
+}
+
+// ── 워커 ─────────────────────────────────────────────────
+
+function workersView() {
+  const u = state.usage
+  const rows = state.cleanup ?? []
+  return el(
+    'div',
+    {},
+    u
+      ? el(
+          'div',
+          {},
+          u.warnings.length ? el('div', { class: 'box warn' }, el('strong', {}, `경고 ${u.warnings.length}건`), el('p', { class: 'small' }, u.warnings.join(' · '))) : el('p', { class: 'muted' }, '기준을 넘은 사용량과 워커가 없습니다'),
+          u.meters.map((m) => el('div', { class: `meter${m.warn ? ' warn' : ''}` }, el('span', {}, `${m.agent} ${m.window}`), el('span', {}, `${m.usedPercent}%`))),
+          el('div', { class: `meter${u.workers > u.workerLimit ? ' warn' : ''}` }, el('span', {}, '일하는 워커'), el('span', {}, `${u.workers}개 / 기준 ${u.workerLimit}개`))
+        )
+      : el('p', { class: 'muted' }, '읽는 중'),
+    el('div', { class: 'head', style: 'margin-top:16px' }, el('h2', {}, '끝난 워커 정리'), button(`고른 ${state.cleanupSel.length}개 정리`, () => act('워커 정리', () => orca.plugin.request('cleanup.apply', { ids: state.cleanupSel }, LONG), async () => { state.cleanupSel = []; await loaders.workers() }), { disabled: state.cleanupSel.length === 0 })),
+    table(
+      [
+        { key: 'name', label: '워크스페이스' },
+        { key: 'state', label: '상태' },
+        { key: 'reason', label: '못 하는 까닭' }
+      ],
+      rows.map((r) => ({ key: r.id, disabled: !r.ok, cells: { name: r.name, state: `${r.status ?? '-'} · 터미널 ${r.unreleased.length}개`, reason: r.reason } })),
+      { label: '끝난 워커가 있던 워크스페이스', empty: '정리할 워크스페이스가 없습니다', select: { picked: state.cleanupSel, onChange: (k) => { state.cleanupSel = k; draw() } } }
+    ),
+    el('p', { class: 'small muted' }, '워커 터미널을 놓아주고 상태를 completed로 바꿉니다. 파일은 지우지 않습니다.')
+  )
+}
+
+// ── 기록·백업 ─────────────────────────────────────────────
+
+function journalView() {
+  const list = state.journal ?? []
+  return el(
+    'div',
+    {},
+    back('← 돌아가기'),
+    el('div', { class: 'head' }, el('h2', {}, '변경 기록'), el('span', { class: 'small muted' }, '사무실 관리 탭에서 바꾼 것. 되돌리기는 바꾸기 전 값으로')),
+    list.length === 0
+      ? el('p', { class: 'muted' }, state.journal ? '아직 바꾼 것이 없습니다' : '읽는 중')
+      : el(
+          'ul',
+          { class: 'plain', 'aria-label': '변경 기록' },
+          list.slice(0, 100).map((e) =>
+            el(
+              'li',
+              {},
+              el(
+                'div',
+                {},
+                el('div', {}, `${JOURNAL_LABEL[e.action] ?? e.action} · ${e.target.name}${e.ok ? '' : ' (실패)'}`),
+                el('div', { class: 'small muted' }, `${new Date(e.at).toLocaleString('ko-KR')} · ${e.source === 'auto' ? '자동' : e.source === 'undo' ? '되돌리기' : '패널'} · ${e.message}`)
+              ),
+              e.undoable ? button('되돌리기', () => act('되돌리기', () => orca.plugin.request('journal.undo', { id: e.id }, LONG), () => loaders.journal()), { class: 'nowrap' }) : e.undoneBy ? el('span', { class: 'badge' }, '되돌림') : null
+            )
+          )
+        ),
+    el('p', { class: 'small muted' }, '기록은 ~/.orca/hossam-office-manager/journal/에도 남습니다.')
+  )
+}
+
+function backupView() {
+  const info = state.backup
+  const intro = el('p', { class: 'lead' }, '이 컴퓨터의 봇·자동화·프로젝트·사무실 설정을 폴더로 저장하고, 다른 컴퓨터에서 그 폴더로 똑같이 맞춥니다.')
+  if (!info) return el('div', {}, intro, el('p', { class: 'muted' }, '읽는 중'))
+  const mode = state.backupMode
+  const pickMode = (m) => { state.backupMode = mode === m ? null : m; draw() }
+  const plan = state.exportPlan
+  const rp = state.restorePlan
+  const focus = rp?.items.find((i) => i.key === state.focus)
+  const run = async (ask, keyName) => {
+    state.busy = true
+    draw()
+    try {
+      state[keyName] = await ask()
+      if (keyName === 'restorePlan') state.restoreSel = state.restorePlan.items.filter((i) => i.selectable).map((i) => i.key)
+    } catch (error) {
+      showResult(keyName === 'exportPlan' ? '내보내기 미리보기' : '비교', { name: '백업', ok: false, message: errorText(error) })
+    }
+    state.busy = false
+    draw()
+  }
+  return el(
+    'div',
+    {},
+    intro,
+    el(
+      'div',
+      { class: 'bigs' },
+      el('button', { type: 'button', class: `big${mode === 'export' ? ' on' : ''}`, 'aria-expanded': String(mode === 'export'), onClick: () => pickMode('export') }, el('strong', {}, '내보내기'), el('span', { class: 'small muted' }, '이 컴퓨터 → 폴더')),
+      el('button', { type: 'button', class: `big${mode === 'import' ? ' on' : ''}`, 'aria-expanded': String(mode === 'import'), onClick: () => pickMode('import') }, el('strong', {}, '가져오기'), el('span', { class: 'small muted' }, '폴더 → 이 컴퓨터'))
+    ),
+    info.error ? el('div', { class: 'box warn small' }, info.error) : null,
+    mode === 'export' ? exportPart(info, plan, run) : null,
+    mode === 'import' ? importPart(info, rp, focus, run) : null,
+    mode === null ? el('p', { class: 'small muted' }, `자동 내보내기 ${info.autoHours > 0 ? `${info.autoHours}시간마다${info.lastAuto ? `(마지막 ${new Date(info.lastAuto).toLocaleString('ko-KR')})` : ''}` : '꺼짐'} · 찾은 백업 ${info.backups.length}개`) : null
+  )
+}
+
+function exportPart(info, plan, run) {
+  return el(
+    'div',
+    { class: 'box' },
+    el(
+      'div',
+      { class: 'row' },
+      el('input', { value: state.dir || info.dir, placeholder: '백업 폴더(Dropbox 안 권장)', 'aria-label': '백업 폴더', style: 'flex:1', onInput: (ev) => (state.dir = ev.target.value) }),
+      button('미리보기', () => run(() => orca.plugin.request('backup.previewExport', { dir: state.dir || info.dir }, LONG), 'exportPlan'))
+    ),
+    plan
+      ? el(
+          'div',
+          { class: 'box' },
+          el('strong', {}, plan.folder),
+          el('p', { class: 'small' }, exportSummary(plan)),
+          el('p', { class: `small${plan.removed > 0 ? ' warn' : ''}` }, `비밀값처럼 보여 뺀 줄 ${plan.removed}개`),
+          el('div', { class: 'row' }, button('내보내기', () => act('내보내기', () => orca.plugin.request('backup.export', { planId: plan.id }, LONG), async () => { state.exportPlan = null; await loaders.backup() }), { class: 'primary' }), button('취소', () => { state.exportPlan = null; draw() }, { class: 'link' }))
+        )
+      : null,
+    el('p', { class: 'small muted' }, '토큰·비밀번호·대화 기록은 담지 않습니다. 미리보기로 담길 것을 먼저 봅니다.')
+  )
+}
+
+function importPart(info, rp, focus, run) {
+  return el(
+    'div',
+    { class: 'box' },
+    el(
+      'div',
+      { class: 'row' },
+      info.backups.length
+        ? select([{ value: '', label: '백업 고르기' }, ...info.backups.map((b) => ({ value: b.path, label: `${b.computer} · ${b.createdAt ? new Date(b.createdAt).toLocaleString('ko-KR') : b.name}` }))], state.importPath, (v) => { state.importPath = v; draw() }, '백업')
+        : null,
+      el('input', { value: state.importPath, placeholder: '또는 백업 폴더 경로', 'aria-label': '백업 폴더 경로', style: 'flex:1', onInput: (ev) => (state.importPath = ev.target.value) }),
+      button('비교', () => run(() => orca.plugin.request('backup.inspect', { path: state.importPath }, LONG), 'restorePlan'))
+    ),
+    rp
+      ? el(
+          'div',
+          {},
+          rp.problems.length ? el('div', { class: 'box warn small' }, `해시 검사 실패라 적용하지 않습니다: ${rp.problems.join(', ')}`) : null,
+          rp.versions.length ? el('div', { class: 'box warn small' }, rp.versions.join(' · ')) : null,
+          el('p', { class: 'small muted' }, `${rp.computer}에서 만든 백업 · 뺀 비밀값 줄 ${rp.removed}개 · 줄을 누르면 자세히`),
+          table(
+            [
+              { key: 'what', label: '항목' },
+              { key: 'status', label: '판정' }
+            ],
+            rp.items.map((i) => ({ key: i.key, disabled: !i.selectable, cells: { what: `${i.group} · ${i.name}${i.what !== i.name ? ` · ${i.what}` : ''}`, status: STATUS_LABEL[i.status] } })),
+            { label: '비교', select: { picked: state.restoreSel, onChange: (k) => { state.restoreSel = k; draw() } }, onRow: (k) => { state.focus = k; draw() } }
+          ),
+          focus
+            ? el('div', { class: 'box small' }, el('p', {}, `전: ${focus.before || '-'} → 후: ${focus.after || '-'}`), focus.note ? el('p', { class: 'muted' }, focus.note) : null, focus.diff.length ? el('pre', {}, focus.diff.map((d) => `${d.op}${d.text}`).join('\n')) : null)
+            : null,
+          el(
+            'div',
+            { class: 'row' },
+            button(`고른 ${state.restoreSel.length}개 적용`, () => act('복원', () => orca.plugin.request('backup.apply', { planId: rp.id, keys: state.restoreSel }, LONG), async () => { state.restorePlan = null; await loaders.backup() }), { class: 'primary', disabled: state.restoreSel.length === 0 || rp.problems.length > 0 }),
+            button('닫기', () => { state.restorePlan = null; draw() }, { class: 'link' })
+          ),
+          el('p', { class: 'small muted' }, '적용 직전 상태를 복구 지점으로 남기고 기록에서 되돌립니다. 새 자동화는 꺼진 채로 만듭니다.')
+        )
+      : null
+  )
+}
+
+// ── 전체 ─────────────────────────────────────────────────
+
+function openJournal() {
+  state.view = 'journal'
+  state.menu = null
+  result.hidden = true
+  draw()
+  void loaders.journal()
+}
+
+function draw() {
+  tabs.replaceChildren(
+    ...ALL_TABS.map((t) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(state.tab === t.id && state.view !== 'journal'), onClick: () => leave(() => openTab(t.id)) }, t.label)),
+    el('button', { type: 'button', class: 'journal-link', 'aria-pressed': String(state.view === 'journal'), onClick: () => leave(openJournal), title: '사무실 관리 탭에서 바꾼 것 목록과 되돌리기' }, '변경 기록')
+  )
+  const onBoard = state.tab === 'board' && state.view !== 'journal'
+  boardRoot.hidden = !onBoard
+  officeRoot.hidden = onBoard
+  if (onBoard) return main.replaceChildren()
+  let body
+  if (state.tab === 'org') body = state.view === 'bot' ? botView() : state.view === 'add' ? addView() : state.view === 'autos' ? autosView() : orgList()
+  else if (state.tab === 'projects') body = projectsView()
+  else if (state.tab === 'workers') body = workersView()
+  else body = backupView()
+  if (state.view === 'journal') body = journalView()
+  main.replaceChildren(state.error ? el('div', { class: 'box warn small', role: 'alert' }, state.error) : '', body)
+}
+
+// 다른 곳에서 바뀌면 지금 보는 목록을 다시 읽음(설정·양식 화면은 입력 중이라 건드리지 않음)
+orca.plugin.on('office.changed', () => {
+  if (state.view === 'journal' || (state.view === 'list' && state.tab !== 'board')) void reload()
+})
+// 「작업 현황 열기」·상태 표시줄 「사무실」로 패널을 열면 그 탭으로 옮김
+orca.plugin.on('panel.tab', ({ tab }) => {
+  if (ALL_TABS.some((t) => t.id === tab) && (tab !== state.tab || state.view === 'journal')) leave(() => openTab(tab))
+})
+// 드롭다운 밖을 누르면 닫음
+document.addEventListener('click', () => {
+  if (state.menu) {
+    state.menu = null
+    draw()
+  }
+})
+orca.on('theme', (theme) => document.documentElement.classList.toggle('dark', theme?.colorScheme === 'dark'))
+
+draw()
+orca.storage
+  .get('tab')
+  .then((saved) => {
+    if (typeof saved === 'string' && ALL_TABS.some((t) => t.id === saved) && saved !== state.tab) state.tab = saved
+  })
+  .catch(() => undefined)
+  .finally(() => {
+    draw()
+    void loaders[state.tab]()
+  })

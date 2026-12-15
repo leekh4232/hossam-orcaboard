@@ -1,0 +1,462 @@
+// 워커를 가짜 Orca 응답으로 돌린다. 실제 orca CLI는 부르지 않는다(타이머도 끔).
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import type { FolderCandidate, JournalEntry } from './protocol'
+import type { OfficeProfile } from './profile'
+import { CLI_ANSWERS, fakeOrca, memoryFs, NOW, TEST_PROFILE } from './testdata'
+import { activateWith } from './worker'
+
+const SOUL_PATH = '/home/me/.orca/bots/bot-1/SOUL.md'
+const SOUL_TEXT = '# 개발팀장\n\n주인 글\n'
+
+type State = { launches: () => Promise<Map<string, { model: string | null; effort: string | null }> | null>; openItems: () => Promise<Map<string, number> | null> }
+const NO_STATE: State = { launches: async () => null, openItems: async () => null }
+
+async function start(candidates: FolderCandidate[] = [], answers: Record<string, unknown> = CLI_ANSWERS, state: State = NO_STATE, profile: OfficeProfile | null = TEST_PROFILE) {
+  const orca = fakeOrca(answers)
+  const written: JournalEntry[] = []
+  const copied: string[] = []
+  const files = new Map<string, string>([
+    [SOUL_PATH, SOUL_TEXT],
+    ['/home/me/.orca/bots/bot-1/bot.json', '{"id":"b2"}'],
+    ['/home/me/.orca/bots/bot-1/MEMORY.md', '# Memory\n- 첫 사실\n']
+  ])
+  const orgFiles: string[] = []
+  const writes: string[] = []
+  const backups: string[] = []
+  const activate = activateWith({
+    run: orca.run,
+    now: () => NOW,
+    home: '/home/me',
+    writeJournal: async (entry) => void written.push(entry),
+    copy: async (text) => void copied.push(text),
+    workspaceRoot: '/home/me/workspace',
+    scan: async ({ repos, dismissed }) => candidates.filter((c) => !repos.some((r) => r.path === c.path) && !dismissed.includes(c.path)),
+    soul: {
+      home: async (botId) => (botId === 'b2' ? '/home/me/.orca/bots/bot-1' : null),
+      read: async (path) => files.get(path) ?? '',
+      write: async (path, text, botIds) => {
+        assert.ok(botIds.has('b2'))
+        writes.push(path)
+        files.set(path, text)
+      },
+      backup: async (_bot, _at, text) => void backups.push(text)
+    },
+    backup: { fs: memoryFs(files), botsDir: '/home/me/.orca/bots', homDir: '/home/me/.orca/hossam-office-manager', hostname: 'test-mac', platform: 'darwin' },
+    state,
+    assetsDir: null,
+    writeOrgFile: async (text) => void orgFiles.push(text),
+    timers: false,
+    profile: async () => profile
+  })
+  const host = mockHost({ capabilities: ['storage:own', 'settings:own', 'notifications:show'] })
+  const worker = await mountWorker({ default: activate }, { host })
+  return { worker, host, calls: orca.calls, written, copied, files, writes, backups, orgFiles }
+}
+
+test('프로젝트: 40시간 안 쓴 old-notes만 후보, 워커가 일하는 busy-app은 보호', async () => {
+  const { worker } = await start()
+  const projects = await worker.request('projects.read')
+  const old = projects.rows.find((r) => r.id === 'r-old')!
+  const busy = projects.rows.find((r) => r.id === 'r-busy')!
+  assert.equal(old.candidate, true)
+  assert.equal(busy.candidate, false)
+  assert.match(busy.protections.join(), /일하는 워커 1개/)
+  assert.match(busy.unregisterBlocks.join(), /열린 터미널 1개/)
+  assert.equal(projects.unregisterEnabled, true)
+  assert.deepEqual(worker.refusals, [])
+})
+
+test('미리보기 → 적용 → 기록 → 되돌리기', async () => {
+  const { worker, host, calls, written } = await start()
+  const plan = await worker.request('projects.preview', { action: 'hide', ids: ['r-old', 'r-busy'] })
+  assert.deepEqual(plan.rows.map((r) => r.ok), [true, false])
+  // 미리보기만으로는 아무것도 바꾸지 않음
+  assert.equal(calls.some((c) => c[1] === 'hide'), false)
+
+  const outcomes = await worker.request('projects.apply', { planId: plan.id })
+  assert.deepEqual(outcomes.map((o) => [o.name, o.ok]), [['old-notes', true]])
+  assert.deepEqual(calls.filter((c) => c[1] === 'hide'), [['repo', 'hide', '--repo', 'id:r-old']])
+  assert.equal(written.length, 1)
+  assert.deepEqual(worker.posts.map((p) => p.event), ['office.changed'])
+
+  const journal = await worker.request('journal.read')
+  assert.equal(journal[0].action, 'hide')
+  const undo = await worker.request('journal.undo', { id: journal[0].id })
+  assert.equal(undo.ok, true)
+  assert.deepEqual(calls.at(-1), ['repo', 'unhide', '--repo', 'id:r-old'])
+  const after = await worker.request('journal.read')
+  assert.equal(after[0].undoOf, journal[0].id)
+  assert.equal(after[1].undoneBy, after[0].id)
+  // 같은 기록은 두 번 되돌리지 않음
+  assert.equal((await worker.request('journal.undo', { id: journal[0].id })).ok, false)
+  assert.equal((host.data().storage.journal as { version: number }).version, 1)
+
+  // 한 번 쓴 미리보기는 다시 적용할 수 없음
+  await assert.rejects(worker.request('projects.apply', { planId: plan.id }), /미리보기/)
+})
+
+test('등록 해제: setup-delete --force만 부르고 파일을 지우는 명령은 없음', async () => {
+  const { worker, calls } = await start()
+  const plan = await worker.request('projects.preview', { action: 'unregister', ids: ['r-old'] })
+  assert.equal(plan.rows[0].ok, true)
+  assert.ok(plan.notes.length > 0)
+  const [outcome] = await worker.request('projects.apply', { planId: plan.id })
+  assert.equal(outcome.ok, true, outcome.message)
+  assert.deepEqual(calls.at(-1), ['project', 'setup-delete', '--setup', 'r-old', '--force'])
+  assert.equal(calls.some((c) => c.includes('rm') || c.includes('delete')), false)
+
+  const [entry] = await worker.request('journal.read')
+  const undo = await worker.request('journal.undo', { id: entry.id })
+  assert.equal(undo.ok, true)
+  assert.deepEqual(calls.at(-1), ['repo', 'add', '--path', '/home/me/workspace/old-notes', '--kind', 'git'])
+})
+
+test('조직·사용량·지침 복사', async () => {
+  const { worker, copied } = await start()
+  const org = await worker.request('org.read')
+  assert.deepEqual(org.bots.map((b) => b.role), ['비서실장', '팀장'])
+  assert.deepEqual(org.drift, [])
+  const usage = await worker.request('office.usage.read')
+  assert.equal(usage.workers, 1)
+  assert.deepEqual(usage.warnings, ['Codex 5시간 84% (기준 80%)'])
+  const guides = await worker.request('guides.read')
+  assert.deepEqual(guides.map((g) => g.id), ['chief', 'lead'])
+  await worker.request('guides.copy', { id: 'chief' })
+  assert.match(copied[0], /전달을 마치면 주인에게 알림/)
+  assert.match(guides[1].text, /5시간 80% 이상이거나 주간 90% 이상/)
+  assert.deepEqual(worker.refusals, [])
+})
+
+test('모델 목록은 한 번 받아 저장하고, 새로 받기 전에는 다시 부르지 않음', async () => {
+  const { worker, calls } = await start()
+  const first = await worker.request('models.read', {})
+  assert.deepEqual(Object.keys(first.agents), ['claude', 'codex'])
+  assert.equal(calls.filter((c) => c[1] === 'models').length, 2)
+  await worker.request('models.read', {})
+  await worker.request('bots.preview', { bot: '개발팀장', model: 'claude-opus-5-5', effort: 'high' })
+  assert.equal(calls.filter((c) => c[1] === 'models').length, 2)
+  await worker.request('models.read', { refresh: true })
+  assert.equal(calls.filter((c) => c[1] === 'models').length, 4)
+})
+
+test('봇 모델·강도: 처음엔 되돌릴 값 없음, 두 번째부터 이전 기록값으로 되돌림', async () => {
+  const { worker, calls } = await start()
+  const bad = await worker.request('bots.preview', { bot: '개발팀장', model: 'claude-sonnet-5-5', effort: 'medium' })
+  assert.equal(bad.rows[0].ok, false)
+  assert.match(bad.rows[0].reason, /받지 않는 강도/)
+
+  const plan = await worker.request('bots.preview', { bot: '개발팀장', model: 'claude-opus-5-5', effort: 'high' })
+  assert.deepEqual([plan.rows[0].ok, plan.rows[0].undo], [true, '되돌릴 값 없음'])
+  assert.equal(calls.some((c) => c[1] === 'set'), false)
+  const [first] = await worker.request('changes.apply', { planId: plan.id })
+  assert.equal(first.ok, true, first.message)
+  assert.deepEqual(calls.filter((c) => c[1] === 'set').at(-1), ['bot', 'set', '--bot', '개발팀장', '--model', 'claude-opus-5-5', '--effort', 'high'])
+  const [j1] = await worker.request('journal.read')
+  assert.equal((await worker.request('journal.undo', { id: j1.id })).ok, false)
+
+  const plan2 = await worker.request('bots.preview', { bot: '개발팀장', model: null, effort: 'low' })
+  assert.deepEqual([plan2.rows[0].before, plan2.rows[0].after], ['claude-opus-5-5 / high', 'claude-opus-5-5 / low'])
+  await worker.request('changes.apply', { planId: plan2.id })
+  assert.deepEqual(calls.filter((c) => c[1] === 'set').at(-1), ['bot', 'set', '--bot', '개발팀장', '--effort', 'low'])
+  const [j2] = await worker.request('journal.read')
+  const undo = await worker.request('journal.undo', { id: j2.id })
+  assert.equal(undo.ok, true, undo.message)
+  assert.deepEqual(calls.filter((c) => c[1] === 'set').at(-1), ['bot', 'set', '--bot', '개발팀장', '--model', 'claude-opus-5-5', '--effort', 'high'])
+  const org = await worker.request('org.read')
+  assert.equal(org.bots[1].effort, 'high')
+})
+
+test('자동화: 정책 맞추기 미리보기 → 적용(사본 남김) → 사본대로 되돌리기', async () => {
+  const { worker, calls } = await start()
+  // 먼저 Claude Sonnet으로 바꿔 정책에 어긋난 상태를 만든다
+  await worker.request('automations.preview', { ids: ['a1'], agent: 'claude', model: 'claude-sonnet-5-5', effort: null }).then((p) =>
+    worker.request('changes.apply', { planId: p.id })
+  )
+  const policy = await worker.request('automations.previewPolicy')
+  assert.deepEqual(policy.rows.map((r) => [r.name, r.ok, r.after]), [['작업일지 검토', true, 'codex / 기본값 / 기본값']])
+  const [done] = await worker.request('changes.apply', { planId: policy.id })
+  assert.equal(done.ok, true, done.message)
+  assert.deepEqual(calls.at(-1), ['automations', 'edit', 'a1', '--agent', 'codex'])
+  const [entry] = await worker.request('journal.read')
+  assert.equal(entry.change?.kind, 'automation')
+  assert.match(entry.change?.kind === 'automation' ? entry.change.snapshot : '', /claude-sonnet-5-5/)
+  const undo = await worker.request('journal.undo', { id: entry.id })
+  assert.equal(undo.ok, true, undo.message)
+  assert.deepEqual(calls.at(-1), ['automations', 'edit', 'a1', '--agent', 'claude', '--model', 'claude-sonnet-5-5'])
+  assert.equal(calls.some((c) => c.includes('remove') || c.includes('--disabled')), false)
+})
+
+test('자동화 되돌리기: 적용 뒤 또 바뀌었으면 덮어쓰지 않음', async () => {
+  const { worker } = await start()
+  const plan = await worker.request('automations.preview', { ids: ['a1'], agent: 'claude', model: null, effort: null })
+  await worker.request('changes.apply', { planId: plan.id })
+  const other = await worker.request('automations.preview', { ids: ['a1'], agent: 'codex', model: null, effort: 'high' })
+  await worker.request('changes.apply', { planId: other.id })
+  const entries = await worker.request('journal.read')
+  const undo = await worker.request('journal.undo', { id: entries[1].id })
+  assert.equal(undo.ok, false)
+  assert.match(undo.message, /또 바뀌어/)
+})
+
+test('SOUL.md: 차이 미리보기 → 반영(구간 밖 그대로, 백업) → 되돌리기', async () => {
+  const { worker, files, writes, backups } = await start()
+  const plan = await worker.request('soul.preview', { bot: '개발팀장', role: '팀장' })
+  assert.equal(plan.mode, 'insert')
+  assert.ok(plan.diff.some((d) => d.op === '+' && d.text.includes('HOM 지침 시작')))
+  assert.deepEqual(writes, [])
+
+  const result = await worker.request('soul.apply', { planId: plan.id })
+  assert.equal(result.ok, true, result.message)
+  const after = files.get(SOUL_PATH)!
+  assert.ok(after.startsWith(SOUL_TEXT))
+  assert.match(after, /새 워커는 Claude를 먼저 씀/)
+  assert.deepEqual(backups, [SOUL_TEXT])
+
+  // 같은 지침이면 바꿀 것이 없음
+  assert.equal((await worker.request('soul.preview', { bot: '개발팀장', role: '팀장' })).mode, 'same')
+  // 역할을 바꾸면 구간만 바뀜
+  const chief = await worker.request('soul.preview', { bot: '개발팀장', role: '비서실장' })
+  assert.equal(chief.mode, 'replace')
+
+  const [entry] = await worker.request('journal.read')
+  assert.equal(entry.action, 'soul-apply')
+  const undo = await worker.request('journal.undo', { id: entry.id })
+  assert.equal(undo.ok, true, undo.message)
+  assert.equal(files.get(SOUL_PATH), SOUL_TEXT)
+})
+
+test('SOUL.md: 미리보기 뒤 파일이 바뀌면 반영하지 않고, 반영 뒤 바뀌면 되돌리지 않음', async () => {
+  const { worker, files } = await start()
+  const plan = await worker.request('soul.preview', { bot: '개발팀장', role: '팀장' })
+  files.set(SOUL_PATH, SOUL_TEXT + '주인이 더한 줄\n')
+  const refused = await worker.request('soul.apply', { planId: plan.id })
+  assert.equal(refused.ok, false)
+  assert.match(refused.message, /미리보기 뒤 SOUL.md가 바뀌었/)
+
+  const again = await worker.request('soul.preview', { bot: '개발팀장', role: '팀장' })
+  assert.equal((await worker.request('soul.apply', { planId: again.id })).ok, true)
+  files.set(SOUL_PATH, files.get(SOUL_PATH) + '또 고침\n')
+  const [entry] = await worker.request('journal.read')
+  const undo = await worker.request('journal.undo', { id: entry.id })
+  assert.equal(undo.ok, false)
+  assert.match(undo.message, /또 바뀌어/)
+  await assert.rejects(worker.request('soul.preview', { bot: '없는 봇', role: '팀장' }), /봇을 찾지 못했습니다/)
+})
+
+// ── 0.3.0 ─────────────────────────────────────────────────────
+
+const HOME1 = '/home/me/.orca/bots/bot-1'
+const MEMORY_PATH = `${HOME1}/MEMORY.md`
+
+test('프로젝트 바로 적용: 고른 줄만, 보호된 줄은 까닭으로 돌려줌', async () => {
+  const { worker, calls } = await start()
+  const out = await worker.request('projects.act', { action: 'hide', ids: ['r-old', 'r-busy'] })
+  assert.deepEqual(out.map((o) => [o.name, o.ok]), [['old-notes', true], ['busy-app', false]])
+  assert.match(out[1].message, /일하는 워커/)
+  assert.deepEqual(calls.filter((c) => c[1] === 'hide'), [['repo', 'hide', '--repo', 'id:r-old']])
+  const [entry] = await worker.request('journal.read')
+  assert.equal(entry.action, 'hide')
+})
+
+test('봇 설정: 하는 일·지침·모델을 저장 한 번에, 각각 기록', async () => {
+  const { worker, calls, files } = await start()
+  const d = await worker.request('bot.read', { bot: '개발팀장' })
+  assert.deepEqual([d.purpose, d.guide, d.agent], ['주인 글', null, 'claude'])
+  const { outcomes: out } = await worker.request('bot.save', { bot: '개발팀장', model: 'claude-opus-5-5', effort: 'high', purpose: '플러그인을 만듭니다.', guide: '팀장' })
+  assert.ok(out.every((o) => o.ok), JSON.stringify(out))
+  assert.deepEqual(calls.filter((c) => c[1] === 'set').at(-1), ['bot', 'set', '--bot', '개발팀장', '--model', 'claude-opus-5-5', '--effort', 'high'])
+  const soul = files.get(SOUL_PATH)!
+  assert.match(soul, /^# 개발팀장\n\n플러그인을 만듭니다\.\n/)
+  assert.match(soul, /HOM 지침 시작/)
+  const again = await worker.request('bot.read', { bot: '개발팀장' })
+  assert.equal(again.guide, '팀장')
+  // 같은 값이면 바꿀 것 없음
+  const { outcomes: same } = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: '플러그인을 만듭니다.', guide: 'keep' })
+  assert.deepEqual(same.map((o) => o.message), ['바꿀 것이 없습니다.'])
+  // SOUL.md 기록을 되돌리면 원래 글
+  const soulEntry = (await worker.request('journal.read')).find((e) => e.action === 'soul-apply')!
+  assert.equal((await worker.request('journal.undo', { id: soulEntry.id })).ok, true)
+  assert.equal(files.get(SOUL_PATH), SOUL_TEXT)
+})
+
+test('봇 추가: 대상 봇이 없으면 만드는 법을 알리고 아무것도 쓰지 않음', async () => {
+  const { worker, files } = await start()
+  const form = await worker.request('bot.template', { source: '개발팀장' })
+  const before = new Map(files)
+  await assert.rejects(worker.request('bot.copy', { ...form, name: '디자인팀장' }), /Orca에서 이 이름으로 봇을 먼저 만든/)
+  assert.deepEqual([...files.keys()], [...before.keys()])
+})
+
+test('백업: 내보내기(비밀값 줄 뺌) → 비교 → 고른 것 적용(복구 지점) → 되돌리기', async () => {
+  const { worker, files, calls } = await start()
+  files.set(MEMORY_PATH, '# Memory\n- 첫 사실\n- token: abcdef1234567890\n')
+  files.set(`${HOME1}/skills/review/SKILL.md`, '# review\n')
+  const plan = await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/hom' })
+  assert.equal(plan.bots, 2)
+  assert.equal(plan.removed, 1)
+  assert.deepEqual(plan.removedByFile, { 'bots/개발팀장/MEMORY.md': 1 })
+  const done = await worker.request('backup.export', { planId: plan.id })
+  assert.equal(done.ok, true, done.message)
+  const dir = `/home/me/Dropbox/hom/${plan.folder}`
+  const exported = [...files.keys()].filter((k) => k.startsWith(dir + '/'))
+  assert.ok(exported.includes(`${dir}/manifest.json`))
+  assert.ok(exported.includes(`${dir}/bots/개발팀장/skills/review/SKILL.md`))
+  assert.ok(!exported.some((k) => k.endsWith('bot.json')))
+  assert.ok(exported.every((k) => !files.get(k)!.includes('abcdef1234567890')))
+  // 처음 내보낸 폴더가 설정으로 남음
+  assert.equal((await worker.request('backup.read')).backups.length, 1)
+
+  // 이 컴퓨터에서 바뀐 상태: SOUL.md 고침, 메모리 줄 사라짐
+  files.set(SOUL_PATH, SOUL_TEXT + '다른 컴퓨터에서 고친 줄\n')
+  files.set(MEMORY_PATH, '# Memory\n')
+  const restore = await worker.request('backup.inspect', { path: dir })
+  assert.deepEqual(restore.problems, [])
+  const soulItem = restore.items.find((i) => i.name === '개발팀장' && i.what === 'SOUL.md')!
+  const memItem = restore.items.find((i) => i.name === '개발팀장' && i.what === 'MEMORY.md')!
+  assert.equal(soulItem.status, 'changed')
+  assert.equal(memItem.status, 'changed')
+  const outcomes = await worker.request('backup.apply', { planId: restore.id, keys: [soulItem.key, memItem.key] })
+  assert.ok(outcomes.every((o) => o.ok), JSON.stringify(outcomes))
+  assert.equal(files.get(SOUL_PATH), SOUL_TEXT)
+  assert.equal(files.get(MEMORY_PATH), '# Memory\n- 첫 사실\n')
+  assert.ok([...files.keys()].some((k) => k.startsWith('/home/me/.orca/hossam-office-manager/restore-points/') && k.endsWith('steps.json')))
+
+  const [entry] = await worker.request('journal.read')
+  assert.equal(entry.action, 'restore')
+  const undo = await worker.request('journal.undo', { id: entry.id })
+  assert.equal(undo.ok, true, undo.message)
+  assert.equal(files.get(SOUL_PATH), SOUL_TEXT + '다른 컴퓨터에서 고친 줄\n')
+  // MEMORY.md 줄은 Orca 규칙대로 forget으로 뺌
+  assert.deepEqual(calls.filter((c) => c[1] === 'memory').at(-1), ['bot', 'memory', 'forget', '--bot', '개발팀장', '--fact', '- 첫 사실'])
+  assert.equal(calls.some((c) => c.includes('remove') || c.includes('rm') || c.includes('delete')), false)
+})
+
+test('백업: 해시가 맞지 않으면 적용하지 않음', async () => {
+  const { worker, files } = await start()
+  const plan = await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/hom' })
+  await worker.request('backup.export', { planId: plan.id })
+  const dir = `/home/me/Dropbox/hom/${plan.folder}`
+  files.set(`${dir}/bots/개발팀장/SOUL.md`, '# 바뀐 글\n')
+  const restore = await worker.request('backup.inspect', { path: dir })
+  assert.ok(restore.problems.length > 0)
+  await assert.rejects(worker.request('backup.apply', { planId: restore.id, keys: restore.items.map((i) => i.key) }), /해시 검사/)
+})
+
+test('워커 정리: 끝난 워커만 놓아주고 상태를 completed로, 되돌리면 상태만 이전으로', async () => {
+  const answers = {
+    ...CLI_ANSWERS,
+    'orchestration worker-list': { workers: [{ dispatchId: 'd1', workspace: 'r-old::/home/me/orca/old-notes/w1', liveness: 'exited', state: 'succeeded', terminalState: 'active', host: 'local' }] },
+    'worktree ps': { worktrees: [{ worktreeId: 'r-old::/home/me/orca/old-notes/w1', repoId: 'r-old', path: '/home/me/orca/old-notes/w1', workspaceStatus: 'in-review', status: 'idle', liveTerminalCount: 0 }] }
+  }
+  const { worker, calls } = await start([], answers)
+  const rows = await worker.request('cleanup.read')
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].ok, true, rows[0].reason)
+  const out = await worker.request('cleanup.apply', { ids: [rows[0].id] })
+  assert.equal(out[0].ok, true, out[0].message)
+  assert.deepEqual(calls.filter((c) => c[0] === 'orchestration' && c[1] === 'worker-release'), [['orchestration', 'worker-release', '--dispatch', 'd1']])
+  assert.deepEqual(calls.filter((c) => c[1] === 'set' && c[0] === 'worktree').at(-1), ['worktree', 'set', '--worktree', `id:${rows[0].id}`, '--workspace-status', 'completed'])
+  const [entry] = await worker.request('journal.read')
+  assert.equal((await worker.request('journal.undo', { id: entry.id })).ok, true)
+  assert.deepEqual(calls.at(-1), ['worktree', 'set', '--worktree', `id:${rows[0].id}`, '--workspace-status', 'in-review'])
+})
+
+test('봇 아바타: 이름으로 홈을 찾아 그림을 읽고, 없으면 null', async () => {
+  const { worker, files } = await start()
+  files.set('/home/me/.orca/bots/bot-1/bot.json', JSON.stringify({ id: 'b2', avatar: '🦊' }))
+  assert.deepEqual(await worker.request('office.avatar.read', { bot: '개발팀장' }), { emoji: '🦊' })
+  assert.equal(await worker.request('office.avatar.read', { bot: '비서실장' }), null)
+  assert.equal(await worker.request('office.avatar.read', { bot: '없는 봇' }), null)
+  const [entry] = await worker.request('journal.read').then((l) => (l.length ? l : [{ undoable: false }]))
+  assert.equal(typeof entry.undoable, 'boolean')
+})
+
+test('봇 설정 0.5.0: Orca 실제 모델·강도·항목 수, SOUL.md 편집과 지침 없음을 기록 하나로', async () => {
+  const launches = new Map([['b2', { model: 'claude-opus-5-5', effort: 'high' }]])
+  const { worker, calls, files } = await start([], CLI_ANSWERS, { launches: async () => launches, openItems: async () => new Map([['b2', 2]]) })
+  const org = await worker.request('org.read')
+  assert.deepEqual(org.bots.map((b) => [b.name, b.model, b.effort]), [['비서실장', null, null], ['개발팀장', 'claude-opus-5-5', 'high']])
+  const d = await worker.request('bot.read', { bot: '개발팀장' })
+  assert.deepEqual([d.id, d.model, d.effort, d.modelRead, d.openItems, d.memory, d.automations.length], ['b2', 'claude-opus-5-5', 'high', true, 2, '# Memory\n- 첫 사실\n', 0])
+  // 같은 모델·강도면 bot set을 부르지 않음
+  const before = calls.length
+  await worker.request('bot.save', { bot: '개발팀장', model: 'claude-opus-5-5', effort: 'high', purpose: null, guide: 'keep' })
+  assert.equal(calls.slice(before).some((c) => c[1] === 'set'), false)
+  // 지침을 넣은 뒤, 편집 글 + 「없음」을 저장하면 구간이 빠지고 편집 글이 남음
+  await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '팀장' })
+  const withBlock = files.get(SOUL_PATH)!
+  const { outcomes: out } = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'none', soul: withBlock + '\n덧붙인 줄\n' })
+  assert.equal(out.length, 1, JSON.stringify(out))
+  const soul = files.get(SOUL_PATH)!
+  assert.ok(!/HOM 지침 시작/.test(soul))
+  assert.match(soul, /덧붙인 줄/)
+  const last = (await worker.request('journal.read')).find((e) => e.action === 'soul-apply')!
+  assert.equal((await worker.request('journal.undo', { id: last.id })).ok, true)
+  assert.equal(files.get(SOUL_PATH), withBlock)
+})
+
+test('상세 설정: 봇 Home 대화를 --focus로 엶', async () => {
+  const { worker, calls } = await start([], { ...CLI_ANSWERS, 'bot chats': { chats: [{ id: 'c2', title: '일' }, { id: 'c1', title: 'Home' }] } })
+  const out = await worker.request('bot.open', { bot: '개발팀장' })
+  assert.equal(out.ok, true, out.message)
+  assert.deepEqual(calls.at(-1), ['bot', 'chats', 'open', 'c1', '--bot', '개발팀장', '--focus'])
+  assert.equal((await worker.request('bot.open', { bot: '없는봇' })).ok, false)
+})
+
+test('0.6.0 재현: bot set 직후 Orca 저장소가 아직 이전 값이어도 저장한 모델·강도·지침을 보임', async () => {
+  // Orca가 profile-state.db에 늦게 쓰는 경우: 저장 뒤에도 한동안 이전 값을 돌려줌
+  let db = new Map([['b2', { model: 'claude-opus-5-5', effort: 'high' }]])
+  const { worker } = await start([], CLI_ANSWERS, { launches: async () => db, openItems: async () => null })
+  const saved = await worker.request('bot.save', { bot: '개발팀장', model: 'claude-sonnet-5-5', effort: 'low', purpose: null, guide: '팀장' })
+  // 저장 결과에 저장 뒤 상세가 함께 옴(패널은 다시 읽지 않고 이 값을 씀)
+  assert.deepEqual(saved.failed, [])
+  assert.deepEqual([saved.detail?.model, saved.detail?.effort, saved.detail?.guide], ['claude-sonnet-5-5', 'low', '팀장'])
+  const d = await worker.request('bot.read', { bot: '개발팀장' })
+  assert.deepEqual([d.model, d.effort, d.guide], ['claude-sonnet-5-5', 'low', '팀장'])
+  const card = (await worker.request('org.read')).bots.find((b) => b.name === '개발팀장')!
+  assert.deepEqual([card.model, card.effort], ['claude-sonnet-5-5', 'low'])
+  // 저장소가 따라오면 그 값을 그대로 씀. 그 뒤 Orca에서 다른 값으로 바꾸면 그 값을 믿음
+  db = new Map([['b2', { model: 'claude-sonnet-5-5', effort: 'low' }]])
+  assert.equal((await worker.request('bot.read', { bot: '개발팀장' })).model, 'claude-sonnet-5-5')
+  db = new Map([['b2', { model: 'claude-opus-5-5', effort: 'medium' }]])
+  const later = await worker.request('bot.read', { bot: '개발팀장' })
+  assert.deepEqual([later.model, later.effort], ['claude-opus-5-5', 'medium'])
+})
+
+test('0.6.0 저장: 실패한 쪽만 failed로 알리고, 옛 지침 안내는 다른 까닭으로 쓸 때만 새 안내로', async () => {
+  const db = new Map([['b2', { model: 'claude-opus-5-5', effort: 'high' }]])
+  const { worker, files, writes } = await start([], CLI_ANSWERS, { launches: async () => db, openItems: async () => null })
+  // 목록에 없는 강도 → 모델만 실패, 지침은 저장됨
+  const bad = await worker.request('bot.save', { bot: '개발팀장', model: 'claude-sonnet-5-5', effort: 'medium', purpose: null, guide: '팀장' })
+  assert.deepEqual(bad.failed, ['model'])
+  assert.deepEqual([bad.detail?.model, bad.detail?.guide], ['claude-opus-5-5', '팀장'])
+  // 옛 안내로 바꿔 둠: 안내만 다르면 쓰지 않음
+  const OLD = '<!-- 이 구간은 Hossam Office Manager가 관리합니다. 고치려면 HOM 지침 탭에서 반영하세요. -->'
+  files.set(SOUL_PATH, files.get(SOUL_PATH)!.replace(/<!-- 이 구간은[^\n]*-->/, OLD))
+  const n = writes.length
+  const keep = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '팀장' })
+  assert.deepEqual(keep.outcomes.map((o) => o.message), ['바꿀 것이 없습니다.'])
+  assert.equal(writes.length, n)
+  // 편집 글을 바꿔 저장하면 안내도 새 문구로
+  await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'keep', soul: files.get(SOUL_PATH)! + '\n덧붙인 줄\n' })
+  assert.ok(!files.get(SOUL_PATH)!.includes('지침 탭'))
+  assert.match(files.get(SOUL_PATH)!, /hossam-orcaboard 조직 탭/)
+})
+
+test('지침 문안 파일이 없으면 이미 있는 지침 구간을 예시 문안으로 덮지 않고, 정책 경고도 하지 않음', async () => {
+  const { worker, files, writes } = await start([], CLI_ANSWERS, NO_STATE, null)
+  const block = '<!-- HOM 지침 시작 -->\n<!-- 안내 -->\n\n## 사무실 지침(팀장)\n\n- 주인이 쓴 지침\n\n<!-- HOM 지침 끝 -->'
+  files.set(SOUL_PATH, `${SOUL_TEXT}\n${block}\n`)
+  const before = files.get(SOUL_PATH)
+  const saved = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '비서실장' })
+  assert.deepEqual(saved.failed, ['soul'])
+  assert.match(saved.outcomes[0].message, /guides\.json/)
+  assert.equal(files.get(SOUL_PATH), before)
+  assert.deepEqual(writes, [])
+  // 지침을 빼는 것과 구간이 없는 SOUL.md에 더하는 것은 문안을 덮지 않아 그대로 됨
+  const removed = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'none' })
+  assert.deepEqual(removed.failed, [])
+  assert.equal(files.get(SOUL_PATH)!.includes('주인이 쓴 지침'), false)
+  const org = await worker.request('org.read')
+  assert.deepEqual([org.drift, org.automationAgent], [[], null])
+})

@@ -1,0 +1,385 @@
+// 패널과 워커가 함께 읽는 계약. 자료 모양은 여기 한 곳에만 적는다.
+export type Role = '비서실장' | '팀장' | '그 밖'
+
+export type Avatar = { image: string } | { emoji: string }
+
+export type Bot = {
+  name: string
+  agent: string
+  role: Role
+  /** Orca가 저장한 실제 값(profile-state.db). null이면 Orca 기본값. 읽지 못하면 HOM 기록 */
+  model: string | null
+  effort: string | null
+  paused: boolean
+  /** 하는 일(bot list의 specialty = SOUL.md 첫 문단) */
+  purpose: string
+}
+
+export type Automation = {
+  id: string
+  name: string
+  bot: string | null
+  agent: string | null
+  /** 자동화에 따로 정한 모델·강도. 없으면 null(그 AI의 기본값) */
+  model: string | null
+  effort: string | null
+  enabled: boolean
+  /** AI를 바꿀 수 없는 까닭. 바꿀 수 있으면 null */
+  locked: string | null
+}
+
+/** kind: chief = 비서실장 봇 AI, automation = 자동화 AI. 정책은 사용자 파일(guides.json) */
+export type Drift = { kind: 'chief' | 'automation'; target: string; rule: string; detail: string }
+
+/** automationAgent: 조직 정책(guides.json)의 자동화 AI. 정하지 않았으면 null */
+export type Org = { bots: Bot[]; automations: Automation[]; drift: Drift[]; readAt: number; automationAgent: string | null }
+
+export type ProjectRow = {
+  id: string
+  name: string
+  path: string
+  /** 홈 기준 경로(~/workspace/…). 다른 컴퓨터로 옮길 때 씀 */
+  home: string
+  kind: 'git' | 'folder'
+  hidden: boolean
+  lastUsedAt: number
+  idleHours: number
+  /** 미사용 시간이 기준을 넘고 보호 사유가 없음 */
+  candidate: boolean
+  /** 숨김·등록 해제 모두 막는 사유 */
+  protections: string[]
+  /** 등록 해제만 막는 사유 */
+  unregisterBlocks: string[]
+}
+
+export type Projects = {
+  rows: ProjectRow[]
+  idleHours: number
+  unregisterEnabled: boolean
+  unregisterNote: string
+  readAt: number
+}
+
+export type Action = 'hide' | 'unhide' | 'unregister'
+
+export type PlanRow = { id: string; name: string; before: string; after: string; ok: boolean; reason: string }
+
+export type Plan = { id: string; action: Action; rows: PlanRow[]; notes: string[]; createdAt: number }
+
+export type Outcome = { name: string; ok: boolean; message: string }
+
+export type Meter = {
+  agent: string
+  window: '5시간' | '주간'
+  usedPercent: number
+  limit: number
+  resetsAt: number | null
+  warn: boolean
+}
+
+export type Usage = {
+  meters: Meter[]
+  /** 값을 읽지 못한 AI 이름 */
+  missing: string[]
+  workers: number
+  workerLimit: number
+  warnings: string[]
+  readAt: number
+}
+
+export type JournalAction =
+  | 'hide'
+  | 'unhide'
+  | 'unregister'
+  | 'reregister'
+  | 'register'
+  | 'bot-set'
+  | 'automation-edit'
+  | 'soul-apply'
+  | 'soul-restore'
+  | 'restore'
+  | 'restore-undo'
+  | 'backup-export'
+  | 'worker-cleanup'
+  | 'worker-cleanup-undo'
+  | 'bot-copy'
+
+export type ModelChoice = { model: string | null; effort: string | null }
+
+/** 봇·자동화·SOUL.md 변경의 전·후 값. 프로젝트 동작에는 없음 */
+export type Change =
+  | { kind: 'bot'; bot: string; before: ModelChoice | null; after: ModelChoice }
+  | {
+      kind: 'automation'
+      id: string
+      name: string
+      /** 바꾸기 전 `automations show` 사본에서 뽑은 값. agent가 null이면 봇의 AI를 따름 */
+      before: { agent: string | null; model: string | null; effort: string | null }
+      after: { agent: string; model: string | null; effort: string | null }
+      /** 바꾸기 전 `automations show --json` 사본 그대로(JSON 글) */
+      snapshot: string
+    }
+  | {
+      kind: 'soul'
+      bot: string
+      path: string
+      /** 반영 전 SOUL.md 전체(되돌리기용 백업) */
+      backup: string
+      beforeHash: string
+      afterHash: string
+    }
+  | { kind: 'register'; reused: boolean }
+  | {
+      kind: 'restore'
+      /** 백업 폴더 */
+      backup: string
+      /** 복구 지점 폴더(적용 직전 이 컴퓨터 상태와 바꾸기 전 원본) */
+      point: string
+      steps: RestoreStep[]
+    }
+  | { kind: 'export'; dir: string; files: number; removed: number }
+  | { kind: 'cleanup'; worktreeId: string; dispatches: string[]; statusBefore: string | null; released: string[] }
+
+export type JournalEntry = {
+  id: string
+  at: number
+  action: JournalAction
+  source: 'panel' | 'auto' | 'undo'
+  /** 프로젝트 동작이 아니면 name만 뜻이 있고 나머지는 빈 값 */
+  target: { repoId: string; name: string; path: string; home: string; kind: 'git' | 'folder' }
+  before: { hidden: boolean; registered: boolean }
+  after: { hidden: boolean; registered: boolean }
+  ok: boolean
+  message: string
+  undoOf: string | null
+  undoneBy: string | null
+  change?: Change
+}
+
+/** 모델 목록. `agent models`가 임시 세션을 열 수 있어 storage에 저장해 두고 다시 부르지 않음 */
+export type ModelCatalog = {
+  agents: Record<string, { models: { id: string; label: string; efforts: string[]; isDefault: boolean }[]; fetchedAt: number }>
+  errors: Record<string, string>
+}
+
+/** 전·후 표 한 줄. 봇·자동화·새 폴더 미리보기가 함께 씀 */
+export type ChangeRow = { key: string; name: string; before: string; after: string; ok: boolean; reason: string; undo: string }
+
+export type ChangePlan = {
+  id: string
+  kind: 'bot' | 'automation' | 'register'
+  title: string
+  rows: ChangeRow[]
+  notes: string[]
+  createdAt: number
+}
+
+export type FolderCandidate = { path: string; home: string; name: string; kind: 'git' | 'folder' }
+
+export type Folders = {
+  root: string
+  candidates: FolderCandidate[]
+  dismissed: string[]
+  autoRegister: boolean
+  scannedAt: number
+  error: string
+}
+
+export type GuideRole = '비서실장' | '팀장'
+
+export type DiffLine = { op: ' ' | '+' | '-'; text: string }
+
+export type SoulPlan = {
+  id: string
+  bot: string
+  role: GuideRole
+  path: string
+  /** 이미 HOM 구간이 있으면 바꾸고, 없으면 끝에 더함 */
+  mode: 'insert' | 'replace' | 'same'
+  diff: DiffLine[]
+  createdAt: number
+}
+
+export type Guide = { id: string; title: string; text: string }
+
+// ── 0.3.0 백업·복원 ─────────────────────────────────────────
+
+export type SettingValue = string | number | boolean | null
+
+export type RestoreStep =
+  | { type: 'setting'; key: string; before: SettingValue; after: SettingValue }
+  | { type: 'bot-model'; bot: string; before: ModelChoice | null; after: ModelChoice }
+  | { type: 'file'; bot: string; path: string; rel: string; existed: boolean; beforeHash: string | null; afterHash: string; original: string | null }
+  | { type: 'lines'; bot: string; path: string; rel: string; lines: string[]; beforeHash: string | null; afterHash: string }
+  | { type: 'automation'; name: string; id: string }
+  | { type: 'register'; repoId: string; name: string; path: string; home: string; kind: 'git' | 'folder'; reused: boolean }
+  | { type: 'hidden'; repoId: string; name: string; before: boolean; after: boolean }
+
+export type RestoreStatus = 'new' | 'changed' | 'same' | 'manual'
+
+export type RestoreItem = {
+  key: string
+  group: '설정' | '봇' | '자동화' | '프로젝트' | '플러그인' | '도구' | '커넥터'
+  name: string
+  what: string
+  status: RestoreStatus
+  before: string
+  after: string
+  diff: DiffLine[]
+  selectable: boolean
+  note: string
+}
+
+export type BackupInfo = {
+  /** 설정의 백업 폴더. 비어 있으면 처음 내보낼 때 고름 */
+  dir: string
+  autoHours: number
+  lastAuto: number | null
+  backups: { path: string; name: string; computer: string; createdAt: number; hom: string }[]
+  error: string
+}
+
+export type ExportPlan = {
+  id: string
+  dir: string
+  folder: string
+  bots: number
+  automations: number
+  projects: number
+  plugins: number
+  tools: number
+  files: number
+  bytes: number
+  removed: number
+  removedByFile: Record<string, number>
+  skipped: string[]
+  createdAt: number
+}
+
+export type RestorePlan = {
+  id: string
+  dir: string
+  computer: string
+  createdAt: number
+  versions: string[]
+  problems: string[]
+  extra: string[]
+  removed: number
+  items: RestoreItem[]
+}
+
+// ── 0.3.0 조직 탭(봇 카드·설정·추가) ──────────────────────────
+
+export type GuideChoice = 'keep' | 'none' | GuideRole
+
+export type BotAutomation = { id: string; name: string; agent: string | null; model: string | null; effort: string | null; schedule: string; enabled: boolean }
+
+export type BotDetail = {
+  /** Orca 봇 id. 「상세 설정」(orca://bot/<id>)에 씀 */
+  id: string
+  name: string
+  agent: string
+  role: Role
+  purpose: string
+  model: string | null
+  effort: string | null
+  /** 모델·강도를 Orca 저장소에서 읽었는지. false면 HOM 기록이고, 까닭은 화면에 짧게 보임 */
+  modelRead: boolean
+  paused: boolean
+  automations: BotAutomation[]
+  /** 끝나지 않은 항목 수. 읽지 못하면 null */
+  openItems: number | null
+  /** MEMORY.md 글(읽기만). 없으면 null */
+  memory: string | null
+  /** SOUL.md 안 HOM 지침 구간의 역할. 없으면 null, 깨졌으면 'broken' */
+  guide: GuideRole | 'broken' | null
+  soul: string
+  skills: string[]
+  path: string
+}
+
+/** soul: 편집 칸의 SOUL.md 전체 글(바꾸지 않았으면 null). 편집 글을 먼저 쓰고 지침 드롭다운 값을 그 위에 맞춤 */
+export type BotSave = { bot: string; model: string | null; effort: string | null; purpose: string | null; guide: GuideChoice; soul?: string | null }
+
+/**
+ * 저장 결과. detail은 저장 뒤 상세(저장한 값이 바로 보이게 settleLaunches를 거침). 읽지 못하면 null.
+ * failed: 실패한 쪽(model = 모델·강도, soul = SOUL.md·지침). 패널은 이 쪽만 저장 전 값으로 되돌림
+ */
+export type BotSaveResult = { outcomes: Outcome[]; detail: BotDetail | null; failed: ('model' | 'soul')[] }
+
+export type BotForm = {
+  source: string
+  name: string
+  purpose: string
+  agent: string
+  model: string | null
+  effort: string | null
+  guide: GuideChoice
+  soul: string
+  skills: string[]
+}
+
+// ── 0.3.0 워커 정리 ──────────────────────────────────────────
+
+export type CleanupRow = {
+  id: string
+  name: string
+  path: string
+  status: string | null
+  workers: number
+  unreleased: string[]
+  ok: boolean
+  reason: string
+}
+
+declare module 'orca' {
+  interface PluginRequests {
+    'org.read': { output: Org }
+    'projects.read': { output: Projects }
+    'projects.preview': { input: { action: Action; ids: string[] }; output: Plan }
+    'projects.apply': { input: { planId: string }; output: Outcome[] }
+    'office.usage.read': { output: Usage }
+    /** undoable: 지금 되돌릴 수 있는 기록(패널이 단추를 보일지 정함) */
+    'journal.read': { output: (JournalEntry & { undoable: boolean })[] }
+    /** 봇 프로필 그림. 없거나 읽지 못하면 null(화면은 이름 첫 글자) */
+    'office.avatar.read': { input: { bot: string }; output: Avatar | null }
+    'journal.undo': { input: { id: string }; output: Outcome }
+    'guides.read': { output: Guide[] }
+    'guides.copy': { input: { id: string }; output: null }
+    'models.read': { input: { refresh?: boolean }; output: ModelCatalog }
+    'bots.preview': { input: { bot: string; model: string | null; effort: string | null }; output: ChangePlan }
+    'automations.preview': {
+      input: { ids: string[]; agent: string; model: string | null; effort: string | null }
+      output: ChangePlan
+    }
+    /** 조직 정책(guides.json)의 자동화 AI에 어긋난 자동화를 모두 그 AI로 바꾸는 미리보기 */
+    'automations.previewPolicy': { output: ChangePlan }
+    'folders.read': { output: Folders }
+    'changes.apply': { input: { planId: string }; output: Outcome[] }
+    'soul.preview': { input: { bot: string; role: GuideRole }; output: SoulPlan }
+    'soul.apply': { input: { planId: string }; output: Outcome }
+    /** 고른 프로젝트에 미리보기 없이 바로 적용(0.3.0) */
+    'projects.act': { input: { action: Action; ids: string[] }; output: Outcome[] }
+    'bot.read': { input: { bot: string }; output: BotDetail }
+    'bot.save': { input: BotSave; output: BotSaveResult }
+    /** 「상세 설정」: Orca에 봇 설정 화면 주소가 없어 그 봇의 Home 대화를 Orca 창 앞에 띄움 */
+    'bot.open': { input: { bot: string }; output: Outcome }
+    'bot.template': { input: { source: string }; output: BotForm }
+    /** Orca에서 같은 이름으로 만든 봇(form.name)에 양식의 SOUL.md·skills·모델을 씀. 봇 만들기는 Orca 봇 대화에서만 되어 HOM은 만들지 않음 */
+    'bot.copy': { input: BotForm; output: Outcome[] }
+    'cleanup.read': { output: CleanupRow[] }
+    'cleanup.apply': { input: { ids: string[] }; output: Outcome[] }
+    'backup.read': { output: BackupInfo }
+    'backup.setDir': { input: { dir: string }; output: BackupInfo }
+    'backup.previewExport': { input: { dir?: string }; output: ExportPlan }
+    'backup.export': { input: { planId: string }; output: Outcome }
+    'backup.inspect': { input: { path: string }; output: RestorePlan }
+    'backup.apply': { input: { planId: string; keys: string[] }; output: Outcome[] }
+  }
+  interface PluginPanelEvents {
+    /** 프로젝트나 기록이 바뀌어 다시 읽어야 함 */
+    'office.changed': { at: number }
+    /** 패널이 보일 탭(board = 작업 현황). 열린 패널을 그 탭으로 옮긴다 */
+    'panel.tab': { tab: string }
+  }
+}

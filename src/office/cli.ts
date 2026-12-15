@@ -1,0 +1,143 @@
+// orca CLI는 이 파일에서만 부른다. 허용 목록에 없는 명령은 실행하지 않는다.
+// 파일·워크트리·저장소·자동화를 지우는 명령(worktree rm, repo delete, automations remove, bot tools rm, gh …)은 목록에 없다.
+import { execFile } from 'node:child_process'
+import { findCli } from '../cli'
+
+/** 읽기만 하는 명령 */
+export const READ_COMMANDS = [
+  'bot list',
+  'automations list',
+  'automations show',
+  'repo list',
+  'worktree list',
+  'worktree ps',
+  'orchestration worker-list',
+  'account list',
+  'project setups',
+  'plugin list',
+  // 처음 부를 때 AI 쪽에 임시 세션을 열 수 있어 결과를 저장해 두고 「새로 받기」를 누를 때만 다시 부름
+  'agent models',
+  // 0.3.0 백업: Orca 버전, MCP 서버·봇 도구 이름과 주소, 구글 연결 계정 이름
+  'status',
+  'mcp list',
+  'bot tools',
+  'google status'
+] as const
+
+/** 읽기 명령인데 뒤에 하위 명령이 붙으면 쓰기가 되는 것(bot tools add|rm|connect) */
+const READ_ONLY_EXACT = new Set(['bot tools', 'google status', 'mcp list', 'status'])
+
+/** 기록을 남기고 되돌릴 수 있는 쓰기 명령 */
+export const WRITE_COMMANDS = ['repo hide', 'repo unhide', 'plugin open'] as const
+
+export type Purpose = 'unregister' | 'reregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory-undo' | 'cleanup' | 'open-bot'
+
+/**
+ * 정해진 적용 경로에서만 여는 쓰기 명령과, 그 경로에서 받는 인자.
+ * 인자 목록에 없는 --옵션이 섞이면 막는다(예: automations edit --disabled·--prompt)
+ */
+export const GUARDED_COMMANDS: Record<string, { purposes: Purpose[]; flags: string[] }> = {
+  'project setup-delete': { purposes: ['unregister'], flags: ['--setup', '--force'] },
+  'repo add': { purposes: ['register', 'reregister'], flags: ['--path', '--kind'] },
+  'bot set': { purposes: ['bot'], flags: ['--bot', '--model', '--effort'] },
+  'automations edit': { purposes: ['automation'], flags: ['--agent', '--model', '--effort'] },
+  // 0.3.0 복원: 봇 자동화를 꺼진 상태로만 만듦(--disabled 필수)
+  'automations create': {
+    purposes: ['restore'],
+    flags: ['--bot', '--name', '--trigger', '--timezone', '--prompt', '--agent', '--model', '--effort', '--runs-in', '--results-to', '--disabled']
+  },
+  // 0.3.0 복원 되돌리기: MEMORY.md에 더한 줄은 Orca 명령으로만 뺌(다른 방법으로 지운 줄은 Orca가 되살림)
+  'bot memory': { purposes: ['memory-undo'], flags: ['--bot', '--fact'] },
+  // 0.3.0 워커 정리: 끝난 워커 터미널 해제와 워크스페이스 상태 바꾸기(파일은 그대로)
+  'orchestration worker-release': { purposes: ['cleanup'], flags: ['--dispatch'] },
+  'worktree set': { purposes: ['cleanup'], flags: ['--worktree', '--workspace-status'] },
+  // 0.5.0 「상세 설정」: 봇 대화 목록을 읽고 Home 대화 탭을 앞에 띄움(Orca에 봇 설정만 여는 주소가 없어 봇 화면을 엶)
+  'bot chats': { purposes: ['open-bot'], flags: ['--bot', '--focus'] }
+}
+
+const PURPOSE_LABEL: Record<string, string> = {
+  'project setup-delete': '등록 해제',
+  'repo add': '새 폴더 등록·등록 해제 되돌리기',
+  'bot set': '봇 모델·강도 적용',
+  'automations edit': '자동화 AI 적용',
+  'automations create': '백업 복원(꺼진 자동화 만들기)',
+  'bot memory': '복원 되돌리기(MEMORY.md 줄 빼기)',
+  'orchestration worker-release': '워커 정리',
+  'worktree set': '워커 정리',
+  'bot chats': '봇 화면 열기'
+}
+
+/** 값으로도 받지 않는 인자. 허용된 명령에 섞여 들어와도 막는다 */
+const FORBIDDEN_ARGS = new Set(['--delete-branch', '--discard-changes'])
+
+export type RunContext = { purpose?: Purpose; verified?: boolean }
+export type Exec = (args: string[]) => Promise<unknown>
+export type Run = (args: string[], context?: RunContext) => Promise<unknown>
+
+/** 막아야 하면 까닭, 실행해도 되면 null */
+export function refusal(args: readonly string[], context: RunContext = {}): string | null {
+  const command = args.slice(0, 2).join(' ')
+  const bad = args.find((arg) => FORBIDDEN_ARGS.has(arg))
+  if (bad) return `허용하지 않는 인자입니다: ${bad}`
+  const guarded = GUARDED_COMMANDS[command]
+  if (guarded) {
+    if (!context.purpose || !guarded.purposes.includes(context.purpose)) {
+      return `${PURPOSE_LABEL[command]} 동작에서만 부를 수 있습니다: orca ${command}`
+    }
+    const flag = args.slice(2).find((arg) => arg.startsWith('--') && !guarded.flags.includes(arg))
+    if (flag) return `이 동작에서 받지 않는 인자입니다: ${flag}`
+    if (command === 'automations create' && (!args.includes('--disabled') || !args.includes('--bot'))) {
+      return '복원은 봇 자동화를 꺼진 상태(--disabled)로만 만듭니다.'
+    }
+    if (command === 'bot chats' && args[2] !== undefined && args[2] !== 'open' && !args[2].startsWith('--')) return '허용 목록에 없는 명령입니다: orca bot chats ' + args[2]
+    if (command === 'bot memory' && args[2] !== 'forget') return '허용 목록에 없는 명령입니다: orca bot memory ' + (args[2] ?? '')
+    if (command === 'project setup-delete' && context.verified !== true) {
+      return '0단계 검증 통과 표시가 없어 등록 해제를 할 수 없습니다.'
+    }
+    return null
+  }
+  if ((READ_COMMANDS as readonly string[]).includes(command)) {
+    if (READ_ONLY_EXACT.has(command) && args[2] !== undefined && !args[2].startsWith('--')) {
+      return `허용 목록에 없는 명령입니다: orca ${command} ${args[2]}`
+    }
+    return null
+  }
+  if ((WRITE_COMMANDS as readonly string[]).includes(command)) return null
+  return `허용 목록에 없는 명령입니다: orca ${command}`
+}
+
+export function createRun(exec: Exec): Run {
+  return async (args, context) => {
+    const why = refusal(args, context)
+    if (why) throw new Error(why)
+    return exec(args)
+  }
+}
+
+const execOrca: Exec = (args) => {
+  const cli = findCli()
+  const [file, prefix] = cli ? [process.execPath, [cli]] : ['orca', []]
+  return new Promise((resolve, reject) => {
+    execFile(
+      file,
+      [...prefix, ...args, '--json'],
+      {
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+        timeout: 30_000,
+        maxBuffer: 32 * 1024 * 1024,
+        windowsHide: true
+      },
+      (error, stdout, stderr) => {
+        // 실패해도 stdout에 까닭이 JSON으로 온다.
+        let answer: { ok?: boolean; result?: unknown; error?: { message?: string } } | null = null
+        try {
+          answer = JSON.parse(stdout)
+        } catch {}
+        if (answer?.ok) resolve(answer.result)
+        else reject(new Error(answer?.error?.message ?? (stderr.trim() || error?.message || 'orca')))
+      }
+    )
+  })
+}
+
+export const runOrca: Run = createRun(execOrca)

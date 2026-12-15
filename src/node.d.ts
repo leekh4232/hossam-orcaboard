@@ -19,22 +19,33 @@ declare module 'node:fs' {
 declare module 'node:fs/promises' {
   export function readdir(path: string): Promise<string[]>
   export function readFile(path: string): Promise<Uint8Array>
-  export function mkdir(path: string, options: { recursive: boolean }): Promise<unknown>
+  export function mkdir(path: string, options?: { recursive: boolean }): Promise<unknown>
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function readdir(
     path: string,
     options: { withFileTypes: true }
-  ): Promise<{ name: string; isDirectory(): boolean }[]>
+  ): Promise<{ name: string; isDirectory(): boolean; isFile(): boolean; isSymbolicLink(): boolean }[]>
   export function stat(path: string): Promise<{ mtimeMs: number }>
   export function writeFile(path: string, data: string): Promise<void>
+  export function writeFile(path: string, data: string, encoding: 'utf8'): Promise<void>
+  export function writeFile(path: string, data: Uint8Array): Promise<void>
+  export function appendFile(path: string, data: string, encoding: 'utf8'): Promise<void>
+  export function lstat(path: string): Promise<{ isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean; size: number }>
+  export function realpath(path: string): Promise<string>
 }
 declare module 'node:os' {
   export function homedir(): string
+  export function hostname(): string
 }
-declare const Buffer: { from(bytes: Uint8Array): { toString(encoding: 'base64'): string } }
+declare const Buffer: {
+  from(bytes: Uint8Array): { toString(encoding: 'base64'): string }
+  from(data: string, encoding: 'base64'): { toString(): string }
+}
 declare module 'node:path' {
   export function dirname(path: string): string
   export function join(...parts: string[]): string
+  export function isAbsolute(path: string): boolean
+  export function basename(path: string): string
 }
 declare const process: {
   execPath: string
@@ -43,6 +54,17 @@ declare const process: {
 }
 declare module 'node:crypto' {
   export function randomBytes(size: number): { toString(encoding: 'base64url'): string }
+  export function createHash(algorithm: 'sha256'): {
+    update(data: string, encoding: 'utf8'): { digest(encoding: 'hex'): string }
+    update(data: Uint8Array): { digest(encoding: 'hex'): string }
+  }
+}
+declare module 'node:sqlite' {
+  export class DatabaseSync {
+    constructor(path: string, options?: { readOnly?: boolean })
+    prepare(sql: string): { all(...args: unknown[]): Record<string, unknown>[] }
+    close(): void
+  }
 }
 declare module 'node:http' {
   export interface IncomingMessage extends AsyncIterable<Uint8Array> {

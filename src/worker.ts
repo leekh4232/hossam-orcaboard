@@ -13,6 +13,8 @@ import { startDashboard, type Api, type Dashboard } from './server'
 import { findPluginKey, openBrowserTab, showBrowserTab, type BrowserTab } from './tab'
 import { createUsageReader } from './usage'
 import { countSpending, type Files } from './spending'
+import { activateOffice } from './office/worker'
+import { afterImport, importOfficeData } from './office/import'
 
 // 대시보드 서버가 내보낼 파일이 있는 플러그인 폴더(src의 위)
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -29,6 +31,15 @@ const FILES: Files = {
 const PROJECTS = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')
 
 export default function activate(orca: OrcaWorkerApi): void {
+  activateAll(orca, (api) => {
+    // 사무실 관리(옛 Hossam Office Manager)의 조직·프로젝트·워커·백업·복원 탭. HOM이 저장한 설정과 기록을 처음 한 번 가져온 뒤 읽고 쓴다.
+    const imported = importOfficeData(api).catch((error) => api.log(`사무실 관리 자료를 가져오지 못함: ${error}`))
+    activateOffice(afterImport(api, imported))
+  })
+}
+
+/** office는 사무실 관리 탭의 워커. 시험에서는 타이머와 실제 파일 쓰기가 없게 다른 것을 넘긴다 */
+export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) => void): void {
   const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
   const talking: Talking = new Map()
   const answering: Answering = new Map()
@@ -125,7 +136,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     current.tab = await openBrowserTab(runOrca, current.server.url(id))
     return null
   })
-  orca.commands.register('open', () => {
+  // 「작업 현황 열기」는 열린 패널이 사무실 탭에 있어도 작업 현황 탭을 보인다.
+  orca.commands.register('open', async () => {
+    await orca.storage.set('tab', 'board')
+    orca.panels.post('panel.tab', { tab: 'board' })
     return openBoard()
   })
+
+  office(orca)
 }
+
+export { deactivate } from './office/worker'

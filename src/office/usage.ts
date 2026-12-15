@@ -1,0 +1,85 @@
+// 사용량과 워커 수 경고 계산
+import type { Meter, Usage } from './protocol'
+
+type Window = { usedPercent?: number | null; resetsAt?: number | null } | null | undefined
+type Limits = Record<string, { session?: Window; weekly?: Window; status?: string } | null | undefined>
+export type RawAccount = { rateLimits?: Limits | null }
+
+export type UsageSettings = { warn5h: number; warnWeekly: number; workerLimit: number }
+
+const NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' }
+/** 이 사무실이 쓰는 AI. 값이 없으면 「확인 불가」로 알림 */
+const EXPECTED = ['claude', 'codex']
+
+export function countLiveWorkers(workers: { liveness?: string; host?: string }[]): number {
+  return workers.filter((w) => w.liveness === 'live' && (w.host ?? 'local') === 'local').length
+}
+
+function meter(agent: string, window: Meter['window'], raw: Window, limit: number, now: number): Meter | null {
+  if (!raw || typeof raw.usedPercent !== 'number') return null
+  const resetsAt = typeof raw.resetsAt === 'number' ? raw.resetsAt : null
+  // 풀리는 시각이 지난 옛 값은 경고하지 않음
+  const stale = resetsAt !== null && resetsAt < now
+  return { agent, window, usedPercent: raw.usedPercent, limit, resetsAt, warn: !stale && raw.usedPercent >= limit }
+}
+
+export function buildUsage(account: RawAccount, workers: number, settings: UsageSettings, now: number): Usage {
+  const limits = account.rateLimits ?? {}
+  const meters: Meter[] = []
+  const missing: string[] = []
+  for (const key of Object.keys(limits)) {
+    const entry = limits[key]
+    const name = NAMES[key] ?? key
+    const found = [
+      meter(name, '5시간', entry?.session, settings.warn5h, now),
+      meter(name, '주간', entry?.weekly, settings.warnWeekly, now)
+    ].filter((m): m is Meter => m !== null)
+    if (found.length > 0) meters.push(...found)
+    else if (EXPECTED.includes(key)) missing.push(name)
+  }
+  for (const key of EXPECTED) if (!(key in limits)) missing.push(NAMES[key])
+  const warnings = meters
+    .filter((m) => m.warn)
+    .map((m) => `${m.agent} ${m.window} ${m.usedPercent}% (기준 ${m.limit}%)`)
+  if (workers > settings.workerLimit) warnings.push(`일하는 워커 ${workers}개 (기준 ${settings.workerLimit}개)`)
+  return { meters, missing, workers, workerLimit: settings.workerLimit, warnings, readAt: now }
+}
+
+/** 상태 표시줄 한 줄 */
+export function statusText(
+  usage: Usage | null,
+  candidates: number,
+  folders = 0
+): { text: string; tone: 'neutral' | 'warning'; tooltip: string } {
+  const parts: string[] = []
+  if (usage && usage.warnings.length > 0) parts.push(`경고 ${usage.warnings.length}`)
+  if (candidates > 0) parts.push(`미사용 ${candidates}`)
+  if (folders > 0) parts.push(`새 폴더 ${folders}`)
+  const text = parts.length > 0 ? `사무실 ${parts.join(' · ')}` : '사무실'
+  const lines = [
+    ...(usage?.meters.map((m) => `${m.agent} ${m.window} ${m.usedPercent}%`) ?? ['사용량 확인 불가']),
+    usage ? `일하는 워커 ${usage.workers}개` : '',
+    candidates > 0 ? `미사용 프로젝트 후보 ${candidates}개` : '',
+    folders > 0 ? `새 폴더 후보 ${folders}개` : '',
+    ...(usage?.warnings.map((w) => `경고: ${w}`) ?? [])
+  ].filter(Boolean)
+  return { text, tone: usage && usage.warnings.length > 0 ? 'warning' : 'neutral', tooltip: lines.join('\n') }
+}
+
+/** 알림을 보낼 새 경고. 같은 창(풀리는 시각)에서는 한 번만 */
+export function newAlerts(usage: Usage, sent: Record<string, number>): { keys: Record<string, number>; messages: string[] } {
+  const keys: Record<string, number> = {}
+  const messages: string[] = []
+  for (const m of usage.meters) {
+    if (!m.warn) continue
+    const key = `${m.agent}:${m.window}`
+    const mark = m.resetsAt ?? 0
+    keys[key] = mark
+    if (sent[key] !== mark) messages.push(`${m.agent} ${m.window} 사용량 ${m.usedPercent}% (기준 ${m.limit}%)`)
+  }
+  if (usage.workers > usage.workerLimit) {
+    keys.workers = 1
+    if (sent.workers !== 1) messages.push(`일하는 워커 ${usage.workers}개 (기준 ${usage.workerLimit}개)`)
+  }
+  return { keys, messages }
+}

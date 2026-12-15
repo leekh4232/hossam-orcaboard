@@ -1,7 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { assert, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
-import activate from './worker'
+import { activateAll } from './worker'
+
+// 사무실 관리 탭의 워커는 타이머와 파일 쓰기가 있어 여기서는 켜지 않는다(src/office/worker.test.ts가 따로 시험).
+const activate = (orca: OrcaWorkerApi) => activateAll(orca, () => undefined)
 
 // 0.4.2에서 task.return 핸들러가 함께 지워져 Esc가 no panel handler 오류를 냈다.
 // 0.7.0부터 대시보드는 브라우저 탭이라 orca.plugin.request 대신 서버에 request('…')로 묻는다.

@@ -1,0 +1,277 @@
+// 봇 SOUL.md의 HOM 관리 구간. 구간 밖 주인 글은 한 글자도 바꾸지 않는다.
+// 파일 쓰기는 이 파일의 writeSoul 한 곳에서만 하고, 봇 홈의 SOUL.md가 아니면 거부한다.
+import { createHash } from 'node:crypto'
+import { readdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { DiffLine, GuideRole } from './protocol'
+import type { GuideSection } from './profile'
+
+export const START = '<!-- HOM 지침 시작 -->'
+export const END = '<!-- HOM 지침 끝 -->'
+
+/** 구간 첫 줄 안내. 구간 표시(START·END)는 따로 쓰던 HOM 때와 같게 두고, 안내만 합친 플러그인을 가리킴 */
+export const NOTICE = '<!-- 이 구간은 hossam-orcaboard가 관리합니다. 고치려면 hossam-orcaboard 조직 탭에서 봇을 눌러 바꾸세요. -->'
+/** 따로 쓰던 HOM이 넣은 옛 안내(0.5.0까지, 0.6.0) */
+const OLD_NOTICES = [
+  '<!-- 이 구간은 Hossam Office Manager가 관리합니다. 고치려면 HOM 지침 탭에서 반영하세요. -->',
+  '<!-- 이 구간은 Hossam Office Manager가 관리합니다. 고치려면 HOM 사무실 관리의 봇 상세 화면에서 바꾸세요. -->'
+]
+
+/** 옛 안내를 새 안내로. 안내만 다른 것은 바뀐 것으로 치지 않고, SOUL.md를 다른 까닭으로 쓸 때(저장) 함께 바꿈 */
+export const refreshNotice = (text: string): string => OLD_NOTICES.reduce((out, old) => out.split(old).join(NOTICE), text)
+
+export type SoulBlock = { start: number; end: number } | null
+
+/** 관리 구간 위치(START 줄 앞 ~ END 줄 끝). 표시가 깨졌으면 까닭을 던짐 */
+export function findBlock(text: string): SoulBlock {
+  const starts = count(text, START)
+  const ends = count(text, END)
+  if (starts === 0 && ends === 0) return null
+  if (starts !== 1 || ends !== 1) throw new Error(`HOM 구간 표시가 깨졌습니다(시작 ${starts}개, 끝 ${ends}개). SOUL.md에서 직접 정리해 주세요.`)
+  const start = text.indexOf(START)
+  const endAt = text.indexOf(END)
+  if (endAt < start) throw new Error('HOM 구간의 끝 표시가 시작 표시보다 앞에 있습니다. SOUL.md에서 직접 정리해 주세요.')
+  return { start, end: endAt + END.length }
+}
+
+function count(text: string, needle: string): number {
+  return text.split(needle).length - 1
+}
+
+/** 구간을 바꾸거나(있으면) 끝에 더한 새 글. 구간 밖은 그대로 */
+export function applyBlock(text: string, block: string): { next: string; mode: 'insert' | 'replace' | 'same' } {
+  const found = findBlock(text)
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = block.replace(/\n/g, eol)
+  if (found) {
+    const next = text.slice(0, found.start) + lines + text.slice(found.end)
+    return { next, mode: next === refreshNotice(text) ? 'same' : 'replace' }
+  }
+  const body = text.length === 0 ? '' : text.endsWith('\n') ? text + eol : text + eol + eol
+  return { next: body + lines + eol, mode: 'insert' }
+}
+
+/** 구간 밖 글(앞·뒤)이 같은지. 반영 직후 확인용 */
+export function outside(text: string): string {
+  const found = findBlock(text)
+  return found ? text.slice(0, found.start) + text.slice(found.end) : text
+}
+
+export function hashText(text: string): string {
+  return createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 16)
+}
+
+/** 줄 단위 차이(LCS). SOUL.md는 짧아 O(n·m)로 충분 */
+export function diffLines(before: string, after: string): DiffLine[] {
+  const a = before.split(/\r?\n/)
+  const b = after.split(/\r?\n/)
+  const n = a.length
+  const m = b.length
+  const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0))
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1])
+  }
+  const out: DiffLine[] = []
+  let i = 0
+  let j = 0
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      out.push({ op: ' ', text: a[i++] })
+      j++
+    } else if (lcs[i + 1][j] >= lcs[i][j + 1]) out.push({ op: '-', text: a[i++] })
+    else out.push({ op: '+', text: b[j++] })
+  }
+  while (i < n) out.push({ op: '-', text: a[i++] })
+  while (j < m) out.push({ op: '+', text: b[j++] })
+  return out
+}
+
+/** 바뀐 줄 앞뒤 2줄만 남기고 나머지 같은 줄은 「…」 한 줄로 */
+export function compactDiff(lines: DiffLine[], context = 2): DiffLine[] {
+  const keep = lines.map(() => false)
+  lines.forEach((line, i) => {
+    if (line.op === ' ') return
+    for (let k = Math.max(0, i - context); k <= Math.min(lines.length - 1, i + context); k++) keep[k] = true
+  })
+  const out: DiffLine[] = []
+  lines.forEach((line, i) => {
+    if (keep[i]) out.push(line)
+    else if (out.at(-1)?.text !== '…') out.push({ op: ' ', text: '…' })
+  })
+  return out
+}
+
+// ── 봇 홈 찾기와 쓰기 허용 ─────────────────────────────────────
+
+/** 봇 폴더 이름(bot-9 등)은 id와 상관이 없어 bot.json의 id로 찾음 */
+export async function findBotHome(botsDir: string, botId: string): Promise<string | null> {
+  let names: string[]
+  try {
+    names = await readdir(botsDir)
+  } catch {
+    return null
+  }
+  for (const name of names) {
+    if (name.startsWith('.')) continue
+    try {
+      const json = JSON.parse(await readFile(join(botsDir, name, 'bot.json'), 'utf8')) as { id?: string }
+      if (json.id === botId) return join(botsDir, name)
+    } catch {}
+  }
+  return null
+}
+
+/**
+ * 쓰기 허용 검사. `<botsDir>/<폴더 하나>/SOUL.md`이고, 실제 경로(심볼릭 링크를 따라간 곳)도
+ * 그 자리이며, bot.json의 id가 지금 Orca 봇 목록에 있는 봇일 때만 null
+ */
+export async function soulRefusal(path: string, botsDir: string, botIds: Set<string>): Promise<string | null> {
+  // 윈도우 경로(\\)도 같은 규칙으로 보도록 비교할 때만 /로 맞춘다.
+  const slash = (p: string) => p.replace(/\\/g, '/')
+  const prefix = slash(botsDir).replace(/\/+$/, '') + '/'
+  const target = slash(path)
+  if (!target.startsWith(prefix) || !target.endsWith('/SOUL.md')) return '봇 홈의 SOUL.md만 쓸 수 있습니다.'
+  const folder = target.slice(prefix.length, -'/SOUL.md'.length)
+  if (!folder || folder.includes('/') || folder.includes('\\') || folder === '.' || folder === '..') return '봇 홈의 SOUL.md만 쓸 수 있습니다.'
+  try {
+    const realDir = await realpath(prefix + folder)
+    const realBots = await realpath(botsDir)
+    if (realDir !== join(realBots, folder)) return '심볼릭 링크로 연결된 봇 폴더에는 쓰지 않습니다.'
+    const real = await realpath(path).catch(() => path)
+    if (real !== join(realBots, folder, 'SOUL.md')) return '심볼릭 링크로 연결된 SOUL.md에는 쓰지 않습니다.'
+    const json = JSON.parse(await readFile(join(prefix + folder, 'bot.json'), 'utf8')) as { id?: string }
+    if (!json.id || !botIds.has(json.id)) return 'Orca 봇 목록에 없는 봇 폴더입니다.'
+  } catch (error) {
+    return `봇 폴더를 확인하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`
+  }
+  return null
+}
+
+export async function readSoul(path: string): Promise<string> {
+  try {
+    return await readFile(path, 'utf8')
+  } catch {
+    return ''
+  }
+}
+
+/** SOUL.md 쓰기. 허용 검사를 통과해야만 씀 */
+export async function writeSoul(path: string, text: string, guard: { botsDir: string; botIds: Set<string> }): Promise<void> {
+  const why = await soulRefusal(path, guard.botsDir, guard.botIds)
+  if (why) throw new Error(why)
+  await writeFile(path, text, 'utf8')
+}
+
+// ── 지침 문안 ───────────────────────────────────────────────
+
+/** 지침에 넣는 설정값. sections는 사용자 파일(guides.json)의 문안이고, 없으면 아래 일반 예시 */
+export type GuideNumbers = { warn5h: number; warnWeekly: number; workerLimit: number; sections?: GuideSection[] | null }
+
+type Section = GuideSection
+
+/** 사용자 파일이 없을 때 쓰는 일반 예시 문안. 사람마다 다른 실제 지침은 guides.json에 둔다 */
+export const EXAMPLE_SECTIONS: GuideSection[] = [
+  {
+    title: '보고',
+    chief: ['맡길 일은 담당 팀장에게 보내고, 보낸 사실을 주인에게 알림'],
+    lead: ['진행 상황과 결과는 주인에게 직접 보고함']
+  },
+  {
+    title: '워커',
+    chief: [],
+    lead: ['코드 작업은 워커에게 맡김', '동시에 일하는 워커는 {workerLimit}개를 넘기지 않음']
+  },
+  {
+    title: '사용량 확인',
+    chief: ['큰 일을 맡기기 전에 사용량을 확인함'],
+    lead: ['워커를 시작하기 전에 사용량을 확인하고, 5시간 {warn5h}% 이상이거나 주간 {warnWeekly}% 이상이면 주인에게 알림']
+  }
+]
+
+/** 문안의 자리표시를 지금 설정값으로 */
+const fill = (line: string, n: GuideNumbers) =>
+  line.replace(/\{(warn5h|warnWeekly|workerLimit)\}/g, (_all, key: 'warn5h' | 'warnWeekly' | 'workerLimit') => String(n[key]))
+
+export function sections(n: GuideNumbers): Section[] {
+  return (n.sections ?? EXAMPLE_SECTIONS).map((s) => ({ title: s.title, chief: s.chief.map((l) => fill(l, n)), lead: s.lead.map((l) => fill(l, n)) }))
+}
+
+/** 역할에 맞는 지침 본문(마크다운). 구간 표시는 붙이지 않음 */
+export function guideText(role: GuideRole, n: GuideNumbers): string {
+  const pick = (s: Section) => (role === '비서실장' ? s.chief : s.lead)
+  const parts = [`## 사무실 지침(${role})`]
+  for (const s of sections(n)) {
+    const lines = pick(s)
+    if (lines.length === 0) continue
+    parts.push('', `### ${s.title}`, '', ...lines.map((line) => `- ${line}`))
+  }
+  return parts.join('\n')
+}
+
+/** SOUL.md에 넣을 관리 구간 전체 */
+export function soulBlock(role: GuideRole, n: GuideNumbers): string {
+  return [START, NOTICE, '', guideText(role, n), '', END].join('\n')
+}
+
+// ── 0.3.0 봇 설정: 하는 일 문단과 지침 구간 ───────────────────
+
+/** SOUL.md의 하는 일: 맨 위 `# 제목` 다음 첫 문단(bot list의 specialty와 같음) */
+export function soulPurpose(text: string): string {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  let i = 0
+  while (i < lines.length && (lines[i].trim() === '' || lines[i].startsWith('# '))) i++
+  const out: string[] = []
+  while (i < lines.length && lines[i].trim() !== '' && !lines[i].startsWith('#') && !lines[i].startsWith('<!--')) out.push(lines[i++].trim())
+  return out.join(' ')
+}
+
+/** 하는 일 문단만 바꾼 새 글. 문단이 없으면 제목 다음에 넣음. 나머지는 그대로 */
+export function setSoulPurpose(text: string, purpose: string): string {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  const p = purpose.replace(/\s*\n\s*/g, ' ').trim()
+  let i = 0
+  while (i < lines.length && lines[i].trim() === '') i++
+  const titled = i < lines.length && lines[i].startsWith('# ')
+  if (titled) i++
+  while (i < lines.length && lines[i].trim() === '') i++
+  let j = i
+  const isPara = (l: string) => l.trim() !== '' && !l.startsWith('#') && !l.startsWith('<!--')
+  while (j < lines.length && isPara(lines[j])) j++
+  const next =
+    j > i
+      ? [...lines.slice(0, i), p, ...lines.slice(j)]
+      : titled
+        ? [...lines.slice(0, i), p, '', ...lines.slice(i)]
+        : [p, '', ...lines]
+  return next.join(eol)
+}
+
+/** SOUL.md 안 HOM 지침 구간의 역할. 구간이 없으면 null, 표시가 깨졌으면 'broken' */
+export function guideRoleOf(text: string): GuideRole | 'broken' | null {
+  let found: SoulBlock
+  try {
+    found = findBlock(text)
+  } catch {
+    return 'broken'
+  }
+  if (!found) return null
+  const block = text.slice(found.start, found.end)
+  if (block.includes('사무실 지침(비서실장)')) return '비서실장'
+  if (block.includes('사무실 지침(팀장)')) return '팀장'
+  return null
+}
+
+/** HOM 지침 구간과 그 앞 빈 줄 하나를 뺀 글. 구간 밖 글은 그대로 */
+export function removeBlock(text: string): string {
+  const found = findBlock(text)
+  if (!found) return text
+  let start = found.start
+  let end = found.end
+  const before = text.slice(0, start)
+  const trimmed = before.replace(/(\r?\n)(\r?\n)$/, '$1')
+  start = trimmed.length
+  if (text.slice(end).startsWith('\r\n')) end += 2
+  else if (text.slice(end).startsWith('\n')) end += 1
+  return text.slice(0, start) + text.slice(end)
+}

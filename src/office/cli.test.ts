@@ -1,0 +1,102 @@
+import { assert, test } from 'orca/testing'
+import { createRun, refusal } from './cli'
+
+test('허용 목록: 읽기와 기록되는 쓰기만 통과', () => {
+  for (const args of [
+    ['repo', 'list'],
+    ['worktree', 'ps'],
+    ['account', 'list'],
+    ['orchestration', 'worker-list'],
+    ['repo', 'hide', '--repo', 'id:x'],
+    ['automations', 'show', 'id'],
+    ['agent', 'models', '--agent', 'claude'],
+    ['status'],
+    ['mcp', 'list'],
+    ['bot', 'tools', '--bot', 'x'],
+    ['google', 'status']
+  ]) {
+    assert.equal(refusal(args), null, args.join(' '))
+  }
+})
+
+test('허용 목록: 지우는 명령은 언제나 막음', () => {
+  for (const args of [
+    ['worktree', 'rm', '--worktree', 'id:x'],
+    ['repo', 'delete'],
+    ['automations', 'remove', 'id'],
+    ['bot', 'create'],
+    ['bot', 'tools', 'rm'],
+    ['terminal', 'close', '--all'],
+    ['gh', 'repo']
+  ]) {
+    assert.match(refusal(args) ?? '', /허용 목록에 없는/, args.join(' '))
+  }
+  assert.match(refusal(['repo', 'add', '--delete-branch'], { purpose: 'register' }) ?? '', /허용하지 않는 인자/)
+})
+
+test('0.2.0 쓰기는 각 적용 경로에서만, 정한 인자만', () => {
+  const cases: [string[], 'bot' | 'automation' | 'register'][] = [
+    [['bot', 'set', '--bot', 'x', '--model', 'y', '--effort', 'high'], 'bot'],
+    [['automations', 'edit', 'id', '--agent', 'codex', '--model', 'm', '--effort', 'low'], 'automation'],
+    [['repo', 'add', '--path', '/x', '--kind', 'git'], 'register']
+  ]
+  for (const [args, purpose] of cases) {
+    assert.match(refusal(args) ?? '', /동작에서만/, args.join(' '))
+    assert.match(refusal(args, { purpose: purpose === 'bot' ? 'automation' : 'bot' }) ?? '', /동작에서만/, args.join(' '))
+    assert.equal(refusal(args, { purpose }), null, args.join(' '))
+  }
+  assert.equal(refusal(['repo', 'add', '--path', '/x', '--kind', 'git'], { purpose: 'reregister' }), null)
+  // 자동화를 끄거나 프롬프트·일정을 바꾸는 인자는 막음
+  for (const flag of ['--disabled', '--enabled', '--prompt', '--trigger', '--name', '--runs-in']) {
+    assert.match(refusal(['automations', 'edit', 'id', flag, 'x'], { purpose: 'automation' }) ?? '', /받지 않는 인자/, flag)
+  }
+  assert.match(refusal(['bot', 'set', '--bot', 'x', '--pairing-code', 'y'], { purpose: 'bot' }) ?? '', /받지 않는 인자/)
+})
+
+test('0.3.0 쓰기: 꺼진 자동화 만들기, 메모리 줄 빼기, 워커 정리는 각 경로에서만', () => {
+  const create = ['automations', 'create', '--bot', 'b', '--name', 'x', '--trigger', 'FREQ=DAILY', '--prompt', 'p', '--disabled']
+  assert.match(refusal(create) ?? '', /동작에서만/)
+  assert.equal(refusal(create, { purpose: 'restore' }), null)
+  // 켜진 채로 만들거나 봇 없이 만드는 것은 막음
+  assert.notEqual(refusal(create.slice(0, -1), { purpose: 'restore' }), null)
+  assert.notEqual(refusal(['automations', 'create', '--name', 'x', '--disabled'], { purpose: 'restore' }), null)
+
+  const forget = ['bot', 'memory', 'forget', '--bot', 'b', '--fact', '한 줄']
+  assert.match(refusal(forget) ?? '', /동작에서만/)
+  assert.equal(refusal(forget, { purpose: 'memory-undo' }), null)
+  assert.notEqual(refusal(['bot', 'memory', 'remember', '--bot', 'b', '--fact', 'x'], { purpose: 'memory-undo' }), null)
+
+  assert.equal(refusal(['orchestration', 'worker-release', '--dispatch', 'd1'], { purpose: 'cleanup' }), null)
+  assert.equal(refusal(['worktree', 'set', '--worktree', 'id:w', '--workspace-status', 'completed'], { purpose: 'cleanup' }), null)
+  assert.notEqual(refusal(['worktree', 'set', '--worktree', 'id:w', '--comment', 'x'], { purpose: 'cleanup' }), null)
+  assert.notEqual(refusal(['worktree', 'set', '--worktree', 'id:w', '--workspace-status', 'completed']), null)
+  // 읽기 명령에 하위 명령을 붙인 쓰기는 막음
+  assert.notEqual(refusal(['bot', 'tools', 'add', '--bot', 'x']), null)
+})
+
+test('project setup-delete는 등록 해제 경로에서 검증 표시가 있을 때만', () => {
+  const args = ['project', 'setup-delete', '--setup', 's', '--force']
+  assert.match(refusal(args) ?? '', /등록 해제 동작에서만/)
+  assert.match(refusal(args, { purpose: 'unregister' }) ?? '', /0단계 검증/)
+  assert.match(refusal(args, { purpose: 'unregister', verified: false }) ?? '', /0단계 검증/)
+  assert.equal(refusal(args, { purpose: 'unregister', verified: true }), null)
+})
+
+test('막힌 명령은 실행 함수까지 가지 않음', async () => {
+  const called: string[][] = []
+  const run = createRun(async (args) => {
+    called.push(args)
+    return { ok: true }
+  })
+  await assert.rejects(run(['worktree', 'rm']), /허용 목록/)
+  await run(['repo', 'list'])
+  assert.deepEqual(called, [['repo', 'list']])
+})
+
+test('봇 화면 열기: bot chats 목록과 open만, 봇 화면 열기에서만', () => {
+  assert.equal(refusal(['bot', 'chats', '--bot', 'x'], { purpose: 'open-bot' }), null)
+  assert.equal(refusal(['bot', 'chats', 'open', 'chat-1', '--bot', 'x', '--focus'], { purpose: 'open-bot' }), null)
+  assert.ok(refusal(['bot', 'chats', '--bot', 'x']))
+  assert.ok(refusal(['bot', 'chats', 'close', 'chat-1'], { purpose: 'open-bot' }))
+  assert.ok(refusal(['bot', 'chats', '--all'], { purpose: 'open-bot' }))
+})

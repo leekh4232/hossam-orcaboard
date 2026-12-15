@@ -1,0 +1,280 @@
+// 백업 폴더 만들기·읽기와 봇 파일 모으기. 파일 접근은 넘겨받은 Fs로만 한다(시험에서는 메모리 Fs).
+// 지우는 동작은 없다. 쓰기는 새로 만든 백업 폴더 안과, 허용 검사를 통과한 봇 홈 파일에만 한다.
+import { createHash } from 'node:crypto'
+import { lstat, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { cleanText, FORMAT, FORMAT_VERSION, isSecretFile, type Manifest, type Office } from './backup'
+
+export type Entry = { name: string; kind: 'file' | 'dir' | 'link' }
+
+export type Fs = {
+  /** 폴더가 없으면 빈 목록 */
+  list(dir: string): Promise<Entry[]>
+  /** 파일이 없으면 null */
+  read(path: string): Promise<Uint8Array | null>
+  /** 부모 폴더를 만들고 씀 */
+  write(path: string, data: Uint8Array): Promise<void>
+  /** 새 폴더 만들기. 이미 있으면 실패 */
+  mkdirNew(path: string): Promise<void>
+  /** 실제 경로(심볼릭 링크를 따라감). 없으면 null */
+  real(path: string): Promise<string | null>
+}
+
+const encoder = new TextEncoder()
+const decoder = new TextDecoder('utf-8')
+export const toBytes = (text: string) => encoder.encode(text)
+export const toText = (data: Uint8Array) => decoder.decode(data)
+
+export function hashBytes(data: Uint8Array): string {
+  return createHash('sha256').update(data).digest('hex')
+}
+
+const isBinary = (data: Uint8Array) => data.subarray(0, 8192).includes(0)
+
+/** 한 파일이 이보다 크면 담지 않음 */
+export const MAX_FILE = 4 * 1024 * 1024
+
+export type Collected = {
+  /** bots/<폴더>/ 아래 상대 경로(/ 구분) → 내용 */
+  files: Map<string, Uint8Array>
+  removed: Record<string, number>
+  skipped: string[]
+}
+
+async function walk(fs: Fs, dir: string, rel: string, out: { rel: string; path: string }[], skipped: string[]): Promise<void> {
+  for (const e of await fs.list(dir)) {
+    const path = join(dir, e.name)
+    const r = rel ? `${rel}/${e.name}` : e.name
+    if (e.name === '.DS_Store' || e.name === 'Thumbs.db') continue
+    if (e.kind === 'link') {
+      skipped.push(`${r} (심볼릭 링크)`)
+      continue
+    }
+    if (isSecretFile(e.name)) {
+      skipped.push(`${r} (이름이 키·로그인 파일 같음)`)
+      continue
+    }
+    if (e.kind === 'dir') await walk(fs, path, r, out, skipped)
+    else out.push({ rel: r, path })
+  }
+}
+
+/**
+ * 봇 홈에서 담을 파일을 모음: SOUL.md, MEMORY.md, memory/ 아래 md, skills/ 아래 전부, avatar.png.
+ * 글 파일은 줄바꿈을 LF로 맞추고 비밀값처럼 보이는 줄을 뺌. AGENTS.md·CLAUDE.md·bot.json은 담지 않음
+ */
+export async function collectBot(fs: Fs, home: string): Promise<Collected> {
+  const picked: { rel: string; path: string }[] = []
+  const skipped: string[] = []
+  for (const name of ['SOUL.md', 'MEMORY.md', 'avatar.png']) picked.push({ rel: name, path: join(home, name) })
+  const notes: { rel: string; path: string }[] = []
+  await walk(fs, join(home, 'memory'), 'memory', notes, skipped)
+  picked.push(...notes.filter((n) => n.rel.toLowerCase().endsWith('.md')))
+  await walk(fs, join(home, 'skills'), 'skills', picked, skipped)
+  const files = new Map<string, Uint8Array>()
+  const removed: Record<string, number> = {}
+  for (const { rel, path } of picked) {
+    const data = await fs.read(path)
+    if (!data) continue
+    if (data.length > MAX_FILE) {
+      skipped.push(`${rel} (${Math.round(data.length / 1024 / 1024)}MB, 너무 큼)`)
+      continue
+    }
+    if (rel === 'avatar.png' || isBinary(data)) {
+      files.set(rel, data)
+      continue
+    }
+    const clean = cleanText(toText(data))
+    if (clean.removed > 0) removed[rel] = clean.removed
+    files.set(rel, toBytes(clean.text))
+  }
+  return { files, removed, skipped }
+}
+
+export type Bundle = { folder: string; manifest: Manifest; office: Office; files: Map<string, Uint8Array> }
+
+/** office.json과 봇 파일로 manifest(파일 해시)를 만듦 */
+export function makeBundle(
+  folder: string,
+  office: Office,
+  botFiles: Map<string, Uint8Array>,
+  meta: { hom: string; orca: string; computer: string; os: string; at: number; removed: Record<string, number>; skipped: string[] }
+): Bundle {
+  const files = new Map<string, Uint8Array>([['office.json', toBytes(JSON.stringify(office, null, 2) + '\n')], ...botFiles])
+  const hashes: Record<string, string> = {}
+  for (const [rel, data] of files) hashes[rel] = hashBytes(data)
+  const manifest: Manifest = {
+    format: FORMAT,
+    formatVersion: FORMAT_VERSION,
+    hom: meta.hom,
+    orca: meta.orca,
+    computer: meta.computer,
+    os: meta.os,
+    createdAt: new Date(meta.at).toISOString(),
+    createdAtMs: meta.at,
+    files: hashes,
+    filtered: { lines: Object.values(meta.removed).reduce((a, b) => a + b, 0), byFile: meta.removed, skippedFiles: meta.skipped }
+  }
+  return { folder, manifest, office, files }
+}
+
+/** 새 백업 폴더를 만들고 파일을 씀. 같은 이름이 있으면 -2, -3…을 붙임. 만든 폴더 경로를 돌려줌 */
+export async function writeBundle(fs: Fs, parent: string, bundle: Bundle): Promise<string> {
+  let dir = ''
+  for (let n = 1; n < 100; n++) {
+    const candidate = join(parent, n === 1 ? bundle.folder : `${bundle.folder}-${n}`)
+    try {
+      await fs.mkdirNew(candidate)
+      dir = candidate
+      break
+    } catch (error) {
+      if (!String(error).includes('EEXIST')) throw error
+    }
+  }
+  if (!dir) throw new Error('백업 폴더 이름을 정하지 못했습니다.')
+  for (const [rel, data] of bundle.files) {
+    if (rel.split('/').some((p) => p === '..' || p === '')) throw new Error(`잘못된 파일 경로: ${rel}`)
+    await fs.write(join(dir, ...rel.split('/')), data)
+  }
+  await fs.write(join(dir, 'manifest.json'), toBytes(JSON.stringify(bundle.manifest, null, 2) + '\n'))
+  return dir
+}
+
+export type ReadBundle = Bundle & { dir: string; problems: string[]; extra: string[] }
+
+async function listAll(fs: Fs, dir: string, rel: string, out: string[]): Promise<void> {
+  for (const e of await fs.list(dir)) {
+    const r = rel ? `${rel}/${e.name}` : e.name
+    if (e.kind === 'dir') await listAll(fs, join(dir, e.name), r, out)
+    else out.push(r)
+  }
+}
+
+/** 백업 폴더를 읽고 manifest의 해시와 맞춰 봄. 맞지 않는 파일은 problems에 */
+export async function readBundle(fs: Fs, dir: string): Promise<ReadBundle> {
+  const raw = await fs.read(join(dir, 'manifest.json'))
+  if (!raw) throw new Error('manifest.json이 없습니다. HOM 백업 폴더를 골라 주세요.')
+  const manifest = JSON.parse(toText(raw)) as Manifest
+  if (manifest.format !== FORMAT || typeof manifest.files !== 'object') throw new Error('HOM 백업 폴더가 아닙니다(manifest.json 형식이 다름).')
+  const files = new Map<string, Uint8Array>()
+  const problems: string[] = []
+  for (const [rel, hash] of Object.entries(manifest.files)) {
+    if (rel.split('/').some((p) => p === '..' || p === '')) {
+      problems.push(`잘못된 경로: ${rel}`)
+      continue
+    }
+    const data = await fs.read(join(dir, ...rel.split('/')))
+    if (!data) problems.push(`없음: ${rel}`)
+    else if (hashBytes(data) !== hash) problems.push(`해시 다름: ${rel}`)
+    else files.set(rel, data)
+  }
+  const all: string[] = []
+  await listAll(fs, dir, '', all)
+  const extra = all.filter((rel) => rel !== 'manifest.json' && !(rel in manifest.files) && !rel.endsWith('.DS_Store'))
+  const officeBytes = files.get('office.json')
+  if (!officeBytes) throw new Error(`office.json을 읽지 못했습니다. ${problems.join(', ')}`)
+  const office = JSON.parse(toText(officeBytes)) as Office
+  return { folder: dir, dir, manifest, office, files, problems, extra }
+}
+
+/** 백업 폴더 목록: manifest.json이 있는 hom-backup-* 폴더 */
+export async function listBundles(fs: Fs, parent: string): Promise<{ path: string; name: string; manifest: Manifest | null }[]> {
+  const out: { path: string; name: string; manifest: Manifest | null }[] = []
+  for (const e of await fs.list(parent)) {
+    if (e.kind !== 'dir' || !e.name.startsWith('hom-backup-')) continue
+    const path = join(parent, e.name)
+    const raw = await fs.read(join(path, 'manifest.json'))
+    let manifest: Manifest | null = null
+    try {
+      manifest = raw ? (JSON.parse(toText(raw)) as Manifest) : null
+    } catch {}
+    out.push({ path, name: e.name, manifest })
+  }
+  return out.sort((a, b) => (b.manifest?.createdAtMs ?? 0) - (a.manifest?.createdAtMs ?? 0))
+}
+
+// ── 봇 홈 쓰기 허용 ───────────────────────────────────────────
+
+const slash = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
+
+/** 복원이 쓸 수 있는 봇 홈 안 경로 */
+export function allowedBotFile(rel: string): boolean {
+  const parts = rel.split('/')
+  if (parts.some((p) => p === '' || p === '.' || p === '..')) return false
+  if (parts.length === 1) return ['SOUL.md', 'MEMORY.md', 'avatar.png'].includes(rel)
+  if (parts[0] === 'memory') return rel.toLowerCase().endsWith('.md')
+  return parts[0] === 'skills' && parts.length >= 3
+}
+
+/**
+ * 봇 홈 파일 쓰기 허용 검사. `<botsDir>/<폴더 하나>/<허용 경로>`이고, 그 폴더 bot.json의 id가
+ * 지금 Orca 봇 목록에 있고, 이미 있는 상위 폴더와 파일이 심볼릭 링크로 밖을 가리키지 않을 때만 null
+ */
+export async function botFileRefusal(fs: Fs, path: string, botsDir: string, botIds: Set<string>): Promise<string | null> {
+  const p = slash(path)
+  const base = slash(botsDir) + '/'
+  if (!p.startsWith(base)) return '봇 홈 안의 파일만 쓸 수 있습니다.'
+  const [folder, ...rest] = p.slice(base.length).split('/')
+  const rel = rest.join('/')
+  if (!folder || folder === '.' || folder === '..' || !allowedBotFile(rel)) return `복원이 쓰지 않는 파일입니다: ${rel || folder}`
+  const home = join(botsDir, folder)
+  try {
+    const json = JSON.parse(toText((await fs.read(join(home, 'bot.json'))) ?? toBytes('{}'))) as { id?: string }
+    if (!json.id || !botIds.has(json.id)) return 'Orca 봇 목록에 없는 봇 폴더입니다.'
+    const realBots = await fs.real(botsDir)
+    const realHome = await fs.real(home)
+    if (!realBots || !realHome || slash(realHome) !== slash(join(realBots, folder))) return '심볼릭 링크로 연결된 봇 폴더에는 쓰지 않습니다.'
+    // 이미 있는 상위 폴더·파일의 실제 경로가 봇 홈 안에 있어야 함
+    let cur = home
+    for (const part of rel.split('/')) {
+      cur = join(cur, part)
+      const real = await fs.real(cur)
+      if (real === null) break
+      if (slash(real) !== slash(join(realHome, slash(cur).slice(slash(home).length + 1)))) return '심볼릭 링크로 연결된 경로에는 쓰지 않습니다.'
+    }
+  } catch (error) {
+    return `봇 폴더를 확인하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`
+  }
+  return null
+}
+
+// ── 실제 파일 시스템 ─────────────────────────────────────────
+
+const code = (error: unknown) => (error as { code?: string })?.code
+
+export const nodeFs: Fs = {
+  async list(dir) {
+    try {
+      const entries = await readdir(dir, { withFileTypes: true })
+      return entries.map((e) => ({ name: e.name, kind: e.isSymbolicLink() ? 'link' : e.isDirectory() ? 'dir' : 'file' }))
+    } catch (error) {
+      if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return []
+      throw error
+    }
+  },
+  async read(path) {
+    try {
+      const st = await lstat(path)
+      if (!st.isFile()) return null
+      return await readFile(path)
+    } catch (error) {
+      if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return null
+      throw error
+    }
+  },
+  async write(path, data) {
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, data)
+  },
+  async mkdirNew(path) {
+    await mkdir(dirname(path), { recursive: true })
+    await mkdir(path)
+  },
+  async real(path) {
+    try {
+      return await realpath(path)
+    } catch {
+      return null
+    }
+  }
+}

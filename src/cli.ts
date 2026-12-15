@@ -7,7 +7,7 @@ export type RunOrca = (args: string[], signal?: AbortSignal) => Promise<unknown>
 
 // worker는 Orca 안의 Node로 돌아가므로, 실행 파일에서 위로 올라가며 같은 앱의 CLI를 찾는다.
 // 윈도우의 orca.cmd는 execFile로 실행할 수 없어서(EINVAL) CLI 스크립트를 직접 실행한다.
-function findCli(): string | null {
+export function findCli(): string | null {
   for (let dir = dirname(process.execPath); dir !== dirname(dir); dir = dirname(dir)) {
     for (const resources of ['Resources', 'resources']) {
       const cli = join(dir, resources, 'app.asar.unpacked', 'out', 'cli', 'index.js')

@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "hossam-orcaboard",
   "name": "hossam-orcaboard",
-  "version": "0.7.0",
-  "description": "이 컴퓨터와 연결된 컴퓨터의 모든 봇 작업을 한 화면에서 봅니다. 진행률, 예상 종료 시각, 내 답을 기다리는 일, 오늘 끝낸 작업을 보여 줍니다. 카드를 누르면 그 항목 카드를 열고, 「채팅」 단추로 맡은 봇의 대화를, 「대시보드」 단추로 Orca 내장 브라우저 탭에서 시간축, 주요 이슈, 워커 사용량과 추정 요금을 봅니다. 작업 내용은 바꾸지 않습니다.",
+  "version": "0.8.0",
+  "description": "이 컴퓨터와 연결된 컴퓨터의 모든 봇 작업을 한 화면에서 봅니다. 진행률, 예상 종료 시각, 내 답을 기다리는 일, 오늘 끝낸 작업을 보여 주고, 「대시보드」로 작업의 시간축과 워커 사용량을 봅니다. 사무실 관리 탭(조직·프로젝트·워커·백업·복원)에서는 봇 모델·강도·지침을 바꾸고, 프로젝트 숨김·등록 해제(파일은 그대로), 끝난 워커 정리, 사무실 백업과 복원을 하며, 바꾼 것을 기록해 되돌립니다. AI를 부르지 않습니다.",
   "author": { "name": "이광호", "url": "https://github.com/leekh4232" },
   "repository": "https://github.com/leekh4232/hossam-orcaboard",
   "homepage": "https://orcaboard.hossam.kr",
@@ -22,11 +22,11 @@
       "alt": "어두운 모드의 예시 작업 타임라인과 작업 현황 패널"
     }
   ],
-  "engines": { "orca": ">=1.4.291" },
+  "engines": { "orca": ">=1.4.300" },
   "execution": "trusted-worker",
   "pluginApi": 1,
   "main": "src/worker.ts",
-  "capabilities": [{ "kind": "storage:own" }],
+  "capabilities": [{ "kind": "storage:own" }, { "kind": "settings:own" }, { "kind": "notifications:show" }],
   "contributes": {
     "panels": [
       {
@@ -37,6 +37,94 @@
         "whenHidden": "close"
       }
     ],
-    "commands": [{ "id": "open", "title": "작업 현황 열기" }]
+    "commands": [
+      { "id": "open", "title": "작업 현황 열기" },
+      { "id": "office.open", "title": "사무실 관리 열기" }
+    ],
+    "statusBarItems": [
+      {
+        "id": "office",
+        "text": "사무실",
+        "icon": "layers",
+        "tooltip": "사무실 관리: 사용량·워커·미사용 프로젝트",
+        "command": "office.open"
+      }
+    ],
+    "settings": [
+      {
+        "key": "warn5h",
+        "title": "5시간 사용량 경고 기준(%)",
+        "description": "AI별 5시간 사용률이 이 값 이상이면 상태 표시줄과 알림으로 알립니다.",
+        "type": "integer",
+        "default": 80,
+        "minimum": 1,
+        "maximum": 100
+      },
+      {
+        "key": "warnWeekly",
+        "title": "주간 사용량 경고 기준(%)",
+        "type": "integer",
+        "default": 90,
+        "minimum": 1,
+        "maximum": 100
+      },
+      {
+        "key": "workerLimit",
+        "title": "동시 워커 경고 기준(개)",
+        "description": "이 컴퓨터에서 일하는 워커가 이 수를 넘으면 경고합니다. 실행을 막지는 않습니다.",
+        "type": "integer",
+        "default": 4,
+        "minimum": 1,
+        "maximum": 32
+      },
+      {
+        "key": "idleHours",
+        "title": "미사용 판정 시간(시간)",
+        "type": "integer",
+        "default": 24,
+        "minimum": 1,
+        "maximum": 720
+      },
+      {
+        "key": "autoUnregister",
+        "title": "미사용 프로젝트 자동 등록 해제",
+        "description": "켜면 보호 규칙을 통과한 미사용 프로젝트를 1시간마다 등록 해제하고 기록합니다. 파일은 지우지 않습니다. 끄면 후보 알림만 보냅니다.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "autoRegister",
+        "title": "새 폴더 자동 등록",
+        "description": "켜면 10분마다 ~/workspace 바로 아래에서 찾은 새 폴더를 등록하고 기록합니다(.git이 있으면 git, 없으면 폴더). 끄면 아무것도 하지 않습니다.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "protectedPaths",
+        "title": "보호 목록",
+        "description": "한 줄에 폴더 경로 하나. 이 폴더와 그 아래 프로젝트는 숨김·등록 해제 대상과 새 폴더 후보에서 뺍니다. ~는 홈 폴더입니다.",
+        "type": "string",
+        "default": "",
+        "multiline": true,
+        "placeholder": "~/workspace/my-project"
+      },
+      {
+        "key": "backupDir",
+        "title": "백업 폴더",
+        "description": "사무실 백업을 내보내고 읽는 폴더(전체 경로). 여러 컴퓨터가 함께 보는 동기화 폴더(Dropbox 등) 안을 권장합니다. 비워 두면 처음 내보낼 때 고릅니다.",
+        "type": "string",
+        "default": "",
+        "placeholder": "~/Dropbox/hom-backups"
+      },
+      {
+        "key": "autoExportHours",
+        "title": "자동 내보내기 주기(시간)",
+        "description": "0이면 꺼짐. 정한 시간마다 백업 폴더로 내보냅니다. AI를 부르지 않습니다. 예전 백업은 지우지 않습니다.",
+        "type": "integer",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 720
+      }
+    ]
   }
 }

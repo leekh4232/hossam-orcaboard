@@ -7,7 +7,6 @@ import { clock, duration, startOfDay } from './format.js'
 /** @typedef {import('../src/protocol').UsageLimit} UsageLimit */
 /** @typedef {import('../src/protocol').UsageReport} UsageReport */
 /** @typedef {import('../src/protocol').Ai} Ai */
-/** @typedef {import('../src/protocol').Board} Board */
 /**
  * 고리 하나. percent는 남은 비율이고, 모르면 null이다.
  * @typedef {{ name: string, percent: number | null, value: string, word: string, detail: string, level: '' | 'low' | 'critical' }} Meter
@@ -90,9 +89,14 @@ function extraMeter({ spent, limit, currency }) {
   return share < 100 ? meter : { ...meter, word: '한도 도달' }
 }
 
-/** @param {Usage} usage @param {number} now @returns {Meter[]} */
+/**
+ * 값을 읽은 기간만 고리로 그린다. Orca가 값을 주지 않은 기간(예: 5시간 한도가 없는 요금제)과 금액을 모르는 추가 사용은 뺀다
+ * @param {Usage} usage @param {number} now @returns {Meter[]}
+ */
 export function meters({ limits, extra }, now) {
-  return [...limits.map((limit) => limitMeter(limit, now)), ...(extra ? [extraMeter(extra)] : [])]
+  const read = limits.filter(({ window }) => window !== null)
+  const spend = extra && (extra.spent !== null || extra.limit !== null) ? [extraMeter(extra)] : []
+  return [...read.map((limit) => limitMeter(limit, now)), ...spend]
 }
 
 const NAMES = /** @type {Record<string, string>} */ ({ claude: 'Claude', codex: 'Codex', gemini: 'Gemini' })
@@ -103,22 +107,14 @@ export function aiName(agent) {
 }
 
 /**
- * 사용량을 보일 AI들. 값이 있는 AI에 더해, 이 컴퓨터에서 일하는데 값이 없는 AI는 지어내지 않고 빈 묶음으로 둔다
- * @param {UsageReport} report @param {Board | null} board
- * @returns {{ name: string, usage: Usage | null }[]}
+ * 사용량을 보일 AI들. 읽은 값이 하나라도 있는 AI만 넣고, 값을 읽지 못한 AI는 묶음째 뺀다
+ * @param {UsageReport} report @param {number} now
+ * @returns {{ name: string, usage: Usage, meters: Meter[] }[]}
  */
-export function usageGroups(report, board) {
-  /** @type {{ name: string, usage: Usage | null }[]} */
-  const groups = report.ais.map((usage) => ({ name: aiName(usage.agent), usage }))
-  const working = [...(board?.open ?? []), ...(board?.workingChats ?? [])]
-    .filter(({ ai }) => ai.computer === null)
-    .flatMap(({ ai }) => ai.runners.map(({ agent }) => agent))
-  for (const agent of new Set(working)) {
-    if (agent && !report.ais.some((usage) => usage.agent === agent)) {
-      groups.push({ name: aiName(agent), usage: null })
-    }
-  }
-  return groups
+export function usageGroups(report, now) {
+  return report.ais
+    .map((usage) => ({ name: aiName(usage.agent), usage, meters: meters(usage, now) }))
+    .filter((group) => group.meters.length > 0)
 }
 
 const EFFORTS = /** @type {Record<string, string>} */ ({

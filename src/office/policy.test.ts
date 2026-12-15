@@ -1,0 +1,74 @@
+import { assert, test } from 'orca/testing'
+import { buildOrg, roleOf } from './org'
+import { buildUsage, newAlerts, statusText } from './usage'
+
+test('역할: 이름으로 비서실장·팀장을 가름', () => {
+  assert.equal(roleOf('비서실장'), '비서실장')
+  assert.equal(roleOf('개발팀장'), '팀장')
+  assert.equal(roleOf('도우미'), '그 밖')
+})
+
+test('정책 어긋남: 사용자 파일의 정책(비서실장·자동화 AI)대로만 검사하고, 정책이 없으면 검사하지 않음', () => {
+  const bots = [
+    { id: 'b1', name: '비서실장', agent: 'claude' },
+    { id: 'b2', name: '개발팀장', agent: 'claude' }
+  ]
+  const autos = [
+    { id: 'a1', name: '작업일지 검토', agentId: 'codex', bot: { botId: 'b1' } },
+    { id: 'a2', name: '매일 업데이트', agentId: null, bot: { botId: 'b2', agentSetup: { agent: 'claude' } } }
+  ]
+  const records = { version: 1 as const, bots: { 개발팀장: { model: 'claude-opus-5-5', effort: 'high', at: 1 } } }
+  const org = buildOrg(bots, autos, records, 10, null, { chiefAgent: 'codex', automationAgent: 'codex', notes: [] })
+  assert.deepEqual(
+    org.drift.map((d) => [d.kind, d.target, d.rule]),
+    [
+      ['chief', '비서실장', '비서실장 Codex 고정'],
+      ['automation', '매일 업데이트', '자동화 Codex 고정']
+    ]
+  )
+  assert.equal(org.automationAgent, 'codex')
+  const none = buildOrg(bots, autos, records, 10)
+  assert.deepEqual([none.drift, none.automationAgent], [[], null])
+  assert.equal(org.automations[1].bot, '개발팀장')
+  assert.equal(org.bots[1].model, 'claude-opus-5-5')
+  assert.equal(org.bots[0].model, null)
+})
+
+const SETTINGS = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }
+const NOW = 1_000_000
+
+test('사용량 경고: 5시간 80%, 주간 90%, 워커 4개 초과', () => {
+  const usage = buildUsage(
+    {
+      rateLimits: {
+        claude: { session: { usedPercent: 34, resetsAt: NOW + 1 }, weekly: { usedPercent: 91, resetsAt: NOW + 2 } },
+        codex: { session: { usedPercent: 80, resetsAt: NOW + 3 }, weekly: { usedPercent: 22, resetsAt: NOW + 4 } },
+        gemini: { session: null, weekly: null, status: 'unavailable' }
+      }
+    },
+    5,
+    SETTINGS,
+    NOW
+  )
+  assert.deepEqual(usage.warnings, ['Claude 주간 91% (기준 90%)', 'Codex 5시간 80% (기준 80%)', '일하는 워커 5개 (기준 4개)'])
+  assert.deepEqual(usage.missing, [])
+  assert.equal(statusText(usage, 2).text, '사무실 경고 3 · 미사용 2')
+  assert.equal(statusText(usage, 2).tone, 'warning')
+})
+
+test('풀리는 시각이 지난 옛 값은 경고하지 않고, 값이 없는 AI는 확인 불가', () => {
+  const usage = buildUsage({ rateLimits: { claude: { session: { usedPercent: 99, resetsAt: NOW - 1 } } } }, 0, SETTINGS, NOW)
+  assert.deepEqual(usage.warnings, [])
+  assert.deepEqual(usage.missing, ['Codex'])
+  assert.equal(statusText(usage, 0).text, '사무실')
+})
+
+test('알림은 같은 창에서 한 번만', () => {
+  const usage = buildUsage({ rateLimits: { claude: { session: { usedPercent: 85, resetsAt: NOW + 9 } } } }, 0, SETTINGS, NOW)
+  const first = newAlerts(usage, {})
+  assert.equal(first.messages.length, 1)
+  assert.equal(newAlerts(usage, first.keys).messages.length, 0)
+  // 다음 창(풀리는 시각이 바뀜)에서는 다시 알림
+  const next = buildUsage({ rateLimits: { claude: { session: { usedPercent: 85, resetsAt: NOW + 99 } } } }, 0, SETTINGS, NOW)
+  assert.equal(newAlerts(next, first.keys).messages.length, 1)
+})
