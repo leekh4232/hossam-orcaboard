@@ -122,27 +122,27 @@ const EFFORTS = /** @type {Record<string, string>} */ ({
 })
 
 /**
- * 작업 카드 아래에 적을 AI 정보. 한 줄에 AI 하나, 마지막 줄은 그 AI의 단기 사용량이다.
+ * 작업 카드 아래에 적을 AI 정보. 한 줄에 AI 하나, 다음 줄은 그 AI의 단기 사용량이다.
+ * 알 수 없는 값은 자리 채움 글 없이 뺀다(0.8.2). 일하는 워커가 없거나 아는 값이 없으면 빈 목록.
  * 다른 컴퓨터의 작업에는 이 컴퓨터의 사용량을 붙이지 않는다.
  * @param {Ai} ai @param {UsageReport | null} report @param {number} now @returns {string[]}
  */
-export function aiLines({ computer, runners, unread }, report, now) {
-  if (!runners.length) return [unread ? 'AI 확인 불가(워커를 읽지 못함)' : 'AI 확인 불가(일하는 워커 없음)']
+export function aiLines({ computer, runners }, report, now) {
   return runners.flatMap(({ agent, model, effort, configured }) => {
-    const setting = configured ? ' (설정값)' : ''
-    const who = `[${agent ? aiName(agent) : 'AI 확인 불가'}] ${model ?? '모델 확인 불가'} / ${effort ? (EFFORTS[effort] ?? effort) : '추론 강도 확인 불가'}${setting}`
-    return [who, usageLine(agent, computer, report, now)]
+    const parts = [agent ? `[${aiName(agent)}]` : '', [model, effort ? (EFFORTS[effort] ?? effort) : null].filter(Boolean).join(' / ')].filter(Boolean)
+    if (!parts.length) return []
+    const usage = computer ? null : usageLine(agent, report, now)
+    return [`${parts.join(' ')}${configured ? ' (설정값)' : ''}`, ...(usage ? [usage] : [])]
   })
 }
 
-/** @param {string | null} agent @param {string | null} computer @param {UsageReport | null} report @param {number} now */
-function usageLine(agent, computer, report, now) {
-  if (computer) return `사용량 확인 불가(${computer} 컴퓨터의 값을 읽지 못함)`
+/** 그 AI의 단기 사용량. 읽지 못했으면 null @param {string | null} agent @param {UsageReport | null} report @param {number} now */
+function usageLine(agent, report, now) {
   const usage = report?.ais.find((one) => one.agent === agent)
   const session = usage?.limits.find(({ kind }) => kind === 'session')
-  if (!usage || !session?.window) return '사용량 확인 불가'
+  if (!usage || !session?.window) return null
   const meter = limitMeter(session, now)
-  if (meter.percent === null) return `${session.name} 사용량 확인 불가(${meter.detail})`
+  if (meter.percent === null) return null
   const age = ageText(usage, now)
   return `${session.name} 남은 ${meter.value} · ${meter.word} · 계정 기준${age ? ` · ${age}` : ''}`
 }

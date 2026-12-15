@@ -120,21 +120,24 @@ test('카드에 일하는 AI와 그 AI의 단기 사용량을 계정 기준으�
     '5시간 남은 5% · 사용량 많음(95% 사용) · 계정 기준'
   ])
   // 실제 실행값이 없어 설정값을 보이면 그렇다고 적는다.
-  assert.equal(aiLines(ai([runner({ effort: null, configured: true })]), null, NOW)[0],
-    '[Claude] claude-opus-5-5 / 추론 강도 확인 불가 (설정값)')
+  assert.deepEqual(aiLines(ai([runner({ effort: null, configured: true })]), null, NOW), ['[Claude] claude-opus-5-5 (설정값)'])
 })
 
-test('자료가 없으면 지어내지 않고 확인 불가로 적는다', () => {
-  assert.deepEqual(aiLines(ai([]), report([CLAUDE]), NOW), ['AI 확인 불가(일하는 워커 없음)'])
-  assert.deepEqual(aiLines({ computer: null, runners: [], unread: true }, null, NOW), ['AI 확인 불가(워커를 읽지 못함)'])
+test('0.8.2: 알 수 없는 값은 자리 채움 글 없이 그 줄이나 칸을 뺀다', () => {
+  // 일하는 워커가 없거나 워커를 읽지 못함: AI 줄 자체가 없다
+  assert.deepEqual(aiLines(ai([]), report([CLAUDE]), NOW), [])
+  assert.deepEqual(aiLines({ computer: null, runners: [], unread: true }, null, NOW), [])
   // 다른 컴퓨터의 작업에는 이 컴퓨터의 사용량을 붙이지 않는다.
-  assert.equal(aiLines(ai([runner({})], '윈도우'), report([CLAUDE]), NOW)[1], '사용량 확인 불가(윈도우 컴퓨터의 값을 읽지 못함)')
-  // 단기 값이 없는 AI, 사용량 자료가 없는 AI, 아직 읽지 않은 사용량
-  assert.equal(aiLines(ai([runner({ agent: 'codex' })]), report([CLAUDE, CODEX]), NOW)[1], '사용량 확인 불가')
-  assert.equal(aiLines(ai([runner({ agent: 'gemini' })]), report([CLAUDE]), NOW)[1], '사용량 확인 불가')
-  assert.equal(aiLines(ai([runner({})]), null, NOW)[1], '사용량 확인 불가')
+  assert.deepEqual(aiLines(ai([runner({})], '윈도우'), report([CLAUDE]), NOW), ['[Claude] claude-opus-5-5 / 중간'])
+  // 단기 값이 없는 AI, 사용량 자료가 없는 AI, 아직 읽지 않은 사용량: 사용량 줄만 뺀다
+  assert.equal(aiLines(ai([runner({ agent: 'codex' })]), report([CLAUDE, CODEX]), NOW).length, 1)
+  assert.equal(aiLines(ai([runner({ agent: 'gemini' })]), report([CLAUDE]), NOW).length, 1)
+  assert.equal(aiLines(ai([runner({})]), null, NOW).length, 1)
   // 대화 작업은 Orca가 AI 이름만 알려 준다.
-  assert.equal(aiLines(ai([runner({ model: null, effort: null })]), null, NOW)[0], '[Claude] 모델 확인 불가 / 추론 강도 확인 불가')
+  assert.deepEqual(aiLines(ai([runner({ model: null, effort: null })]), null, NOW), ['[Claude]'])
+  // 아무것도 모르면 줄이 없다
+  assert.deepEqual(aiLines(ai([runner({ agent: null, model: null, effort: null })]), null, NOW), [])
+  for (const line of aiLines(ai([runner({ model: null })]), null, NOW)) assert.ok(!/확인 불가|알 수 없|없음/.test(line), line)
 })
 
 test('여러 AI의 사용량을 AI마다 묶고, 한 AI의 빠진 기간은 그 칸만 뺀다', () => {

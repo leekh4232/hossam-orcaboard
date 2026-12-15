@@ -122,7 +122,8 @@ function drawSummary({ task, closedAt, startedAt, readAt, waitedMinutes, ...data
     el('div', `fact ${className}`, el('span', 'muted', label), el('strong', '', value))
 
   const count = task.steps.length ? `${task.steps.length}단계 중 ${done}단계 끝남` : closedAt ? '상태' : '지금'
-  const [etaLabel, eta] = etaText(task, readAt)
+  // 언제 끝날지 모르면 예상 종료 칸을 뺀다(0.8.2)
+  const eta = etaText(task, readAt)
   const { ok, text } = verdict({ task, closedAt, startedAt, readAt, waitedMinutes, ...data })
   const state = closedAt ? '끝남' : STATUS[task.status]
   const nodes = [
@@ -130,7 +131,9 @@ function drawSummary({ task, closedAt, startedAt, readAt, waitedMinutes, ...data
     fact(now.length && !closedAt ? `${count}, 지금 하는 단계` : count, (!closedAt && now.join(', ')) || state),
     closedAt
       ? fact('끝난 시각', clock(closedAt), 'time')
-      : fact('예상 종료', eta, etaLabel ? 'time' : 'long'),
+      : eta
+        ? fact('예상 종료', eta[1], eta[0] ? 'time' : 'long')
+        : null,
     fact(
       waitedMinutes >= 0.5 ? `걸린 시간 (답 대기 ${duration(waitedMinutes)} 뺌)` : '걸린 시간',
       task.minutes === null ? (closedAt ? '기록 없음' : '시작 전') : duration(task.minutes),
@@ -139,7 +142,7 @@ function drawSummary({ task, closedAt, startedAt, readAt, waitedMinutes, ...data
     fact('확인할 것', el('span', ok ? 'icon ok' : 'icon warn', text), 'long')
   ]
   if (task.waitsOn) nodes.push(el('p', 'wide', el('span', 'muted', '기다리는 것 '), task.waitsOn))
-  return nodes
+  return nodes.filter((node) => node !== null)
 }
 
 // ---------- 시간축 ----------

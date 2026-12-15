@@ -77,8 +77,10 @@ export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) =
   })
 
   // 워커 줄을 누름. 플러그인 API(workspace:write)로 그 워커의 작업 공간이나 터미널을 띄운다.
+  // 작업 공간이 바뀌면 오른쪽 사이드바도 그 작업 공간의 것으로 바뀌므로, 채팅처럼 패널을 다시 연다(0.8.2).
   orca.panels.handle('worker.open', async ({ id, worker }) => {
     await openWorker(orca.host as Parameters<typeof openWorker>[0], opening, id, worker)
+    await openBoard()
     return null
   })
 
@@ -136,6 +138,7 @@ export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) =
       // 이미 열린 탭이 지금 보는 작업 공간에 있으면 그 탭을 앞으로 보이고 작업만 바꾼다.
       if (await showBrowserTab(runOrca, live.tab).catch(() => false)) {
         live.server.show(id, focus)
+        await openBoard()
         return null
       }
       // 다른 작업 공간에 남은 옛 탭은 닫고 지금 보는 곳에 새로 연다.
@@ -143,6 +146,8 @@ export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) =
     }
     const current = dashboard ?? (dashboard = await startServer())
     current.tab = await openBrowserTab(runOrca, current.server.url(id, focus))
+    // 탭을 열며 사이드바가 다른 화면으로 넘어가도 작업 현황에 머물게 한다(0.8.2)
+    await openBoard()
     return null
   })
   // 「작업 현황 열기」는 열린 패널이 사무실 탭에 있어도 작업 현황 탭을 보인다.

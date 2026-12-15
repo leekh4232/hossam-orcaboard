@@ -294,7 +294,7 @@ function orgList() {
           avatar(b.name, 'lg'),
           el('span', { class: 'name' }, b.paused ? `${b.name} (멈춤)` : b.name),
           el('span', { class: 'badge' }, roleText(b.role)),
-          el('span', { class: 'purpose' }, b.purpose || '하는 일 없음'),
+          b.purpose ? el('span', { class: 'purpose' }, b.purpose) : null,
           el('span', { class: 'small muted' }, modelLine(b))
         )
       )
@@ -444,7 +444,7 @@ function memoryEditor(d, e, touched) {
 
 /** 봇 도구(봇 자신의 MCP 서버). 더하기·빼기는 누르면 바로 적용(저장 줄과 따로) */
 function toolsPart(d) {
-  if (!d.tools) return info('도구', '읽지 못함')
+  if (!d.tools) return null
   const t = state.tool
   const refresh = async () => {
     const next = await orca.plugin.request('bot.read', { bot: d.name }, MID)
@@ -454,7 +454,7 @@ function toolsPart(d) {
   return info(
     '도구',
     d.tools.own.length === 0
-      ? el('span', {}, '봇 자신의 도구 없음')
+      ? null
       : el(
           'ul',
           { class: 'plain compact' },
@@ -564,21 +564,22 @@ function botView() {
     el(
       'div',
       { class: 'infos' },
-      info('하는 일', d.purpose || '없음'),
-      info('진행 중 항목', d.openItems === null ? '읽지 못함' : `${d.openItems}개`),
-      info(
+      // 알 수 없거나 비어 있는 칸은 자리 채움 글 없이 뺀다(0.8.2)
+      d.purpose ? info('하는 일', d.purpose) : null,
+      d.openItems === null ? null : info('진행 중 항목', `${d.openItems}개`),
+      d.automations.length === 0
+        ? null
+        : info(
         '맡은 자동화',
-        d.automations.length === 0
-          ? '없음'
-          : el(
+        el(
               'ul',
               { class: 'plain compact' },
               d.automations.map((a) => el('li', {}, el('span', {}, `${a.name}${a.enabled ? '' : ' (꺼짐)'}`), el('span', { class: 'small muted' }, `${a.agent ?? d.agent} · ${a.model ?? '기본'} · ${a.schedule}`)))
             ),
-        d.automations.length ? button('자동화 화면 ›', () => leave(() => go('autos')), { class: 'link' }) : null
+        button('자동화 화면 ›', () => leave(() => go('autos')), { class: 'link' })
       ),
-      info('skills', d.skills.length ? d.skills.join(', ') : '없음'),
-      info('연결된 서비스', d.connectors.length ? d.connectors.join(', ') : '없음'),
+      d.skills.length ? info('skills', d.skills.join(', ')) : null,
+      d.connectors.length ? info('연결된 서비스', d.connectors.join(', ')) : null,
       toolsPart(d),
       lookPart(d)
     ),
@@ -731,7 +732,7 @@ function autosView() {
       org.automations.map((x) => ({
         key: x.id,
         disabled: Boolean(x.locked),
-        cells: { name: x.name, bot: x.bot ?? '-', agent: `${x.agent ?? '?'}${x.model ? ` · ${x.model}` : ''}`, enabled: x.enabled ? '켜짐' : '꺼짐' }
+        cells: { name: x.name, bot: x.bot ?? '', agent: [x.agent, x.model].filter(Boolean).join(' · '), enabled: x.enabled ? '켜짐' : '꺼짐' }
       })),
       { label: '자동화', empty: '자동화가 없습니다', select: { picked: state.autoSel, onChange: (k) => { state.autoSel = k; draw() } } }
     ),
@@ -857,7 +858,7 @@ function workersView() {
         { key: 'state', label: '상태' },
         { key: 'reason', label: '못 하는 까닭' }
       ],
-      rows.map((r) => ({ key: r.id, disabled: !r.ok, cells: { name: r.name, state: `${r.status ?? '-'} · 터미널 ${r.unreleased.length}개`, reason: r.reason } })),
+      rows.map((r) => ({ key: r.id, disabled: !r.ok, cells: { name: r.name, state: [r.status, `터미널 ${r.unreleased.length}개`].filter(Boolean).join(' · '), reason: r.reason } })),
       { label: '끝난 워커가 있던 워크스페이스', empty: '정리할 워크스페이스가 없습니다', select: { picked: state.cleanupSel, onChange: (k) => { state.cleanupSel = k; draw() } } }
     ),
     el('p', { class: 'small muted' }, '워커 터미널을 놓아주고 상태를 completed로 바꿉니다. 파일은 지우지 않습니다.')

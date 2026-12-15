@@ -312,6 +312,13 @@ body {
 #board-root .task.openable:hover,
 #board-root .task.openable:has(.title-button:focus-visible) {
   border-color: var(--orca-muted-foreground);
+  /* 워커 줄과 같은 가리킴 색 */
+  background: color-mix(in srgb, var(--orca-foreground) 8%, var(--orca-card));
+}
+#board-root .title-button .go {
+  margin-left: 4px;
+  color: var(--orca-muted-foreground);
+  font-weight: 400;
 }
 #board-root .task.asking.openable:hover,
 #board-root .task.asking.openable:has(.title-button:focus-visible) {
@@ -326,23 +333,18 @@ body {
   color: var(--warn);
   background: none;
 }
-#board-root .open-button.timeline,
-#board-root .open-button.chat {
+#board-root .open-button.timeline {
   border-color: var(--orca-border);
   color: var(--orca-foreground);
 }
 #board-root .open-button[aria-disabled] {
   cursor: default;
 }
-/* 카드 둘째 줄(봇·프로젝트)의 오른쪽 끝에 「채팅」, 「대시보드」 순. 줄이 넘치면 다음 줄의 오른쪽 끝으로 간다. */
-#board-root .labels .chat-open,
+/* 카드 둘째 줄(봇·프로젝트)의 오른쪽 끝에 「대시보드」. 줄이 넘치면 다음 줄의 오른쪽 끝으로 간다. */
 #board-root .labels .dashboard {
   margin-left: auto;
   padding: 1px 8px;
   font-size: 12px;
-}
-#board-root .labels .chat-open + .dashboard {
-  margin-left: 0;
 }
 #board-root .elsewhere,
 #board-root .open-result {

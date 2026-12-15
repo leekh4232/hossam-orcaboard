@@ -44,10 +44,11 @@ export function range(low, high, now) {
   return `${dayClock(from, now)}~${end}`
 }
 
-/** @param {OpenTask} task @param {number} now @returns {[label: string, value: string]} */
+/** @param {OpenTask} task @param {number} now @returns {[label: string, value: string] | null} */
 export function etaText(task, now) {
   const { eta } = task
-  if (eta.kind === 'unknown') return ['', '예상 시각 없음']
+  // 언제 끝날지 모르면 적지 않는다(0.8.2)
+  if (eta.kind === 'unknown') return null
   if (eta.kind === 'finishing') return ['', '모든 단계 끝남, 마무리 중']
   if (eta.kind === 'overdue') return ['예상 종료', `${dayClock(eta.at, now)} 지남`]
   const about = duration((eta.low + eta.high) / 2)
@@ -64,16 +65,16 @@ export function answerText(at) {
 }
 
 /**
- * 작업 상자를 눌렀을 때 할 일. 상자를 누르면 이 컴퓨터의 작업이면 항목 카드(답을 기다리면 답할 곳)를, 항목 없는 대화는 그 대화를 연다.
- * 단추를 누른 것은 상자까지 전해져도 그 단추의 일만 한다. 「대시보드」는 타임라인을, 「채팅」은 맡은 봇의 대화를 연다
+ * 작업 상자를 눌렀을 때 할 일(0.8.2). 상자를 누르면 이 컴퓨터의 작업이면 맡은 봇의 대화를 연다(옛 「채팅」 단추).
+ * 단추를 누른 것은 상자까지 전해져도 그 단추의 일만 한다. 「대시보드」는 타임라인을 연다
  * @param {string | undefined} button 누른 단추의 data-action. 단추 밖을 눌렀으면 undefined
  * @param {import('../src/protocol').AnswerAt | null} at 열 곳
- * @returns {'timeline' | 'chat' | 'answer' | null}
+ * @returns {'timeline' | 'chat' | null}
  */
 export function cardPress(button, at) {
   if (button === 'timeline') return 'timeline'
   if (at?.kind !== 'item' && at?.kind !== 'chat') return null
-  return button === 'chat' ? 'chat' : 'answer'
+  return 'chat'
 }
 
 /** @param {import('../src/protocol').OfflineComputer} computer @param {number} now */

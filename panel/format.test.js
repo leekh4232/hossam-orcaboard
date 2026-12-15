@@ -59,7 +59,8 @@ test('상태에 맞는 종료 문구를 고른다', () => {
   assert.deepEqual(etaText(task({ eta }), NOW), ['예상 종료', '17:10~17:35'])
   assert.deepEqual(etaText(task({ eta, status: 'needs_you' }), NOW), ['', '답하시면 약 1시간 뒤 완료'])
   assert.deepEqual(etaText(task({ eta, status: 'planned' }), NOW), ['', '시작하면 약 1시간'])
-  assert.deepEqual(etaText(task({}), NOW), ['', '예상 시각 없음'])
+  // 0.8.2: 언제 끝날지 모르면 자리 채움 글 없이 뺀다
+  assert.equal(etaText(task({}), NOW), null)
 })
 
 test('단계가 없는 항목은 전체 진행률에서 빼고 그 수를 센다', () => {
@@ -197,14 +198,12 @@ test('일하는 대화는 남은 작업 수에 넣고, 진행률과 예상 시�
   assert.ok(choices(board, ALL).bots.some(({ value }) => value === '조교'))
 })
 
-// 0.7.0: 상자는 항목 카드를, 「채팅」 단추는 대화를, 「대시보드」 단추는 타임라인을 연다.
-test('상자를 누르면 항목 카드를 열고, 단추는 상자까지 전해져도 그 단추의 일만 한다', () => {
-  // 단추 밖이나 제목 단추(data-action="answer")를 누름: 항목 카드나 그 대화
-  assert.equal(cardPress(undefined, { kind: 'item' }), 'answer')
-  assert.equal(cardPress('answer', { kind: 'item' }), 'answer')
-  assert.equal(cardPress(undefined, { kind: 'chat' }), 'answer')
-  // 「채팅」 단추: 항목 카드를 열지 않고 대화만 연다
+// 0.8.2: 상자를 누르면 맡은 봇의 대화를(옛 「채팅」 단추), 「대시보드」 단추는 타임라인을 연다.
+test('상자를 누르면 대화를 열고, 단추는 상자까지 전해져도 그 단추의 일만 한다', () => {
+  // 단추 밖이나 제목 단추(data-action="chat")를 누름: 맡은 봇의 대화
+  assert.equal(cardPress(undefined, { kind: 'item' }), 'chat')
   assert.equal(cardPress('chat', { kind: 'item' }), 'chat')
+  assert.equal(cardPress(undefined, { kind: 'chat' }), 'chat')
   // 「대시보드」 단추: 항목 카드도 대화도 열지 않는다
   assert.equal(cardPress('timeline', { kind: 'item' }), 'timeline')
   assert.equal(cardPress('timeline', { kind: 'computer', name: '윈도우' }), 'timeline')
