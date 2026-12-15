@@ -879,7 +879,7 @@ function journalView() {
     back('← 돌아가기'),
     el('h2', {}, '변경 기록'),
     // 제목 옆에 두면 좁은 폭에서 잘려 제목 아래 줄로 둠(0.8.7)
-    el('p', { class: 'small muted' }, '사무실 관리 탭에서 바꾼 것. 되돌리기는 바꾸기 전 값으로'),
+    el('p', { class: 'small muted' }, '사무실 관리 탭에서 바꾼 것을 최근 순으로 보입니다. 되돌리기는 바꾸기 전 값으로 돌립니다.'),
     list.length === 0
       ? el('p', { class: 'muted' }, state.journal ? '아직 바꾼 것이 없습니다' : '읽는 중')
       : el(
@@ -1018,10 +1018,11 @@ function exportPart(info, plan, run) {
   return el(
     'div',
     { class: 'box' },
+    // 경로 칸은 한 줄을 다 쓰고 단추는 아래 줄에 둠. 좁은 패널에서도 긴 경로 끝(백업 폴더 이름)이 보이게(0.8.7)
+    el('input', { class: 'path-input', value: state.dir || info.dir, placeholder: '백업 폴더(Dropbox 안 권장)', 'aria-label': '백업 폴더', onInput: (ev) => (state.dir = ev.target.value) }),
     el(
       'div',
       { class: 'row' },
-      el('input', { value: state.dir || info.dir, placeholder: '백업 폴더(Dropbox 안 권장)', 'aria-label': '백업 폴더', style: 'flex:1', onInput: (ev) => (state.dir = ev.target.value) }),
       button('찾아보기', () => openBrowse('export', state.dir || info.dir)),
       button('미리보기', () => run(() => orca.plugin.request('backup.previewExport', { dir: state.dir || info.dir }, LONG), 'exportPlan'))
     ),
@@ -1044,13 +1045,17 @@ function importPart(info, rp, focus, run) {
   return el(
     'div',
     { class: 'box' },
+    info.backups.length
+      ? el(
+          'div',
+          { class: 'row pick-row' },
+          select([{ value: '', label: '백업 고르기' }, ...info.backups.map((b) => ({ value: b.path, label: `${b.computer} · ${b.createdAt ? new Date(b.createdAt).toLocaleString('ko-KR') : b.name}` }))], state.importPath, (v) => { state.importPath = v; draw() }, '백업')
+        )
+      : null,
+    el('input', { class: 'path-input', value: state.importPath, placeholder: '또는 백업 폴더 경로', 'aria-label': '백업 폴더 경로', onInput: (ev) => (state.importPath = ev.target.value) }),
     el(
       'div',
       { class: 'row' },
-      info.backups.length
-        ? select([{ value: '', label: '백업 고르기' }, ...info.backups.map((b) => ({ value: b.path, label: `${b.computer} · ${b.createdAt ? new Date(b.createdAt).toLocaleString('ko-KR') : b.name}` }))], state.importPath, (v) => { state.importPath = v; draw() }, '백업')
-        : null,
-      el('input', { value: state.importPath, placeholder: '또는 백업 폴더 경로', 'aria-label': '백업 폴더 경로', style: 'flex:1', onInput: (ev) => (state.importPath = ev.target.value) }),
       button('찾아보기', () => openBrowse('import', state.importPath || info.dir)),
       button('비교', () => run(() => orca.plugin.request('backup.inspect', { path: state.importPath }, LONG), 'restorePlan'))
     ),
@@ -1071,7 +1076,7 @@ function importPart(info, rp, focus, run) {
             { label: '비교', select: { picked: state.restoreSel, onChange: (k) => { state.restoreSel = k; draw() } }, onRow: (k) => { state.focus = k; draw() } }
           ),
           focus
-            ? el('div', { class: 'box small' }, el('p', {}, `전: ${focus.before || '-'} → 후: ${focus.after || '-'}`), focus.note ? el('p', { class: 'muted' }, focus.note) : null, focus.diff.length ? el('pre', {}, focus.diff.map((d) => `${d.op}${d.text}`).join('\n')) : null)
+            ? el('div', { class: 'box small' }, el('p', {}, `전: ${focus.before || '-'} → 후: ${focus.after || '-'}`), focus.note ? el('p', { class: 'muted' }, focus.note) : null, focus.diff.length ? el('pre', {}, focus.diff.map((d) => `${d.op} ${d.text}`).join('\n')) : null)
             : null,
           el(
             'div',

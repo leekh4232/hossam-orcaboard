@@ -532,3 +532,13 @@ nav#tabs button.journal-link[aria-pressed='true'] {
 #office-root button.folder:hover:not(:disabled) {
   background: var(--orca-accent);
 }
+/* 0.8.7 백업·복원 경로 칸: 한 줄을 다 씀(단추는 아래 줄) */
+#office-root input.path-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+}
+#office-root .pick-row {
+  margin-bottom: 8px;
+}

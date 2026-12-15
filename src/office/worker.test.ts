@@ -303,8 +303,9 @@ test('백업: 내보내기(비밀값 줄 뺌) → 비교 → 고른 것 적용(�
   assert.equal(plan.bots, 2)
   assert.equal(plan.removed, 1)
   assert.deepEqual(plan.removedByFile, { 'bots/개발팀장/MEMORY.md': 1 })
-  const done = await worker.request('backup.export', { planId: plan.id })
+  const [done, saved] = await worker.request('backup.export', { planId: plan.id })
   assert.equal(done.ok, true, done.message)
+  assert.deepEqual([saved?.name, saved?.message], ['백업 폴더', '이 폴더를 백업 폴더로 저장했습니다.'])
   const dir = `/home/me/Dropbox/hom/${plan.folder}`
   const exported = [...files.keys()].filter((k) => k.startsWith(dir + '/'))
   assert.ok(exported.includes(`${dir}/manifest.json`))
@@ -337,6 +338,25 @@ test('백업: 내보내기(비밀값 줄 뺌) → 비교 → 고른 것 적용(�
   // MEMORY.md 줄은 Orca 규칙대로 forget으로 뺌
   assert.deepEqual(calls.filter((c) => c[1] === 'memory').at(-1), ['bot', 'memory', 'forget', '--bot', '개발팀장', '--fact', '- 첫 사실'])
   assert.equal(calls.some((c) => c.includes('remove') || c.includes('rm') || c.includes('delete')), false)
+})
+
+test('백업 폴더 기억: 내보내기에 성공한 폴더만 저장하고, 같은 폴더(~ 포함)나 미리보기만으로는 바꾸지 않음', async () => {
+  const { worker } = await start()
+  // 미리보기만 하면 저장하지 않음
+  await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/other' })
+  assert.equal((await worker.request('backup.read')).dir, '')
+  const first = await worker.request('backup.previewExport', { dir: '~/Dropbox/hom' })
+  assert.equal((await worker.request('backup.export', { planId: first.id })).length, 2)
+  assert.equal((await worker.request('backup.read')).dir, '/home/me/Dropbox/hom')
+  // 설정이 ~로 적혀 있어도 같은 폴더면 그대로 둠
+  await worker.request('backup.setDir', { dir: '~/Dropbox/hom' })
+  const again = await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/hom' })
+  assert.equal((await worker.request('backup.export', { planId: again.id })).length, 1)
+  assert.equal((await worker.request('backup.read')).dir, '~/Dropbox/hom')
+  // 다른 폴더로 내보내면 그 폴더로 바뀜
+  const other = await worker.request('backup.previewExport', { dir: '/home/me/Sync/hom' })
+  await worker.request('backup.export', { planId: other.id })
+  assert.equal((await worker.request('backup.read')).dir, '/home/me/Sync/hom')
 })
 
 test('백업 찾아보기: 비우면 홈의 아래 폴더를 읽어 줌(읽기만)', async () => {
@@ -555,7 +575,7 @@ test('0.8.0 백업: guides.json을 settings/guides.json으로 담고, 복원·�
   const { worker, files } = await start()
   files.set(GUIDES_PATH, '{"version":1}\n')
   const plan = await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/hom' })
-  assert.equal((await worker.request('backup.export', { planId: plan.id })).ok, true)
+  assert.equal((await worker.request('backup.export', { planId: plan.id }))[0].ok, true)
   const dir = `/home/me/Dropbox/hom/${plan.folder}`
   assert.equal(files.get(`${dir}/settings/guides.json`), '{"version":1}\n')
   files.set(GUIDES_PATH, '{"version":2}\n')

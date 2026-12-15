@@ -429,7 +429,8 @@ declare module 'orca' {
     /** 「찾아보기」: 그 폴더의 아래 폴더 목록. 비우면 홈. 읽지 못하면 error에 까닭 */
     'backup.browse': { input: { path: string | null }; output: BrowseResult }
     'backup.previewExport': { input: { dir?: string }; output: ExportPlan }
-    'backup.export': { input: { planId: string }; output: Outcome }
+    /** 성공하면 쓴 폴더를 설정의 백업 폴더로 저장하고, 바꿨으면 그 결과를 둘째 줄로 줌(0.8.7) */
+    'backup.export': { input: { planId: string }; output: Outcome[] }
     'backup.inspect': { input: { path: string }; output: RestorePlan }
     'backup.apply': { input: { planId: string; keys: string[] }; output: Outcome[] }
   }

@@ -1173,12 +1173,20 @@ export function activateWith(deps: Deps) {
       const saved = exportPlans.get(planId)
       exportPlans.delete(planId)
       if (!saved || deps.now() - saved.plan.createdAt > PLAN_TTL_MS) throw new Error('미리보기가 오래되었거나 없습니다. 다시 미리보기 해 주세요.')
-      const s = await settings()
-      // 처음 내보낼 때 고른 폴더를 설정에 남김
-      if (!s.backupDir) await orca.settings.set('backupDir', saved.plan.dir)
       const entry = await doExport(saved.plan.dir, saved.bundle, 'panel')
+      const out: Outcome[] = [{ name: saved.bundle.folder, ok: entry.ok, message: entry.message }]
+      // 패널에서 내보내기에 성공한 폴더를 설정의 백업 폴더로 기억함(0.8.7, 주인 결정). 미리보기·찾아보기·자동 내보내기는 바꾸지 않음.
+      // backup.setDir처럼 설정만 바꾸고 변경 기록에는 따로 남기지 않음. 같은 폴더면(~ 풀이 포함) 그대로 둠
+      if (entry.ok) {
+        const s = await settings()
+        const same = s.backupDir !== '' && checkDir(s.backupDir) === saved.plan.dir
+        if (!same) {
+          await orca.settings.set('backupDir', saved.plan.dir)
+          out.push({ name: '백업 폴더', ok: true, message: '이 폴더를 백업 폴더로 저장했습니다.' })
+        }
+      }
       changed()
-      return { name: saved.bundle.folder, ok: entry.ok, message: entry.message }
+      return out
     })
 
     const localState = async (): Promise<LocalState> => {
