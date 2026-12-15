@@ -41,7 +41,14 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
       },
       backup: async (_bot, _at, text) => void backups.push(text)
     },
-    backup: { fs: memoryFs(files), botsDir: '/home/me/.orca/bots', homDir: '/home/me/.orca/hossam-office-manager', hostname: 'test-mac', platform: 'darwin' },
+    backup: {
+      fs: memoryFs(files),
+      botsDir: '/home/me/.orca/bots',
+      homDir: '/home/me/.orca/hossam-office-manager',
+      hostname: 'test-mac',
+      platform: 'darwin',
+      browse: { list: async (dir) => (dir === '/home/me' ? [{ name: 'Dropbox', dir: true }] : []), drives: async () => [] }
+    },
     state,
     assetsDir: null,
     writeOrgFile: async (text) => void orgFiles.push(text),
@@ -115,7 +122,6 @@ test('조직·사용량·지침 복사', async () => {
   const { worker, copied } = await start()
   const org = await worker.request('org.read')
   assert.deepEqual(org.bots.map((b) => b.role), ['비서실장', '팀장'])
-  assert.deepEqual(org.drift, [])
   const usage = await worker.request('office.usage.read')
   assert.equal(usage.workers, 1)
   // 워커 기준을 고르지 않았으면 기본 0(제한 없음)이다(0.8.6)
@@ -168,15 +174,15 @@ test('봇 모델·강도: 처음엔 되돌릴 값 없음, 두 번째부터 이�
   assert.equal(org.bots[1].effort, 'high')
 })
 
-test('자동화: 정책 맞추기 미리보기 → 적용(사본 남김) → 사본대로 되돌리기', async () => {
+test('자동화: AI 바꾸기 미리보기 → 적용(사본 남김) → 사본대로 되돌리기', async () => {
   const { worker, calls } = await start()
-  // 먼저 Claude Sonnet으로 바꿔 정책에 어긋난 상태를 만든다
+  // 먼저 Claude Sonnet으로 바꾼 뒤 다시 다른 AI로 바꾼다
   await worker.request('automations.preview', { ids: ['a1'], agent: 'claude', model: 'claude-sonnet-5-5', effort: null }).then((p) =>
     worker.request('changes.apply', { planId: p.id })
   )
-  const policy = await worker.request('automations.previewPolicy')
-  assert.deepEqual(policy.rows.map((r) => [r.name, r.ok, r.after]), [['작업일지 검토', true, 'codex / 기본값 / 기본값']])
-  const [done] = await worker.request('changes.apply', { planId: policy.id })
+  const plan = await worker.request('automations.preview', { ids: ['a1'], agent: 'codex', model: null, effort: null })
+  assert.deepEqual(plan.rows.map((r) => [r.name, r.ok, r.after]), [['작업일지 검토', true, 'codex / 기본값 / 기본값']])
+  const [done] = await worker.request('changes.apply', { planId: plan.id })
   assert.equal(done.ok, true, done.message)
   assert.deepEqual(calls.at(-1), ['automations', 'edit', 'a1', '--agent', 'codex'])
   const [entry] = await worker.request('journal.read')
@@ -333,6 +339,14 @@ test('백업: 내보내기(비밀값 줄 뺌) → 비교 → 고른 것 적용(�
   assert.equal(calls.some((c) => c.includes('remove') || c.includes('rm') || c.includes('delete')), false)
 })
 
+test('백업 찾아보기: 비우면 홈의 아래 폴더를 읽어 줌(읽기만)', async () => {
+  const { worker, calls } = await start()
+  const n = calls.length
+  const out = await worker.request('backup.browse', { path: null })
+  assert.deepEqual([out.path, out.folders.map((f) => f.path)], ['/home/me', ['/home/me/Dropbox']])
+  assert.equal(calls.length, n)
+})
+
 test('백업: 해시가 맞지 않으면 적용하지 않음', async () => {
   const { worker, files } = await start()
   const plan = await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/hom' })
@@ -445,7 +459,7 @@ test('0.6.0 저장: 실패한 쪽만 failed로 알리고, 옛 지침 안내는 �
   assert.match(files.get(SOUL_PATH)!, /hossam-orcaboard 조직 탭/)
 })
 
-test('지침 문안 파일이 없으면 이미 있는 지침 구간을 예시 문안으로 덮지 않고, 정책 경고도 하지 않음', async () => {
+test('지침 문안 파일이 없으면 이미 있는 지침 구간을 예시 문안으로 덮지 않음', async () => {
   const { worker, files, writes } = await start([], CLI_ANSWERS, NO_STATE, null)
   const block = '<!-- HOM 지침 시작 -->\n<!-- 안내 -->\n\n## 사무실 지침(팀장)\n\n- 주인이 쓴 지침\n\n<!-- HOM 지침 끝 -->'
   files.set(SOUL_PATH, `${SOUL_TEXT}\n${block}\n`)
@@ -459,8 +473,6 @@ test('지침 문안 파일이 없으면 이미 있는 지침 구간을 예시 �
   const removed = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'none' })
   assert.deepEqual(removed.failed, [])
   assert.equal(files.get(SOUL_PATH)!.includes('주인이 쓴 지침'), false)
-  const org = await worker.request('org.read')
-  assert.deepEqual([org.drift, org.automationAgent], [[], null])
 })
 
 const GUIDES_PATH = '/home/me/.orca/hossam-office-manager/guides.json'

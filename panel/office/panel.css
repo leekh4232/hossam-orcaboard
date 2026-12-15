@@ -225,6 +225,12 @@ nav#tabs button[aria-selected='true'] {
   border-radius: 999px;
   border: 1px solid var(--orca-border);
   font-size: 11px;
+  /* 줄 끝의 배지가 좁은 폭에서 줄어들어 글자가 꺾이고 세로로 늘어나 원처럼 보이던 것(0.8.7) */
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#office-root ul.plain > li > .badge {
+  align-self: center;
 }
 /* 표 */
 #office-root table {
@@ -489,4 +495,40 @@ nav#tabs button.journal-link[aria-pressed='true'] {
 }
 #office-root .savebar p {
   margin: 2px 0;
+}
+/* 0.8.7 백업·복원 「찾아보기」: 탭 안에서 폴더를 따라 들어가며 고름 */
+#office-root .browse .path {
+  margin: 0 0 8px;
+  font: 12px/1.45 var(--orca-font-mono, monospace);
+  overflow-wrap: anywhere;
+}
+#office-root ul.folders {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--orca-border);
+  border-radius: 6px;
+}
+#office-root ul.folders > li + li {
+  border-top: 1px solid var(--orca-border);
+}
+#office-root button.folder {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+#office-root button.folder::after {
+  content: '›';
+  float: right;
+  color: var(--orca-muted-foreground);
+}
+#office-root button.folder:hover:not(:disabled) {
+  background: var(--orca-accent);
 }

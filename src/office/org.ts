@@ -1,7 +1,6 @@
-// 조직 현황과 정책 어긋남 계산. 읽기만 한다.
-import type { Automation, Bot, Drift, Org, Role } from './protocol'
+// 조직 현황 계산. 읽기만 한다.
+import type { Automation, Bot, Org, Role } from './protocol'
 import type { Launch } from './orcastate'
-import { agentLabel, NO_POLICY, type OfficePolicy } from './profile'
 
 export type RawBot = { id: string; name: string; agent: string; paused?: boolean; specialty?: string; linked?: string[] }
 export type RawAutomation = {
@@ -40,27 +39,6 @@ export function automationLock(raw: RawAutomation): string | null {
   if (!raw.bot?.botId) return '봇 자동화만 AI를 바꿀 수 있습니다.'
   if ((raw.bot.runsIn ?? 'new') !== 'new') return '봇 대화에서 이어 도는 자동화는 AI를 바꿀 수 없습니다(runs-in new만 가능).'
   return null
-}
-
-/** 정책 어긋남. 정책은 사용자 파일(guides.json)에 있고, 정하지 않은 것은 검사하지 않는다 */
-export function findDrift(bots: Bot[], automations: Automation[], policy: OfficePolicy = NO_POLICY): Drift[] {
-  const drift: Drift[] = []
-  const { chiefAgent, automationAgent } = policy
-  if (chiefAgent) {
-    for (const bot of bots) {
-      if (bot.role === '비서실장' && bot.agent !== chiefAgent) {
-        drift.push({ kind: 'chief', target: bot.name, rule: `비서실장 ${agentLabel(chiefAgent)} 고정`, detail: `지금 ${bot.agent}` })
-      }
-    }
-  }
-  if (automationAgent) {
-    for (const auto of automations) {
-      if (auto.agent !== automationAgent) {
-        drift.push({ kind: 'automation', target: auto.name, rule: `자동화 ${agentLabel(automationAgent)} 고정`, detail: `지금 ${auto.agent ?? '확인 불가'}` })
-      }
-    }
-  }
-  return drift
 }
 
 /** launches는 Orca가 저장한 실제 값(orcastate.ts). 읽지 못했으면 null이고 HOM 기록으로 대신함 */
@@ -115,8 +93,7 @@ export function buildOrg(
   rawAutos: RawAutomation[],
   records: BotRecords | null,
   now: number,
-  launches: Map<string, Launch> | null = null,
-  policy: OfficePolicy = NO_POLICY
+  launches: Map<string, Launch> | null = null
 ): Org {
   const bots: Bot[] = rawBots.map((raw) => {
     const record = botModel(raw.id, raw.name, launches, records)
@@ -141,5 +118,5 @@ export function buildOrg(
     enabled: raw.enabled !== false,
     locked: automationLock(raw)
   }))
-  return { bots, automations, drift: findDrift(bots, automations, policy), readAt: now, automationAgent: policy.automationAgent }
+  return { bots, automations, readAt: now }
 }

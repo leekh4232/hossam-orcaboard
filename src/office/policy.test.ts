@@ -1,5 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { buildOrg, roleOf } from './org'
+import { parseProfile } from './profile'
 import { buildUsage, newAlerts, statusText } from './usage'
 
 test('역할: 이름으로 비서실장·팀장을 가름', () => {
@@ -8,7 +9,7 @@ test('역할: 이름으로 비서실장·팀장을 가름', () => {
   assert.equal(roleOf('도우미'), '그 밖')
 })
 
-test('정책 어긋남: 사용자 파일의 정책(비서실장·자동화 AI)대로만 검사하고, 정책이 없으면 검사하지 않음', () => {
+test('조직: 어느 AI도 기준으로 삼지 않아 AI가 달라도 어긋남으로 세지 않음', () => {
   const bots = [
     { id: 'b1', name: '비서실장', agent: 'claude' },
     { id: 'b2', name: '개발팀장', agent: 'claude' }
@@ -18,20 +19,17 @@ test('정책 어긋남: 사용자 파일의 정책(비서실장·자동화 AI)�
     { id: 'a2', name: '매일 업데이트', agentId: null, bot: { botId: 'b2', agentSetup: { agent: 'claude' } } }
   ]
   const records = { version: 1 as const, bots: { 개발팀장: { model: 'claude-opus-5-5', effort: 'high', at: 1 } } }
-  const org = buildOrg(bots, autos, records, 10, null, { chiefAgent: 'codex', automationAgent: 'codex', notes: [] })
-  assert.deepEqual(
-    org.drift.map((d) => [d.kind, d.target, d.rule]),
-    [
-      ['chief', '비서실장', '비서실장 Codex 고정'],
-      ['automation', '매일 업데이트', '자동화 Codex 고정']
-    ]
-  )
-  assert.equal(org.automationAgent, 'codex')
-  const none = buildOrg(bots, autos, records, 10)
-  assert.deepEqual([none.drift, none.automationAgent], [[], null])
+  const org = buildOrg(bots, autos, records, 10)
+  assert.deepEqual(Object.keys(org).sort(), ['automations', 'bots', 'readAt'])
+  assert.deepEqual(org.automations.map((a) => a.agent), ['codex', 'claude'])
   assert.equal(org.automations[1].bot, '개발팀장')
   assert.equal(org.bots[1].model, 'claude-opus-5-5')
   assert.equal(org.bots[0].model, null)
+})
+
+test('지침 파일: 예전 정책의 chiefAgent·automationAgent가 남아 있어도 오류 없이 읽지 않음', () => {
+  const profile = parseProfile(JSON.stringify({ policy: { chiefAgent: 'codex', automationAgent: 'claude', notes: ['메모'] } }))
+  assert.deepEqual(profile?.policy, { notes: ['메모'] })
 })
 
 const SETTINGS = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }

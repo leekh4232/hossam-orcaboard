@@ -25,7 +25,8 @@ declare module 'node:fs/promises' {
     path: string,
     options: { withFileTypes: true }
   ): Promise<{ name: string; isDirectory(): boolean; isFile(): boolean; isSymbolicLink(): boolean }[]>
-  export function stat(path: string): Promise<{ mtimeMs: number }>
+  export function stat(path: string): Promise<{ mtimeMs: number; isDirectory(): boolean }>
+  export function access(path: string): Promise<void>
   export function writeFile(path: string, data: string): Promise<void>
   export function writeFile(path: string, data: string, encoding: 'utf8'): Promise<void>
   export function writeFile(path: string, data: Uint8Array): Promise<void>
@@ -46,6 +47,14 @@ declare module 'node:path' {
   export function join(...parts: string[]): string
   export function isAbsolute(path: string): boolean
   export function basename(path: string): string
+  type PathApi = {
+    dirname(path: string): string
+    join(...parts: string[]): string
+    isAbsolute(path: string): boolean
+    normalize(path: string): string
+  }
+  export const posix: PathApi
+  export const win32: PathApi
 }
 declare const process: {
   execPath: string

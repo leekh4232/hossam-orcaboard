@@ -28,11 +28,7 @@ export type Automation = {
   locked: string | null
 }
 
-/** kind: chief = 비서실장 봇 AI, automation = 자동화 AI. 정책은 사용자 파일(guides.json) */
-export type Drift = { kind: 'chief' | 'automation'; target: string; rule: string; detail: string }
-
-/** automationAgent: 조직 정책(guides.json)의 자동화 AI. 정하지 않았으면 null */
-export type Org = { bots: Bot[]; automations: Automation[]; drift: Drift[]; readAt: number; automationAgent: string | null }
+export type Org = { bots: Bot[]; automations: Automation[]; readAt: number }
 
 export type ProjectRow = {
   id: string
@@ -246,6 +242,22 @@ export type BackupInfo = {
   error: string
 }
 
+/** 「찾아보기」 화면 한 쪽(src/office/browse.ts) */
+export type BrowseResult = {
+  /** 지금 보는 폴더(전체 경로) */
+  path: string
+  /** 상위 폴더. 맨 위면 null */
+  parent: string | null
+  home: string
+  /** 맨 위 자리: 윈도우는 드라이브들, 그 밖은 / */
+  roots: string[]
+  folders: { name: string; path: string }[]
+  /** 감춘 숨김 폴더 수 */
+  hidden: number
+  /** 읽지 못한 까닭. 읽었으면 '' */
+  error: string
+}
+
 export type ExportPlan = {
   id: string
   dir: string
@@ -392,8 +404,6 @@ declare module 'orca' {
       input: { ids: string[]; agent: string; model: string | null; effort: string | null }
       output: ChangePlan
     }
-    /** 조직 정책(guides.json)의 자동화 AI에 어긋난 자동화를 모두 그 AI로 바꾸는 미리보기 */
-    'automations.previewPolicy': { output: ChangePlan }
     'folders.read': { output: Folders }
     'changes.apply': { input: { planId: string }; output: Outcome[] }
     'soul.preview': { input: { bot: string; role: GuideRole }; output: SoulPlan }
@@ -416,6 +426,8 @@ declare module 'orca' {
     'cleanup.apply': { input: { ids: string[] }; output: Outcome[] }
     'backup.read': { output: BackupInfo }
     'backup.setDir': { input: { dir: string }; output: BackupInfo }
+    /** 「찾아보기」: 그 폴더의 아래 폴더 목록. 비우면 홈. 읽지 못하면 error에 까닭 */
+    'backup.browse': { input: { path: string | null }; output: BrowseResult }
     'backup.previewExport': { input: { dir?: string }; output: ExportPlan }
     'backup.export': { input: { planId: string }; output: Outcome }
     'backup.inspect': { input: { path: string }; output: RestorePlan }

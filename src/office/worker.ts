@@ -19,6 +19,7 @@ import {
   undoRegister,
   type AutomationTarget
 } from './changes'
+import { browse, nodeBrowseFs, type BrowseFs } from './browse'
 import { copyText } from './clipboard'
 import { backupFolderName, HOM_VERSION, remoteOf, safeName as safeFolderName, versionNotes, type BackupSettings } from './backup'
 import { collectBot, hashBytes, listBundles, makeBundle, nodeFs, readBundle, toBytes, toText, writeBundle, type Bundle, type Fs, type ReadBundle } from './backupfs'
@@ -98,7 +99,7 @@ import {
   soulPurpose,
   writeSoul
 } from './soul'
-import { agentLabel, NO_POLICY, readProfile, type GuideSection, type OfficePolicy, type OfficeProfile } from './profile'
+import { NO_POLICY, readProfile, type GuideSection, type OfficePolicy, type OfficeProfile } from './profile'
 import { buildUsage, countLiveWorkers, newAlerts, statusText, type RawAccount } from './usage'
 import { appendFile, mkdir, writeFile } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
@@ -130,6 +131,8 @@ export type Deps = {
     homDir: string
     hostname: string
     platform: string
+    /** 「찾아보기」가 읽는 폴더 목록(읽기만) */
+    browse: BrowseFs
   }
   /** Orca가 저장한 봇 모델·강도와 항목 수(읽기만) */
   state: Pick<OrcaState, 'launches' | 'openItems'>
@@ -139,7 +142,7 @@ export type Deps = {
   writeOrgFile: (text: string) => Promise<void>
   /** 시험에서는 끔 */
   timers: boolean
-  /** 지침 문안과 조직 정책(사용자 파일 guides.json). 없거나 읽지 못하면 null: 예시 문안, 정책 경고 끔 */
+  /** 지침 문안과 조직 정책(사용자 파일 guides.json). 없거나 읽지 못하면 null: 예시 문안 */
   profile?: () => Promise<OfficeProfile | null>
 }
 
@@ -283,7 +286,7 @@ export function activateWith(deps: Deps) {
         orca.storage.get('botRecords'),
         readLaunches()
       ])
-      return buildOrg(bots.bots ?? [], autos.automations ?? [], records as BotRecords | null, deps.now(), launches, (await settings()).policy)
+      return buildOrg(bots.bots ?? [], autos.automations ?? [], records as BotRecords | null, deps.now(), launches)
     })
 
     orca.panels.handle('projects.read', () => readProjects())
@@ -414,21 +417,6 @@ export function activateWith(deps: Deps) {
         '모델·강도를 비우면 그 AI의 기본값을 씁니다.'
       ])
     )
-
-    orca.panels.handle('automations.previewPolicy', async () => {
-      const [bots, autos, { policy }] = await Promise.all([readBots(), readAutos(), settings()])
-      const org = buildOrg(bots, autos, null, deps.now(), null, policy)
-      // 정책은 사용자 파일(guides.json)에 있다. 자동화 AI가 정해지지 않았으면 바꿀 것이 없다.
-      const agent = policy.automationAgent
-      const ids = agent ? org.automations.filter((a) => a.agent !== agent).map((a) => a.id) : []
-      const chief = org.drift.filter((d) => d.kind === 'chief').map((d) => d.target)
-      const label = agent ? agentLabel(agent) : ''
-      return makePlan({ kind: 'automation', want: { agent: agent ?? 'codex', model: null, effort: null }, ids }, agent ? `정책 맞추기: 자동화 ${label} 고정` : '정책 맞추기', [
-        agent ? `「자동화 ${label} 고정」 정책에 어긋난 자동화를 ${label}(기본 모델·강도)로 바꿉니다.` : '지침 문안 파일(guides.json)에 자동화 AI 정책이 없어 바꾸지 않습니다.',
-        ...(chief.length > 0 ? [`봇 AI 종류는 바꾸는 명령이 없어 경고만 합니다: ${chief.join(', ')}`] : []),
-        ...(agent && ids.length === 0 ? ['어긋난 자동화가 없습니다.'] : [])
-      ])
-    })
 
     // ── 새 폴더 후보 ──────────────────────────────────────────
     const dismissedList = async () => ((await orca.storage.get('folderDismissed')) as { version: 1; paths: string[] } | null)?.paths ?? []
@@ -1145,6 +1133,11 @@ export function activateWith(deps: Deps) {
 
     orca.panels.handle('backup.read', () => backupInfo())
 
+    // 플러그인 API에 폴더 선택 창이 없어 탭 안에서 폴더를 따라가며 고른다. 읽기만 한다
+    orca.panels.handle('backup.browse', ({ path }) =>
+      browse(path ?? '', { home: deps.home, platform: deps.backup.platform, fs: deps.backup.browse })
+    )
+
     orca.panels.handle('backup.setDir', async ({ dir }) => {
       const clean = dir.trim()
       if (clean) checkDir(clean)
@@ -1385,7 +1378,7 @@ export function activateWith(deps: Deps) {
       try {
         const [bots, autos, recs, launches] = await Promise.all([readBots(), readAutos(), records(), readLaunches()])
         const { policy } = await settings()
-        await deps.writeOrgFile(orgFileText(buildOrg(bots, autos, recs, deps.now(), launches, policy), lastUsage, deps.now(), policy.notes))
+        await deps.writeOrgFile(orgFileText(buildOrg(bots, autos, recs, deps.now(), launches), lastUsage, deps.now(), policy.notes))
       } catch (error) {
         orca.log(`org.json을 쓰지 못함: ${error}`)
       }
@@ -1539,7 +1532,8 @@ export function activateOffice(orca: OrcaWorkerApi): void {
       botsDir: BOTS_DIR,
       homDir: HOM_DIR,
       hostname: hostname(),
-      platform: process.platform
+      platform: process.platform,
+      browse: nodeBrowseFs
     },
     state: createOrcaState(),
     assetsDir: findAssets(),

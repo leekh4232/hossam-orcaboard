@@ -42,8 +42,8 @@ function workerMeter(workers, limit) {
   return el('div', { class: `meter${warn ? ' warn' : ''}` }, el('span', {}, '일하는 워커'), el('span', {}, text))
 }
 
-/** 화면에 적을 AI 이름(src/office/profile.ts의 agentLabel과 같음) */
-const agentLabel = (agent) => ({ claude: 'Claude', codex: 'Codex' })[agent] ?? agent
+/** 자동화에 고를 수 있는 AI(automations edit --agent). 알파벳 순이고 어느 것도 먼저 고르지 않는다 */
+const AGENTS = ['claude', 'codex']
 
 const NAMES = { org: '조직', models: '모델 목록', projects: '프로젝트', usage: '사용량', cleanup: '워커 정리 목록', journal: '변경 기록', backup: '백업' }
 const LONG = { timeoutMs: 120_000 }
@@ -85,7 +85,8 @@ const state = {
   form: null,
   formSkills: [],
   autoSel: [],
-  auto: { agent: 'codex', model: KEEP, effort: KEEP },
+  /** 자동화 AI 바꾸기. 어느 AI도 먼저 고르지 않는다('' = 아직 안 고름) */
+  auto: { agent: '', model: KEEP, effort: KEEP },
   changePlan: null,
   picked: [],
   confirmDelete: false,
@@ -93,6 +94,8 @@ const state = {
   dir: '',
   exportPlan: null,
   importPath: '',
+  /** 「찾아보기」: { target: export|import, data: BrowseResult|null }. 닫혀 있으면 null */
+  browse: null,
   restorePlan: null,
   restoreSel: [],
   focus: ''
@@ -282,15 +285,10 @@ function openTab(id) {
 function orgList() {
   const org = state.org
   if (!org) return el('p', { class: 'muted' }, '읽는 중')
-  // 정책은 사용자 파일(guides.json)에 있다. 없으면 어긋남도 없다.
-  const chief = org.drift.filter((d) => d.kind === 'chief')
-  const autoDrift = org.drift.filter((d) => d.kind === 'automation').length
-  const policyAgent = org.automationAgent ? agentLabel(org.automationAgent) : ''
   return el(
     'div',
     {},
     el('div', { class: 'head' }, el('h2', {}, `봇 ${org.bots.length}개`), button('봇 추가', () => go('add'))),
-    chief.length > 0 ? el('div', { class: 'box warn small' }, chief.map((d) => `${d.target}: ${d.rule}(${d.detail})`).join(', ')) : null,
     el(
       'div',
       { class: 'cards' },
@@ -306,7 +304,7 @@ function orgList() {
         )
       )
     ),
-    el('p', {}, button(`자동화 ${org.automations.length}개${autoDrift > 0 ? ` · ${policyAgent} 아님 ${autoDrift}개` : ''} ›`, () => go('autos'), { class: 'link' }))
+    el('p', {}, button(`자동화 ${org.automations.length}개 ›`, () => go('autos'), { class: 'link' }))
   )
 }
 
@@ -746,15 +744,14 @@ function autosView() {
     el(
       'div',
       { class: 'row' },
-      field('AI', select([{ value: 'codex', label: 'codex' }, { value: 'claude', label: 'claude' }], a.agent, (v) => { a.agent = v; a.model = KEEP; a.effort = KEEP; draw() }, 'AI')),
+      field('AI', select([{ value: '', label: '고르기' }, ...AGENTS.map((v) => ({ value: v, label: v }))], a.agent, (v) => { a.agent = v; a.model = KEEP; a.effort = KEEP; draw() }, 'AI')),
       field('모델', select(modelOptions(state.models, a.agent, '기본값'), a.model, (v) => { a.model = v; a.effort = KEEP; draw() }, '모델')),
       field('추론 강도', select(effortOptions(state.models, a.agent, a.model, '기본값'), a.effort, (v) => (a.effort = v), '추론 강도'))
     ),
     el(
       'div',
       { class: 'row' },
-      button('미리보기', () => preview(() => orca.plugin.request('automations.preview', { ids: state.autoSel, agent: a.agent, model: orNull(a.model), effort: orNull(a.effort) })), { disabled: state.autoSel.length === 0 }),
-      state.org?.automationAgent ? button(`모두 ${agentLabel(state.org.automationAgent)}로 맞추기`, () => preview(() => orca.plugin.request('automations.previewPolicy')), { class: 'link' }) : null
+      button('미리보기', () => preview(() => orca.plugin.request('automations.preview', { ids: state.autoSel, agent: a.agent, model: orNull(a.model), effort: orNull(a.effort) })), { disabled: state.autoSel.length === 0 || !a.agent })
     ),
     plan
       ? el(
@@ -880,7 +877,9 @@ function journalView() {
     'div',
     {},
     back('← 돌아가기'),
-    el('div', { class: 'head' }, el('h2', {}, '변경 기록'), el('span', { class: 'small muted' }, '사무실 관리 탭에서 바꾼 것. 되돌리기는 바꾸기 전 값으로')),
+    el('h2', {}, '변경 기록'),
+    // 제목 옆에 두면 좁은 폭에서 잘려 제목 아래 줄로 둠(0.8.7)
+    el('p', { class: 'small muted' }, '사무실 관리 탭에서 바꾼 것. 되돌리기는 바꾸기 전 값으로'),
     list.length === 0
       ? el('p', { class: 'muted' }, state.journal ? '아직 바꾼 것이 없습니다' : '읽는 중')
       : el(
@@ -909,7 +908,7 @@ function backupView() {
   const intro = el('p', { class: 'lead' }, '이 컴퓨터의 봇·자동화·프로젝트·사무실 설정을 폴더로 저장하고, 다른 컴퓨터에서 그 폴더로 똑같이 맞춥니다.')
   if (!info) return el('div', {}, intro, el('p', { class: 'muted' }, '읽는 중'))
   const mode = state.backupMode
-  const pickMode = (m) => { state.backupMode = mode === m ? null : m; draw() }
+  const pickMode = (m) => { state.backupMode = mode === m ? null : m; state.browse = null; draw() }
   const plan = state.exportPlan
   const rp = state.restorePlan
   const focus = rp?.items.find((i) => i.key === state.focus)
@@ -942,6 +941,79 @@ function backupView() {
   )
 }
 
+// 「찾아보기」: Orca 플러그인 API에 폴더 선택 창이 없어 탭 안에서 폴더를 따라 들어가며 고른다(워커가 목록을 읽음)
+
+/** @param {'export'|'import'} target @param {string} start 경로 칸의 지금 값. 비면 홈 */
+function openBrowse(target, start) {
+  if (state.browse?.target === target) {
+    state.browse = null
+    return draw()
+  }
+  state.browse = { target, data: null }
+  void browseTo(start)
+}
+
+async function browseTo(path) {
+  const b = state.browse
+  if (!b) return
+  b.loading = true
+  draw()
+  try {
+    const data = await orca.plugin.request('backup.browse', { path: path || null }, MID)
+    // 읽는 사이 닫았거나 다른 칸의 찾아보기로 바꿨으면 버림
+    if (state.browse !== b) return
+    b.data = data
+  } catch (error) {
+    if (state.browse !== b) return
+    b.data = { path, parent: null, home: '', roots: [], folders: [], hidden: 0, error: errorText(error) }
+  }
+  b.loading = false
+  draw()
+}
+
+function pickBrowsed() {
+  const b = state.browse
+  if (!b?.data || b.data.error) return
+  if (b.target === 'export') state.dir = b.data.path
+  else state.importPath = b.data.path
+  state.browse = null
+  draw()
+}
+
+function browsePart() {
+  const b = state.browse
+  const d = b.data
+  if (!d) return el('div', { class: 'box browse' }, el('p', { class: 'muted' }, '읽는 중'))
+  const busy = Boolean(b.loading)
+  return el(
+    'div',
+    { class: 'box browse', role: 'group', 'aria-label': '폴더 찾아보기' },
+    el('p', { class: 'small muted' }, '지금 폴더'),
+    el('p', { class: 'path' }, d.path),
+    el(
+      'div',
+      { class: 'row' },
+      button('상위 폴더로', () => browseTo(d.parent), { disabled: busy || !d.parent }),
+      button('홈으로', () => browseTo(''), { disabled: busy }),
+      // 윈도우에서 다른 드라이브로 옮길 때. 드라이브가 하나뿐이면 보이지 않음
+      ...(d.roots.length > 1 ? d.roots.map((r) => button(r, () => browseTo(r), { class: 'link', disabled: busy })) : [])
+    ),
+    d.error ? el('div', { class: 'box warn small', role: 'alert' }, d.error) : null,
+    d.error
+      ? null
+      : d.folders.length
+        ? el('ul', { class: 'folders' }, d.folders.map((f) => el('li', {}, el('button', { type: 'button', class: 'folder', disabled: busy, onClick: () => browseTo(f.path) }, f.name))))
+        : el('p', { class: 'small muted' }, '아래 폴더가 없습니다'),
+    d.hidden > 0 ? el('p', { class: 'small muted' }, `숨김 폴더 ${d.hidden}개는 감췄습니다. 그 안을 고르려면 경로를 직접 적어 주세요.`) : null,
+    el(
+      'div',
+      { class: 'row' },
+      button('이 폴더 고르기', pickBrowsed, { class: 'primary', disabled: busy || Boolean(d.error) }),
+      button('취소', () => { state.browse = null; draw() }, { class: 'link' })
+    )
+  )
+}
+
 function exportPart(info, plan, run) {
   return el(
     'div',
@@ -950,8 +1022,10 @@ function exportPart(info, plan, run) {
       'div',
       { class: 'row' },
       el('input', { value: state.dir || info.dir, placeholder: '백업 폴더(Dropbox 안 권장)', 'aria-label': '백업 폴더', style: 'flex:1', onInput: (ev) => (state.dir = ev.target.value) }),
+      button('찾아보기', () => openBrowse('export', state.dir || info.dir)),
       button('미리보기', () => run(() => orca.plugin.request('backup.previewExport', { dir: state.dir || info.dir }, LONG), 'exportPlan'))
     ),
+    state.browse?.target === 'export' ? browsePart() : null,
     plan
       ? el(
           'div',
@@ -977,8 +1051,10 @@ function importPart(info, rp, focus, run) {
         ? select([{ value: '', label: '백업 고르기' }, ...info.backups.map((b) => ({ value: b.path, label: `${b.computer} · ${b.createdAt ? new Date(b.createdAt).toLocaleString('ko-KR') : b.name}` }))], state.importPath, (v) => { state.importPath = v; draw() }, '백업')
         : null,
       el('input', { value: state.importPath, placeholder: '또는 백업 폴더 경로', 'aria-label': '백업 폴더 경로', style: 'flex:1', onInput: (ev) => (state.importPath = ev.target.value) }),
+      button('찾아보기', () => openBrowse('import', state.importPath || info.dir)),
       button('비교', () => run(() => orca.plugin.request('backup.inspect', { path: state.importPath }, LONG), 'restorePlan'))
     ),
+    state.browse?.target === 'import' ? browsePart() : null,
     rp
       ? el(
           'div',

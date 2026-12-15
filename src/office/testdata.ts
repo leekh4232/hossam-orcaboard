@@ -126,5 +126,5 @@ export const TEST_PROFILE: OfficeProfile = {
     { title: '보고', chief: ['전달을 마치면 주인에게 알림'], lead: ['결과를 직접 보고함'] },
     { title: '워커', chief: [], lead: ['새 워커는 Claude를 먼저 씀', '5시간 {warn5h}% 이상이거나 주간 {warnWeekly}% 이상이면 미룸'] }
   ],
-  policy: { chiefAgent: 'codex', automationAgent: 'codex', notes: ['자동화는 Codex로 고정'] }
+  policy: { notes: ['자동화는 켜기 전에 주인이 확인함'] }
 }

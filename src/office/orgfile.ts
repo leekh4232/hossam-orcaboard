@@ -7,7 +7,6 @@ export function orgFileText(org: Org, usage: Usage | null, now: number, policy: 
     updatedAt: new Date(now).toISOString(),
     bots: org.bots.map((b) => ({ name: b.name, role: b.role, agent: b.agent, model: b.model, effort: b.effort, purpose: b.purpose, paused: b.paused })),
     policy,
-    drift: org.drift,
     usage: usage
       ? {
           warnings: usage.warnings,
