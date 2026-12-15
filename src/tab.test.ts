@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { createCloseWatch, currentPlace, findPluginKey, goTo } from './tab'
+import { createCloseWatch, currentPlace, findPluginKey, goTo, openTab } from './tab'
 
 const FOLDER = '/Users/me/.orca/hossam-orcaboard'
 const tree = (more: Record<string, unknown>) => ({ worktreeId: 'r::/work/app', path: '/work/app', isActive: true, ...more })
@@ -85,4 +85,17 @@ test('새로 지켜보면 앞서 지켜보던 것은 화면을 바꾸지 않고 
   release()
   await first
   assert.deepEqual(backs, [])
+})
+
+test('타임라인 탭을 연 뒤 사이드바를 작업 현황 패널로 다시 연다', async () => {
+  const calls: string[] = []
+  const run = async (args: string[]) => {
+    calls.push(args.join(' '))
+    return { plugins: [{ pluginKey: 'me.hossam-orcaboard' }] }
+  }
+  await openTab(run, '/tab/current.hossam-work-timeline')
+  assert.deepEqual(calls.slice(1), [
+    'plugin open me.hossam-orcaboard --editor /tab/current.hossam-work-timeline',
+    'plugin open me.hossam-orcaboard --panel board'
+  ])
 })

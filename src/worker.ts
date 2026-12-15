@@ -10,7 +10,7 @@ import { copyText, findAssets, openUrl, runOrca } from './cli'
 import { createComeback } from './comeback'
 import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { createFinder } from './find'
-import { createCloseWatch, currentPlace, findPluginKey, goTo, type Place } from './tab'
+import { createCloseWatch, currentPlace, findPluginKey, goTo, openTab, type Place } from './tab'
 import { createUsageReader } from './usage'
 import { countSpending, type Files } from './spending'
 
@@ -136,12 +136,18 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (place !== 'tab') cameFrom = place
     await mkdir(TAB_FOLDER, { recursive: true })
     await writeFile(TAB_FILE, `${id}\n`)
-    await runOrca(['plugin', 'open', await findPluginKey(runOrca), '--editor', TAB_FILE])
+    await openTab(runOrca, TAB_FILE)
     orca.panels.post('task.changed', { id })
     closeWatch.watch().catch((error) => orca.log(`탭을 닫은 뒤 보던 화면으로 돌아가지 못함: ${error}`))
     return null
   })
   orca.panels.handle('task.canReturn', () => cameFrom !== null)
+  // 타임라인 탭의 「이전 화면으로」 단추와 Esc가 부른다.
+  orca.panels.handle('task.return', async () => {
+    if (!cameFrom) throw new Error('돌아갈 화면을 모릅니다')
+    await goTo(cameFrom, runOrca, openUrl)
+    return null
+  })
   orca.commands.register('open', () => {
     comeback.stop()
     return openBoard()

@@ -12,6 +12,17 @@ export async function findPluginKey(runOrca: RunOrca): Promise<string> {
   return key
 }
 
+/**
+ * 타임라인을 가운데 편집기 탭에 열고 오른쪽 사이드바는 작업 현황에 둔다.
+ * 편집기를 열면 파일이 있는 작업 공간으로 옮겨 가는데, Orca(1.4.310 렌더러)는 작업 공간이 바뀌면 사이드바를
+ * 그 작업 공간에서 마지막에 본 탭이나 첫 탭(파일 탐색기)으로 고른다. 패널을 다시 열면 그 고름보다 앞선다.
+ */
+export async function openTab(runOrca: RunOrca, tabFile: string): Promise<void> {
+  const key = await findPluginKey(runOrca)
+  await runOrca(['plugin', 'open', key, '--editor', tabFile])
+  await runOrca(['plugin', 'open', key, '--panel', 'board'])
+}
+
 type Worktree = { worktreeId: string; path: string; isActive: boolean; botHome?: boolean; bot?: string | null }
 
 /** 지금 보고 있는 작업 공간. 돌아갈 방법이 없는 곳이면 null */
