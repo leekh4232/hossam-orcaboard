@@ -1,6 +1,6 @@
 // 사무실 관리 탭(옛 Hossam Office Manager 0.6.0). 탭 줄: 작업 현황 / 조직 / 프로젝트 / 워커 / 백업·복원. 한 화면에 한 가지 일.
 // 탭 줄은 이 파일이 그린다. 「작업 현황」 탭은 ../panel.js가 그리는 #board-root를 보이기만 한다.
-// 자료는 모두 워커에 물어서 받는다. 바꾼 것은 「변경 기록」(모든 탭 오른쪽 위)에 남고 거기서 되돌린다.
+// 자료는 모두 워커에 물어서 받는다.
 // 화면은 상태가 바뀔 때 #main을 통째로 다시 그린다. 글 입력은 상태만 바꾸고 다시 그리지 않아 초점을 잃지 않는다.
 import {
   workerCount,
@@ -28,7 +28,6 @@ import {
   exportSummary,
   GUIDES,
   initial,
-  JOURNAL_LABEL,
   KEEP,
   modelLine,
   modelOptions,
@@ -51,7 +50,7 @@ function workerMeter(workers, limit) {
 /** 자동화에 고를 수 있는 AI(automations edit --agent). 알파벳 순이고 어느 것도 먼저 고르지 않는다 */
 const AGENTS = ['claude', 'codex']
 
-const NAMES = { org: '조직', models: '모델 목록', projects: '프로젝트', usage: '사용량', cleanup: '워커 정리 목록', journal: '변경 기록', dataInfo: '자료 폴더', backup: '백업', sync: '동기화' }
+const NAMES = { org: '조직', models: '모델 목록', projects: '프로젝트', usage: '사용량', cleanup: '워커 정리 목록', backup: '백업', sync: '동기화' }
 const LONG = { timeoutMs: 120_000 }
 const MID = { timeoutMs: 60_000 }
 
@@ -60,7 +59,7 @@ const ALL_TABS = [{ id: 'board', label: '작업 현황' }, ...TABS]
 
 const state = {
   tab: 'board',
-  /** 탭 안의 화면: org(list|bot|add|autos), 모든 탭(journal = 변경 기록) */
+  /** 탭 안의 화면: org(list|bot|add|autos) */
   view: 'list',
   busy: false,
   error: '',
@@ -69,9 +68,6 @@ const state = {
   projects: null,
   usage: null,
   cleanup: null,
-  journal: null,
-  /** 자료 폴더와 알림(data.info, 0.8.9) */
-  dataInfo: null,
   backup: null,
   detail: null,
   /** 조직 탭 봇 카드의 정렬 기준(0.9.2). 플러그인 저장소 orgSort에 둠 */
@@ -266,12 +262,11 @@ const loaders = {
   projects: () => load('projects', () => orca.plugin.request('projects.read', undefined, MID)),
   workers: () => Promise.all([load('usage', () => orca.plugin.request('office.usage.read')), load('cleanup', () => orca.plugin.request('cleanup.read', undefined, MID))]),
   backup: () => load('backup', () => orca.plugin.request('backup.read', undefined, MID)),
-  sync: () => load('sync', () => orca.plugin.request('sync.read', undefined, MID)),
-  journal: () => Promise.all([load('journal', () => orca.plugin.request('journal.read')), load('dataInfo', () => orca.plugin.request('data.info'))])
+  sync: () => load('sync', () => orca.plugin.request('sync.read', undefined, MID))
 }
 
 /** 지금 보는 화면을 다시 읽음 */
-const reload = () => (state.view === 'journal' ? loaders.journal() : loaders[state.tab]())
+const reload = () => loaders[state.tab]()
 
 /** 봇 상세에서 저장하지 않은 값이 있으면 바로 나가지 않고 저장 줄에 경고를 띄움 */
 function unsaved() {
@@ -710,7 +705,7 @@ function saveBar() {
       button('취소', () => { state.edit = editOf(d); state.saveResult = null; clearDraft(); draw() }, { disabled: labels.length === 0, title: '저장 전 값으로 돌립니다' }),
       button('변경 저장', saveBot, { class: 'primary', disabled: labels.length === 0 })
     ),
-    r || labels.length === 0 ? null : el('p', { class: 'small muted' }, '바꾼 것만 적용하고 「변경 기록」에서 되돌릴 수 있습니다.')
+    r || labels.length === 0 ? null : el('p', { class: 'small muted' }, '바꾼 것만 적용합니다. SOUL.md는 바꾸기 전 원본을 사무실 자료 폴더의 backups/soul/에 남깁니다.')
   )
 }
 
@@ -893,7 +888,7 @@ function projectsView() {
           'div',
           { class: 'box warn' },
           el('strong', {}, `${picked.length}개를 Orca에서 삭제(등록 해제)`),
-          el('p', { class: 'small' }, '폴더와 파일은 그대로 둡니다. 워크스페이스 이름·메모·연결은 사라지고, 기록에서 다시 등록할 수 있습니다.'),
+          el('p', { class: 'small' }, '폴더와 파일은 그대로 둡니다. 워크스페이스 이름·메모·연결은 사라집니다. 다시 쓰려면 Orca에서 그 폴더를 프로젝트로 다시 추가합니다.'),
           el('div', { class: 'row' }, button('삭제(파일은 그대로 둠)', () => run('unregister', '삭제(등록 해제)'), { class: 'danger' }), button('취소', () => { state.confirmDelete = false; draw() }, { class: 'link' }))
         )
       : null,
@@ -958,41 +953,7 @@ function workersView() {
   )
 }
 
-// ── 기록·백업 ─────────────────────────────────────────────
-
-function journalView() {
-  const list = state.journal ?? []
-  return el(
-    'div',
-    {},
-    back('← 돌아가기'),
-    el('h2', {}, '변경 기록'),
-    // 제목 옆에 두면 좁은 폭에서 잘려 제목 아래 줄로 둠(0.8.7)
-    el('p', { class: 'small muted' }, '사무실 관리 탭에서 바꾼 것을 최근 순으로 보입니다. 되돌리기는 바꾸기 전 값으로 돌립니다.'),
-    list.length === 0
-      ? el('p', { class: 'muted' }, state.journal ? '아직 바꾼 것이 없습니다' : '읽는 중')
-      : el(
-          'ul',
-          { class: 'plain', 'aria-label': '변경 기록' },
-          list.slice(0, 100).map((e) =>
-            el(
-              'li',
-              {},
-              el(
-                'div',
-                {},
-                el('div', {}, `${JOURNAL_LABEL[e.action] ?? e.action} · ${e.target.name}${e.ok ? '' : ' (실패)'}`),
-                el('div', { class: 'small muted' }, `${new Date(e.at).toLocaleString('ko-KR')} · ${e.source === 'auto' ? '자동' : e.source === 'undo' ? '되돌리기' : '패널'} · ${e.message}`)
-              ),
-              e.undoable ? button('되돌리기', () => act('되돌리기', () => orca.plugin.request('journal.undo', { id: e.id }, LONG), () => loaders.journal()), { class: 'nowrap' }) : e.undoneBy ? el('span', { class: 'badge' }, '되돌림') : null
-            )
-          )
-        ),
-    // 자료 폴더는 워커가 알려 줌(0.8.9에 ~/.orca/hossam-orcaboard로 옮김). 옛 폴더가 남았거나 옮기지 못했으면 알림 상자
-    state.dataInfo?.warning ? el('div', { class: 'box warn small', role: 'status' }, state.dataInfo.warning) : null,
-    el('p', { class: 'small muted' }, `기록은 ${state.dataInfo?.dir ?? '~/.orca/hossam-orcaboard'}/journal/에도 남습니다.`)
-  )
-}
+// ── 백업 ─────────────────────────────────────────────
 
 /** 0.9.0 복구할 때 백업의 봇마다 처리 방법과 대상 봇 고르기. 「봇 선택 확인」을 눌러야 미리보기를 다시 만들고 적용할 수 있음 */
 const BOT_MODES = [
@@ -1253,21 +1214,13 @@ function importPart(info, rp, focus, run) {
             }),
             button('닫기', () => { state.restorePlan = null; draw() }, { class: 'link' })
           ),
-          el('p', { class: 'small muted' }, '적용 직전 상태를 복구 지점으로 남기고 기록에서 되돌립니다. 새 자동화는 꺼진 채로 만듭니다.')
+          el('p', { class: 'small muted' }, '적용 직전 상태를 복구 지점으로 남깁니다. 되돌리려면 결과에 적힌 복구 지점 폴더를 「가져오기」로 고릅니다. 새 자동화는 꺼진 채로 만듭니다.')
         )
       : null
   )
 }
 
 // ── 전체 ─────────────────────────────────────────────────
-
-function openJournal() {
-  state.view = 'journal'
-  state.menu = null
-  result.hidden = true
-  draw()
-  void loaders.journal()
-}
 
 // ── 동기화(0.9.0) ─────────────────────────────────────────
 
@@ -1489,10 +1442,9 @@ function syncView() {
 
 function draw() {
   tabs.replaceChildren(
-    ...ALL_TABS.map((t) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(state.tab === t.id && state.view !== 'journal'), onClick: () => leave(() => openTab(t.id)) }, t.label)),
-    el('button', { type: 'button', class: 'journal-link', 'aria-pressed': String(state.view === 'journal'), onClick: () => leave(openJournal), title: '사무실 관리 탭에서 바꾼 것 목록과 되돌리기' }, '변경 기록')
+    ...ALL_TABS.map((t) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(state.tab === t.id), onClick: () => leave(() => openTab(t.id)) }, t.label))
   )
-  const onBoard = state.tab === 'board' && state.view !== 'journal'
+  const onBoard = state.tab === 'board'
   boardRoot.hidden = !onBoard
   officeRoot.hidden = onBoard
   if (onBoard) return main.replaceChildren()
@@ -1502,18 +1454,17 @@ function draw() {
   else if (state.tab === 'workers') body = workersView()
   else if (state.tab === 'sync') body = syncView()
   else body = backupView()
-  if (state.view === 'journal') body = journalView()
   main.replaceChildren(state.error ? el('div', { class: 'box warn small', role: 'alert' }, state.error) : '', body)
   keepDraft()
 }
 
 // 다른 곳에서 바뀌면 지금 보는 목록을 다시 읽음(설정·양식 화면은 입력 중이라 건드리지 않음)
 orca.plugin.on('office.changed', () => {
-  if (state.view === 'journal' || (state.view === 'list' && state.tab !== 'board')) void reload()
+  if (state.view === 'list' && state.tab !== 'board') void reload()
 })
 // 「작업 현황 열기」·상태 표시줄 「사무실」로 패널을 열면 그 탭으로 옮김
 orca.plugin.on('panel.tab', ({ tab }) => {
-  if (ALL_TABS.some((t) => t.id === tab) && (tab !== state.tab || state.view === 'journal')) leave(() => openTab(tab))
+  if (ALL_TABS.some((t) => t.id === tab) && tab !== state.tab) leave(() => openTab(tab))
 })
 // 드롭다운 밖을 누르면 닫음
 document.addEventListener('click', () => {
@@ -1528,7 +1479,13 @@ draw()
 orca.storage
   .get('tab')
   .then((saved) => {
-    if (typeof saved === 'string' && ALL_TABS.some((t) => t.id === saved) && saved !== state.tab) state.tab = saved
+    if (typeof saved === 'string' && ALL_TABS.some((t) => t.id === saved)) {
+      if (saved !== state.tab) state.tab = saved
+    } else if (saved != null) {
+      // 0.9.2 없어진 탭(예: 「변경 기록」)이나 모르는 값이면 작업 현황으로 열고 저장값도 고침
+      state.tab = 'board'
+      orca.storage.set('tab', 'board').catch(() => undefined)
+    }
   })
   .catch(() => undefined)
   .finally(async () => {

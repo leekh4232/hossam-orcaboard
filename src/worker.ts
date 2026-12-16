@@ -101,7 +101,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     () =>
       activateOffice(
         api,
-        (tools) => void instanceReady.then(() => updater.start(tools, true)),
+        () => void instanceReady.then(() => updater.start(true)),
         () => instance.active(),
         { plugin: MANIFEST.version, notice: onSyncNotice, remoteAvatar: remote }
       ),

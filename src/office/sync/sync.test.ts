@@ -8,7 +8,6 @@ import { join } from 'node:path'
 import { hashBytes, toBytes, toText } from '../backupfs'
 import type { Run } from '../cli'
 import type { RestoreStep } from '../protocol'
-import { undoStep } from '../restore'
 import { memoryFs } from '../testdata'
 import { botKey, emptyConfig, planSync, type LocalBot, type SyncConfig, type SyncState } from './engine'
 import { merge3, mergeMemory } from './merge'
@@ -290,18 +289,15 @@ test('저쪽 기억이 통째로 비었으면 모두 지운 것으로 보지 않
   assert.equal(lines(b.read('[1팀] 개발팀장', 'MEMORY.md')).length, 4)
 })
 
-test('받은 변경을 되돌리면 다음 동기화가 다시 덮지 않고, 되돌린 내용이 저쪽으로 간다', async () => {
+test('받은 변경을 손으로 되돌리면 다음 동기화가 다시 덮지 않고, 되돌린 내용이 저쪽으로 간다', async () => {
   const { a, b } = await pairUp([dev('2팀', 'a1', { 'SOUL.md': '규칙 1\n' })], [dev('1팀', 'b1', { 'SOUL.md': '규칙 1\n' })])
   a.write('[2팀] 개발팀장', 'SOUL.md', '규칙 1\n맥북이 더한 규칙\n')
   await a.sync()
   b.steps.length = 0
   await b.sync()
   assert.equal(b.read('[1팀] 개발팀장', 'SOUL.md'), '규칙 1\n맥북이 더한 규칙\n')
-  // 변경 기록에서 되돌리기(복원과 같은 undoStep)
-  for (const step of [...b.steps].reverse()) {
-    const r = await undoStep(step, { run: async () => null, fs: b.fs, botsDir: b.botsDir, botIds: new Set(['b1']), pointDir: '/stu-bbbb/points', guidesPath: '', getSetting: async () => null, setSetting: async () => undefined })
-    assert.equal(r.ok, true, r.message)
-  }
+  // 0.9.2 변경 기록의 되돌리기를 없앰. 복구 지점의 원본을 손으로 다시 넣은 것과 같음
+  b.write('[1팀] 개발팀장', 'SOUL.md', '규칙 1\n')
   assert.equal(b.read('[1팀] 개발팀장', 'SOUL.md'), '규칙 1\n')
   await b.sync()
   assert.equal(b.read('[1팀] 개발팀장', 'SOUL.md'), '규칙 1\n')

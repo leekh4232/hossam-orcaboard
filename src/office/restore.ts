@@ -264,8 +264,8 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
           note: nothing
             ? ''
             : mode === 'overwrite'
-              ? '백업 내용으로 맞춥니다. 빼는 줄은 Orca의 `bot memory forget`으로 빼고(다른 방법으로 지운 줄은 Orca가 되살림), 되돌리면 다시 더합니다.'
-              : '없는 줄만 끝에 더하고 지우지 않습니다. 되돌리기는 Orca의 `bot memory forget`으로 합니다.'
+              ? '백업 내용으로 맞춥니다. 빼는 줄은 Orca의 `bot memory forget`으로 빼고(다른 방법으로 지운 줄은 Orca가 되살림). 되돌리려면 복구 지점을 가져옵니다.'
+              : '없는 줄만 끝에 더하고 지우지 않습니다. 더한 줄을 빼려면 Orca의 `bot memory forget`을 씁니다.'
         }),
         action: nothing ? null : remove.length > 0 ? { type: 'memory', bot: name, home, add, remove, beforeHash: hashBytes(now) } : { type: 'lines', bot: name, home, rel: 'MEMORY.md', lines: add, beforeHash: hashBytes(now) }
       })
@@ -786,89 +786,3 @@ export async function applyOne(p: Planned, ctx: ApplyContext): Promise<Applied> 
   }
 }
 
-// ── 되돌리기 ─────────────────────────────────────────────────
-
-export type UndoContext = {
-  run: Run
-  fs: Fs
-  botsDir: string
-  botIds: Set<string>
-  pointDir: string
-  guidesPath: string
-  getSetting: (key: string) => Promise<unknown>
-  setSetting: (key: string, value: SettingValue) => Promise<void>
-}
-
-/** 한 단계 되돌리기. 결과 글과, 손으로 할 것인지(manual) */
-export async function undoStep(step: RestoreStep, ctx: UndoContext): Promise<{ ok: boolean; manual: boolean; message: string }> {
-  try {
-    if (step.type === 'setting') {
-      const now = await ctx.getSetting(step.key)
-      if (JSON.stringify(now) !== JSON.stringify(step.after)) return { ok: false, manual: true, message: `설정 ${step.key}이 또 바뀌어 되돌리지 않습니다.` }
-      await ctx.setSetting(step.key, step.before)
-      return { ok: true, manual: false, message: `설정 ${step.key}을 되돌렸습니다.` }
-    }
-    if (step.type === 'bot-model') {
-      const before = step.before
-      if (!before || (!before.model && !before.effort)) return { ok: false, manual: true, message: `${step.bot}: 적용 전 모델·강도를 몰라 되돌릴 값이 없습니다.` }
-      await ctx.run(botSetArgs(step.bot, before), { purpose: 'bot' })
-      return { ok: true, manual: false, message: `${step.bot}: 모델·강도를 ${choice(before.model, before.effort)}(으)로 되돌렸습니다.` }
-    }
-    if (step.type === 'file') {
-      if (!step.existed) return { ok: false, manual: true, message: `새로 만든 파일이라 이 플러그인이 지우지 않습니다. 필요 없으면 손으로 지우세요: ${step.path}` }
-      const now = await ctx.fs.read(step.path)
-      if (hashOf(now) !== step.afterHash) return { ok: false, manual: true, message: `적용 뒤 또 바뀌어 되돌리지 않습니다: ${step.path}` }
-      const original = step.original ? await ctx.fs.read(join(ctx.pointDir, ...step.original.split('/'))) : null
-      if (!original) return { ok: false, manual: true, message: `복구 지점에서 원본을 찾지 못했습니다: ${step.path}` }
-      await guardedWrite(ctx, step.path, original)
-      return { ok: true, manual: false, message: `원본으로 되돌렸습니다: ${step.rel}` }
-    }
-    if (step.type === 'guides') {
-      if (step.path !== ctx.guidesPath) return { ok: false, manual: true, message: `다른 컴퓨터 경로라 되돌리지 않습니다: ${step.path}` }
-      if (!step.existed) return { ok: false, manual: true, message: `새로 만든 파일이라 이 플러그인이 지우지 않습니다. 필요 없으면 손으로 지우세요: ${step.path}` }
-      const now = await ctx.fs.read(step.path)
-      if (hashOf(now) !== step.afterHash) return { ok: false, manual: true, message: `적용 뒤 또 바뀌어 되돌리지 않습니다: ${step.path}` }
-      const original = step.original ? await ctx.fs.read(join(ctx.pointDir, ...step.original.split('/'))) : null
-      if (!original) return { ok: false, manual: true, message: `복구 지점에서 원본을 찾지 못했습니다: ${step.path}` }
-      await ctx.fs.write(step.path, original)
-      return { ok: true, manual: false, message: '원본으로 되돌렸습니다: guides.json' }
-    }
-    if (step.type === 'lines') {
-      const now = await ctx.fs.read(step.path)
-      const text = now ? normalizeEol(toText(now)).split('\n').map((l) => l.trim()) : []
-      const present = step.lines.filter((l) => text.includes(l.trim()))
-      if (step.rel !== 'MEMORY.md') {
-        return { ok: false, manual: true, message: `${step.rel}에 더한 줄 ${present.length}개는 이 플러그인이 지우지 않습니다. 필요 없으면 손으로 지우세요.` }
-      }
-      // MEMORY.md는 다른 방법으로 지운 줄을 Orca가 되살리므로 Orca 명령으로만 뺌
-      for (const line of present) {
-        await ctx.run(['bot', 'memory', 'forget', '--bot', step.bot, '--fact', line.trim()], { purpose: 'memory-undo' })
-      }
-      return { ok: true, manual: false, message: `MEMORY.md에 더한 줄 ${present.length}개를 Orca 메모리 명령으로 뺐습니다.` }
-    }
-    if (step.type === 'memory') {
-      // 더한 줄은 Orca 명령으로 빼고, 뺀 줄은 끝에 다시 더함
-      const now = await ctx.fs.read(step.path)
-      const lines = now ? normalizeEol(toText(now)).split('\n').map((l) => l.trim()) : []
-      for (const line of step.added.filter((l) => lines.includes(l.trim()))) {
-        await ctx.run(['bot', 'memory', 'forget', '--bot', step.bot, '--fact', line.trim()], { purpose: 'memory-undo' })
-      }
-      const after = await ctx.fs.read(step.path)
-      const back = missingLines(after ? toText(after) : '', step.removed.join('\n'))
-      if (back.length > 0) await guardedWrite(ctx, step.path, toBytes(appendLines(after ? toText(after) : '', back)))
-      return { ok: true, manual: false, message: `MEMORY.md: 더한 줄 ${step.added.length}개를 빼고 뺀 줄 ${back.length}개를 다시 더했습니다.` }
-    }
-    if (step.type === 'automation') {
-      return { ok: false, manual: true, message: `자동화 「${step.name}」은 꺼진 채로 둡니다. 이 플러그인은 자동화를 지우지 않으니 필요 없으면 Orca에서 지우세요.` }
-    }
-    if (step.type === 'register') {
-      if (step.reused) return { ok: true, manual: false, message: `${step.name}: 이미 있던 기록이라 되돌릴 것이 없습니다.` }
-      await ctx.run(['repo', 'hide', '--repo', `id:${step.repoId}`])
-      return { ok: true, manual: false, message: `${step.name}: 등록을 숨김으로 되돌렸습니다(등록 해제는 프로젝트 탭에서).` }
-    }
-    await ctx.run(['repo', step.before ? 'hide' : 'unhide', '--repo', `id:${step.repoId}`])
-    return { ok: true, manual: false, message: `${step.name}: ${step.before ? '다시 숨겼습니다' : '다시 보이게 했습니다'}.` }
-  } catch (error) {
-    return { ok: false, manual: false, message: errorText(error) }
-  }
-}

@@ -31,7 +31,7 @@ const READ_ONLY_EXACT = new Set(['bot tools', 'google status', 'mcp list', 'stat
 /** 기록을 남기고 되돌릴 수 있는 쓰기 명령 */
 export const WRITE_COMMANDS = ['repo hide', 'repo unhide', 'plugin open'] as const
 
-export type Purpose = 'avatar' | 'unregister' | 'reregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory-undo' | 'memory' | 'cleanup' | 'open-bot' | 'look-around' | 'tools' | 'sync'
+export type Purpose = 'avatar' | 'unregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory' | 'cleanup' | 'open-bot' | 'look-around' | 'tools' | 'sync'
 
 /**
  * 정해진 적용 경로에서만 여는 쓰기 명령과, 그 경로에서 받는 인자.
@@ -39,7 +39,7 @@ export type Purpose = 'avatar' | 'unregister' | 'reregister' | 'register' | 'bot
  */
 export const GUARDED_COMMANDS: Record<string, { purposes: Purpose[]; flags: string[] }> = {
   'project setup-delete': { purposes: ['unregister'], flags: ['--setup', '--force'] },
-  'repo add': { purposes: ['register', 'reregister'], flags: ['--path', '--kind'] },
+  'repo add': { purposes: ['register'], flags: ['--path', '--kind'] },
   'bot set': { purposes: ['bot'], flags: ['--bot', '--model', '--effort'] },
   'automations edit': { purposes: ['automation'], flags: ['--agent', '--model', '--effort'] },
   // 0.3.0 복원: 봇 자동화를 꺼진 상태로만 만듦(--disabled 필수)
@@ -47,9 +47,9 @@ export const GUARDED_COMMANDS: Record<string, { purposes: Purpose[]; flags: stri
     purposes: ['restore'],
     flags: ['--bot', '--name', '--trigger', '--timezone', '--prompt', '--agent', '--model', '--effort', '--runs-in', '--results-to', '--disabled']
   },
-  // 0.3.0 복원 되돌리기: MEMORY.md에 더한 줄은 Orca 명령으로만 뺌(다른 방법으로 지운 줄은 Orca가 되살림)
-  // 0.8.0 봇 상세에서 주인이 고른 MEMORY.md 줄 지우기도 같은 명령
-  'bot memory': { purposes: ['memory-undo', 'memory'], flags: ['--bot', '--fact'] },
+  // 0.8.0 봇 상세에서 주인이 고른 MEMORY.md 줄 지우기. 다른 방법으로 지운 줄은 Orca가 되살려 Orca 명령으로만 뺌
+  // (0.9.2 변경 기록의 되돌리기를 없애며 그 용도 memory-undo는 닫음)
+  'bot memory': { purposes: ['memory'], flags: ['--bot', '--fact'] },
   // 0.9.0 동기화의 Google Drive(Orca 연결) 저장 위치. 읽기·폴더 만들기·올리기만(지우기·옮기기·공유는 열지 않음)
   'drive list': { purposes: ['sync'], flags: ['--limit', '--page'] },
   'drive read': { purposes: ['sync'], flags: ['--download', '--out'] },

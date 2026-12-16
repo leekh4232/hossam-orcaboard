@@ -498,15 +498,7 @@ nav#tabs button[aria-selected='true'] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 0.5.0 변경 기록 단추(탭 줄 오른쪽)와 백업·복원 */
-nav#tabs button.journal-link {
-  margin-left: auto;
-}
-nav#tabs button.journal-link[aria-pressed='true'] {
-  color: var(--orca-foreground);
-  border-bottom-color: var(--orca-foreground);
-  font-weight: 600;
-}
+/* 백업·복원 */
 #office-root .lead {
   margin: 0 0 12px;
 }

@@ -432,13 +432,8 @@ declare module 'orca' {
     'projects.preview': { input: { action: Action; ids: string[] }; output: Plan }
     'projects.apply': { input: { planId: string }; output: Outcome[] }
     'office.usage.read': { output: Usage }
-    /** undoable: 지금 되돌릴 수 있는 기록(패널이 단추를 보일지 정함) */
-    'journal.read': { output: (JournalEntry & { undoable: boolean })[] }
     /** 봇 프로필 그림. 없거나 읽지 못하면 null(화면은 이름 첫 글자) */
     'office.avatar.read': { input: { bot: string; id?: string }; output: Avatar | null }
-    'journal.undo': { input: { id: string }; output: Outcome }
-    /** 자료 폴더(~ 줄임)와, 옛 자료 폴더가 남았거나 옮기지 못했을 때의 알림(없으면 '')(0.8.9) */
-    'data.info': { output: { dir: string; warning: string } }
     'guides.read': { output: Guide[] }
     'guides.copy': { input: { id: string }; output: null }
     'models.read': { input: { refresh?: boolean }; output: ModelCatalog }

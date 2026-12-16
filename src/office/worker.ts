@@ -2,7 +2,6 @@
 // AI를 부르지 않는다. orca CLI는 cli.ts의 허용 목록을 거쳐서만 부른다.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { busy as sharedBusy, createBusy, type Busy } from '../busy'
-import type { UpdateTools } from '../update'
 import { findAssets } from '../cli'
 import { findPluginKey } from '../tab'
 import { runOrca, type Run } from './cli'
@@ -16,34 +15,20 @@ import {
   performBotSet,
   performRegister,
   registerRow,
-  undoAutomationEdit,
-  undoBotSet,
-  undoRegister,
   type AutomationTarget
 } from './changes'
 import { browse, nodeBrowseFs, type BrowseFs } from './browse'
 import { copyText } from './clipboard'
 import { backupFolderName, computerName, HOM_VERSION, stamp, remoteOf, safeName as safeFolderName, versionNotes, type BackupSettings } from './backup'
 import { collectBot, hashBytes, listBundles, makeBundle, nodeFs, readBundle, toBytes, toText, writeBundle, writeZip, type Bundle, type Fs, type ReadBundle } from './backupfs'
-import { buildCleanupRows, performCleanup, undoCleanup, type RawWorkerRow, type RawWorkspaceRow } from './cleanup'
+import { buildCleanupRows, performCleanup, type RawWorkerRow, type RawWorkspaceRow } from './cleanup'
 import { buildOffice, type RawFullAutomation, type RawGoogle, type RawMcp, type RawPlugin } from './office'
 import { orgFileText } from './orgfile'
-import { applyOne, GUIDES_REL, guardedWrite, planRestore, undoStep, type LocalState, type Planned } from './restore'
+import { applyOne, GUIDES_REL, guardedWrite, planRestore, type LocalState, type Planned } from './restore'
 import { choiceProblems, defaultChoices, recommendTarget, type BotChoice } from './pairing'
 import { scanFolders } from './folders'
 import { buildGuides } from './guides'
-import {
-  addEntry,
-  baseEntry,
-  journalFileName,
-  journalLine,
-  markUndone,
-  perform,
-  readJournal,
-  undoActionOf,
-  undoTarget,
-  type JournalStore
-} from './journal'
+import { baseEntry, perform } from './journal'
 import { buildOrg, botModel, roleOf, scheduleText, settleLaunches, setupEffort, setupModel, type BotRecords, type PendingSet, type RawAutomation, type RawBot } from './org'
 import { createOrcaState, type OrcaState } from './orcastate'
 import {
@@ -106,8 +91,8 @@ import {
 } from './soul'
 import { NO_POLICY, readProfile, type GuideSection, type OfficePolicy, type OfficeProfile } from './profile'
 import { buildUsage, countLiveWorkers, newAlerts, statusText, type RawAccount } from './usage'
-import { appendFile, mkdir, writeFile } from 'node:fs/promises'
-import { DATA_DIR_NAME, movedPath, nodeDirFs, settleDataDir, type DataDir } from './datadir'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { nodeDirFs, settleDataDir, type DataDir } from './datadir'
 import { homedir, hostname, tmpdir } from 'node:os'
 import { applyChanges } from './sync/runner'
 import { createSyncService, type SyncService } from './sync/service'
@@ -119,8 +104,6 @@ export type Deps = {
   run: Run
   now: () => number
   home: string
-  /** 기록 파일에 한 줄 더하기. 지우는 동작은 없음 */
-  writeJournal: (entry: JournalEntry) => Promise<void>
   copy: (text: string) => Promise<void>
   /** 새 폴더 후보를 찾는 곳(`~/workspace`) */
   workspaceRoot: string
@@ -159,8 +142,10 @@ export type Deps = {
   profile?: () => Promise<OfficeProfile | null>
   /** 0.9.0 중간에 끊기면 안 되는 일을 세는 곳. 자동 업데이트가 이 수가 0일 때만 설치함 */
   busy?: Busy
-  /** 0.9.0 자동 업데이트에 변경 기록 쓰기를 넘김 */
-  updateTools?: (tools: UpdateTools) => void
+  /** 0.9.0 사무실 쪽이 준비되면 자동 업데이트를 켬 */
+  startUpdater?: () => void
+  /** 시험용: 켤 때 하는 일(자료 폴더 알림·구간 표시 바꾸기)이 끝나는 약속을 받음 */
+  started?: (done: Promise<unknown>) => void
   /** 0.9.0 같은 컴퓨터에 이 플러그인이 둘 켜졌을 때 자동 작업을 이쪽이 맡았는지(없으면 늘 맡음) */
   leader?: () => boolean
   /** 0.9.0 동기화의 파일·git·gh 접근. 없으면(시험) 동기화를 켜지 않음 */
@@ -179,7 +164,6 @@ export const WRITE_HANDLERS = new Set([
   'sync.setLocalOnly',
   'projects.apply',
   'projects.act',
-  'journal.undo',
   'changes.apply',
   'soul.apply',
   'bot.save',
@@ -310,25 +294,6 @@ export function activateWith(deps: Deps) {
 
     const dataDir = async () => (await deps.data()).dir
 
-    const journal = async (): Promise<JournalStore> => readJournal(await orca.storage.get('journal'))
-
-    // 켤 때 하는 일(자료 폴더·구간 표시)과 패널 요청이 함께 기록해도 서로 지우지 않게 한 줄씩 씀
-    let recording: Promise<void> = Promise.resolve()
-    const record = (entry: JournalEntry, undoOf?: string): Promise<void> => {
-      const next = recording.then(async () => {
-        let store = addEntry(await journal(), entry)
-        if (undoOf && entry.ok) store = markUndone(store, undoOf, entry.id)
-        await orca.storage.set('journal', store)
-        try {
-          await deps.writeJournal(entry)
-        } catch (error) {
-          orca.log(`기록 파일에 쓰지 못함: ${error}`)
-        }
-      })
-      recording = next.catch(() => {})
-      return next
-    }
-
     const changed = () => orca.panels.post('office.changed', { at: deps.now() })
 
     const run = async (action: Action, rows: ProjectRow[], source: JournalEntry['source']): Promise<Outcome[]> => {
@@ -340,7 +305,6 @@ export function activateWith(deps: Deps) {
           now: deps.now(),
           id: newId('j')
         })
-        await record(entry)
         outcomes.push({ name: row.name, ok: entry.ok, message: entry.message })
       }
       return outcomes
@@ -386,30 +350,6 @@ export function activateWith(deps: Deps) {
     })
 
     orca.panels.handle('office.usage.read', () => readUsage())
-
-    orca.panels.handle('journal.read', async () => (await journal()).entries.map((e) => ({ ...e, undoable: typeof undoActionOf(e) === 'string' })))
-
-    orca.panels.handle('journal.undo', async ({ id }) => {
-      const original = (await journal()).entries.find((e) => e.id === id)
-      if (!original) throw new Error('기록을 찾지 못했습니다.')
-      const action = undoActionOf(original)
-      if (typeof action !== 'string') return { name: original.target.name, ok: false, message: action.refused }
-      const opts = { source: 'undo' as const, now: deps.now(), id: newId('j'), undoOf: original.id }
-      let entry: JournalEntry
-      if (original.action === 'register') entry = await undoRegister(deps.run, original, opts)
-      else if (original.action === 'bot-set') entry = await undoBotSet(deps.run, original, opts)
-      else if (original.action === 'automation-edit') entry = await undoAutomationEdit(deps.run, original, opts)
-      else if (original.action === 'soul-apply') entry = await restoreSoul(original)
-      else if (original.action === 'restore' || original.action === 'bot-copy' || original.action === 'sync') entry = await undoRestore(original)
-      else if (original.action === 'worker-cleanup') entry = await undoCleanup(deps.run, original, opts)
-      else if (action === 'hide' || action === 'unhide' || action === 'unregister' || action === 'reregister') {
-        entry = await perform(deps.run, action, undoTarget(original), { verified: unregisterEnabled(), ...opts })
-      } else return { name: original.target.name, ok: false, message: '되돌릴 수 없는 기록입니다.' }
-      await record(entry, original.id)
-      if (entry.ok && entry.action === 'bot-set') await saveBotRecord(entry)
-      changed()
-      return { name: original.target.name, ok: entry.ok, message: entry.message }
-    })
 
     const guides = async () => buildGuides(await settings())
 
@@ -480,7 +420,7 @@ export function activateWith(deps: Deps) {
 
     orca.panels.handle('automations.preview', ({ ids, agent, model, effort }) =>
       makePlan({ kind: 'automation', want: { agent, model, effort }, ids }, '자동화 AI·모델·강도', [
-        '바꾸기 전 `automations show` 사본을 기록에 남기고, 되돌리기는 그 사본대로 합니다.',
+        '되돌리려면 같은 화면에서 이전 AI·모델·강도로 다시 바꿉니다.',
         '모델·강도를 비우면 그 AI의 기본값을 씁니다.'
       ])
     )
@@ -509,7 +449,6 @@ export function activateWith(deps: Deps) {
       const outcomes: Outcome[] = []
       for (const c of candidates) {
         const entry = await performRegister(deps.run, c, known, { source, now: deps.now(), id: newId('j') })
-        await record(entry)
         outcomes.push({ name: c.name, ok: entry.ok, message: entry.message })
       }
       return outcomes
@@ -537,13 +476,11 @@ export function activateWith(deps: Deps) {
           now: deps.now(),
           id: newId('j')
         })
-        await record(entry)
         if (entry.ok) await saveBotRecord(entry)
         outcomes.push({ name: pending.name, ok: entry.ok, message: entry.message })
       } else if (pending.kind === 'automation') {
         for (const row of runnable) {
           const entry = await performAutomationEdit(deps.run, row.key, pending.want, { source: 'panel', now: deps.now(), id: newId('j') })
-          await record(entry)
           outcomes.push({ name: row.name, ok: entry.ok, message: entry.message })
         }
       } else if (pending.kind === 'register') {
@@ -625,11 +562,10 @@ export function activateWith(deps: Deps) {
         const written = await deps.soul.read(plan.path)
         entry.change = { kind: 'soul', bot: plan.bot, path: plan.path, backup: now, beforeHash: saved.beforeHash, afterHash: hashText(written) }
         entry.ok = true
-        entry.message = `${plan.role} 지침을 ${plan.mode === 'insert' ? '더했습니다' : '바꿨습니다'}. 반영 전 원본을 기록에 남겼습니다.`
+        entry.message = `${plan.role} 지침을 ${plan.mode === 'insert' ? '더했습니다' : '바꿨습니다'}. 반영 전 원본은 사무실 자료 폴더의 backups/soul/에 남겼습니다.`
       } catch (error) {
         entry.message = error instanceof Error ? error.message : String(error)
       }
-      await record(entry)
       changed()
       return { name: plan.bot, ok: entry.ok, message: entry.message }
     })
@@ -648,25 +584,6 @@ export function activateWith(deps: Deps) {
         undoOf,
         undoneBy: null
       }
-    }
-
-    /** 반영 뒤 주인이 SOUL.md를 또 고쳤으면 덮어쓰지 않음 */
-    const restoreSoul = async (original: JournalEntry): Promise<JournalEntry> => {
-      const entry = baseSoulEntry('soul-restore', original.target.name, original.id)
-      try {
-        if (original.change?.kind !== 'soul') throw new Error('SOUL.md 기록이 아닙니다.')
-        const change = original.change
-        const { ids } = await botByName(change.bot)
-        const now = await deps.soul.read(change.path)
-        if (hashText(now) !== change.afterHash) throw new Error('반영 뒤 SOUL.md가 또 바뀌어 되돌리지 않습니다. 기록 파일의 백업을 보고 직접 고쳐 주세요.')
-        await deps.soul.write(change.path, change.backup, ids)
-        entry.change = { kind: 'soul', bot: change.bot, path: change.path, backup: now, beforeHash: change.afterHash, afterHash: hashText(change.backup) }
-        entry.ok = true
-        entry.message = '반영 전 원본으로 되돌렸습니다.'
-      } catch (error) {
-        entry.message = error instanceof Error ? error.message : String(error)
-      }
-      return entry
     }
 
     // ── 0.3.0 프로젝트: 고른 것에 바로 적용 ─────────────────────
@@ -814,7 +731,6 @@ export function activateWith(deps: Deps) {
       } catch (error) {
         entry.message = error instanceof Error ? error.message : String(error)
       }
-      await record(entry)
       return { name: `${name} · SOUL.md`, ok: entry.ok, message: entry.message }
     }
 
@@ -839,7 +755,6 @@ export function activateWith(deps: Deps) {
             now: deps.now(),
             id: newId('j')
           })
-          await record(entry)
           if (entry.ok) await saveBotRecord(entry)
           outcomes.push({ name: `${name} · 모델`, ok: entry.ok, message: entry.message })
           if (!entry.ok) failed.push('model')
@@ -864,7 +779,7 @@ export function activateWith(deps: Deps) {
         failed.push('soul')
       }
       if (next !== before) {
-        const out = await writeSoulWithRecord(name, path, before, refreshNotice(next), ids, 'SOUL.md를 바꿨습니다. 바꾸기 전 원본을 기록에 남겼습니다.')
+        const out = await writeSoulWithRecord(name, path, before, refreshNotice(next), ids, 'SOUL.md를 바꿨습니다. 바꾸기 전 원본은 사무실 자료 폴더의 backups/soul/에 남겼습니다.')
         outcomes.push(out)
         if (!out.ok) failed.push('soul')
       }
@@ -927,7 +842,6 @@ export function activateWith(deps: Deps) {
         const why = error instanceof Error ? error.message : String(error)
         entry.message = done.length > 0 ? `${why} (그 전에 한 것: ${done.join(' / ')})` : why
       }
-      if (done.length > 0 || !changedOutside) await record(entry)
       return { outcome: { name: label, ok: entry.ok, message: entry.message }, changed: changedOutside }
     }
 
@@ -967,7 +881,6 @@ export function activateWith(deps: Deps) {
       } catch (error) {
         entry.message = error instanceof Error ? error.message : String(error)
       }
-      await record(entry)
       changed()
       return { name: label, ok: entry.ok, message: entry.message }
     }
@@ -1050,7 +963,6 @@ export function activateWith(deps: Deps) {
           continue
         }
         const entry = await performCleanup(deps.run, row, { source: 'panel', now: deps.now(), id: newId('j') })
-        await record(entry)
         outcomes.push({ name: row.name, ok: entry.ok, message: entry.message })
       }
       changed()
@@ -1237,7 +1149,6 @@ export function activateWith(deps: Deps) {
       } catch (error) {
         entry.message = error instanceof Error ? error.message : String(error)
       }
-      await record(entry)
       return entry
     }
 
@@ -1373,20 +1284,18 @@ export function activateWith(deps: Deps) {
       return restorePlan({ ...base, id: newId('r') }, saved.bundle, local, all.map((b) => b.name), choices, true)
     })
 
-    /** 고른 항목 적용. 적용 직전 이 컴퓨터 상태를 복구 지점으로 남기고, 단계를 한 기록에 모음 */
+    /** 고른 항목 적용. 적용 직전 이 컴퓨터 상태를 복구 지점(가져오기로 다시 읽는 백업 모양)으로 남김 */
     async function applyPlanned(planned: Planned[], title: string, action: 'restore' | 'bot-copy', target: string, backupDir: string): Promise<Outcome[]> {
       const at = deps.now()
       const pointDir = join(await dataDir(), 'restore-points', `${computerName(deps.backup.hostname)}-${stamp(at)}-${newId('p')}`)
-      const entry = baseEntry(action, target, { source: 'panel', now: at, id: newId('j') })
       const outcomes: Outcome[] = []
+      let pointBundle = ''
       try {
-        // 복구 지점: 지금 이 컴퓨터의 사무실(가져오기로 다시 읽을 수 있는 백업 모양)
+        // 복구 지점: 지금 이 컴퓨터의 사무실(가져오기로 다시 읽을 수 있는 백업 모양). pointDir 아래 백업 폴더 하나로 씀
         const { bundle } = await collectOffice()
-        await writeBundle(fs, pointDir, bundle)
+        pointBundle = await writeBundle(fs, pointDir, bundle)
       } catch (error) {
-        entry.message = `복구 지점을 만들지 못해 아무것도 바꾸지 않았습니다: ${error instanceof Error ? error.message : String(error)}`
-        await record(entry)
-        return [{ name: title, ok: false, message: entry.message }]
+        return [{ name: title, ok: false, message: `복구 지점을 만들지 못해 아무것도 바꾸지 않았습니다: ${error instanceof Error ? error.message : String(error)}` }]
       }
       const bots = await readBots()
       const recs = await records()
@@ -1419,12 +1328,9 @@ export function activateWith(deps: Deps) {
         }
       }
       await fs.write(join(pointDir, 'steps.json'), toBytes(JSON.stringify(steps, null, 2) + '\n'))
-      entry.target.path = backupDir
-      entry.change = { kind: 'restore', backup: backupDir, point: pointDir, steps }
-      entry.ok = steps.length > 0
-      const failed = outcomes.filter((o) => !o.ok).length
-      entry.message = `${title}: ${outcomes.length - failed}개 적용${failed > 0 ? `, ${failed}개 못 함` : ''}. 복구 지점 ${pointDir}`
-      await record(entry)
+      // 0.9.2 변경 기록이 없어져, 되돌리는 방법(복구 지점 가져오기)을 결과 줄로 알림
+      if (steps.length > 0) outcomes.push({ name: '복구 지점', ok: true, message: `되돌리려면 백업 탭 「가져오기」에서 이 폴더를 고릅니다: ${pointBundle}` })
+      orca.log(`${title}(${action}, ${target}, ${backupDir}): ${outcomes.length}줄. 복구 지점 ${pointDir}`)
       return outcomes
     }
 
@@ -1449,46 +1355,6 @@ export function activateWith(deps: Deps) {
         restoring--
       }
     })
-
-    /** 복원·봇 복사 되돌리기: 단계를 거꾸로. 지울 수 없는 것(새 파일·자동화)은 손으로 할 것으로 알림 */
-    const undoRestore = async (original: JournalEntry): Promise<JournalEntry> => {
-      const entry = baseEntry('restore-undo', original.target.name, { source: 'undo', now: deps.now(), id: newId('j'), undoOf: original.id })
-      if (original.change?.kind !== 'restore') {
-        entry.message = '복원 기록이 아닙니다.'
-        return entry
-      }
-      const bots = await readBots()
-      const ctx = {
-        run: deps.run,
-        fs,
-        botsDir: deps.backup.botsDir,
-        botIds: new Set(bots.map((b) => b.id)),
-        // 0.8.8까지의 기록은 옛 자료 폴더 경로를 담고 있어 옮긴 곳으로 바꿔 읽음(0.8.9)
-        pointDir: movedPath(original.change.point, await deps.data()),
-        guidesPath: join(await dataDir(), PROFILE_NAME),
-        getSetting: async (key: string) => ((await orca.settings.get()) as Record<string, unknown>)[key],
-        setSetting: (key: string, value: SettingValue) => orca.settings.set(key, value)
-      }
-      const results: string[] = []
-      let failed = 0
-      let manual = 0
-      const data = await deps.data()
-      for (const raw of [...original.change.steps].reverse()) {
-        const step = raw.type === 'guides' ? { ...raw, path: movedPath(raw.path, data) } : raw
-        const r = await undoStep(step, ctx)
-        if (r.manual) manual++
-        else if (!r.ok) failed++
-        if (r.ok && step.type === 'bot-model' && step.before) {
-          const recs = await records()
-          recs.bots[step.bot] = { ...step.before, at: deps.now() }
-          await orca.storage.set('botRecords', recs)
-        }
-        results.push(r.message)
-      }
-      entry.ok = failed === 0
-      entry.message = `되돌림 ${original.change.steps.length - failed - manual}개${manual > 0 ? `, 손으로 할 것 ${manual}개` : ''}${failed > 0 ? `, 실패 ${failed}개` : ''}. ${results.join(' / ')}`
-      return entry
-    }
 
     // 1시간마다 확인해 설정한 주기가 지났으면 백업 폴더로 내보냄(기본 꺼짐, AI를 부르지 않음)
     const tickExport = async () => {
@@ -1584,7 +1450,7 @@ export function activateWith(deps: Deps) {
           if (runnable.length > 0) {
             const outcomes = await run('unregister', runnable, 'auto')
             const done = outcomes.filter((o) => o.ok).map((o) => o.name)
-            if (done.length > 0) await notify('미사용 프로젝트 등록 해제', `${done.join(', ')}. 변경 기록에서 되돌릴 수 있습니다.`)
+            if (done.length > 0) await notify('미사용 프로젝트 등록 해제', `${done.join(', ')}. 파일은 그대로이며, 다시 쓰려면 Orca에서 그 폴더를 프로젝트로 다시 추가합니다.`)
             changed()
           }
         } else if (fresh.length > 0) {
@@ -1609,7 +1475,7 @@ export function activateWith(deps: Deps) {
         if (folders.candidates.length > 0) {
           const outcomes = await register(folders.candidates, 'auto')
           const done = outcomes.filter((o) => o.ok).map((o) => o.name)
-          if (done.length > 0) await notify('새 폴더 자동 등록', `${done.join(', ')}. 변경 기록에서 되돌릴 수 있습니다.`)
+          if (done.length > 0) await notify('새 폴더 자동 등록', `${done.join(', ')}. 원하지 않으면 프로젝트 탭에서 숨기거나 등록 해제합니다.`)
           changed()
         }
       } catch (error) {
@@ -1619,25 +1485,21 @@ export function activateWith(deps: Deps) {
 
     // ── 0.8.9 켤 때 한 번: 자료 폴더 옮기기, SOUL.md 구간 표시 바꾸기 ─────────────
 
-    /** 자료 폴더를 옮겼거나 옮기지 못했으면 로그와 기록에 남김. 같은 알림은 한 번만 기록함 */
+    /** 자료 폴더를 옮겼거나 옮기지 못했으면 로그에 남기고, 옛 폴더가 남았거나 실패면 한 번 알림 */
     const noteDataDir = async () => {
       const data = await deps.data()
       if (!data.message) return
       orca.log(data.message)
       const key = `${data.outcome}:${data.dir}`
       if ((await orca.storage.get('dataDirNote')) === key) return
-      const entry = baseEntry('data-move', DATA_DIR_NAME, { source: 'auto', now: deps.now(), id: newId('j') })
-      entry.target.path = data.dir
-      entry.ok = data.outcome === 'moved'
-      entry.message = data.message
-      await record(entry)
-      startupRecorded = true
+      // 0.9.2 변경 기록 탭이 없어져, 옛 폴더가 남았거나 옮기지 못한 것은 알림으로 한 번 알림(옮긴 것은 로그만)
+      if (data.outcome === 'both' || data.outcome === 'failed') await notify('사무실 자료 폴더', data.message)
       await orca.storage.set('dataDirNote', key)
     }
 
     /**
      * 0.8.8까지의 구간 표시(<!-- HOM 지침 시작·끝 -->) 두 줄만 새 표시로 바꿈. 처음 켤 때 한 번(storage soulMarkers).
-     * 바꾸기 전 원본은 SOUL.md를 바꿀 때처럼 사본과 기록에 남김. 표시가 없거나 한 쌍이 아니거나 쓰지 못하면 건너뛰고 로그에 남김
+     * 바꾸기 전 원본은 SOUL.md를 바꿀 때처럼 사본(backups/soul/)에 남김. 표시가 없거나 한 쌍이 아니거나 쓰지 못하면 건너뛰고 로그에 남김
      */
     const migrateMarkers = async () => {
       if ((await orca.storage.get('soulMarkers')) === 1) return
@@ -1666,27 +1528,17 @@ export function activateWith(deps: Deps) {
           skip(out.skip)
           continue
         }
-        const entry = baseSoulEntry('soul-markers', bot.name, null)
-        entry.source = 'auto'
         try {
-          await deps.soul.backup(bot.name, entry.at, now)
+          await deps.soul.backup(bot.name, deps.now(), now)
           await deps.soul.write(path, out.next, new Set([bot.id]))
-          const written = await deps.soul.read(path)
-          entry.change = { kind: 'soul', bot: bot.name, path, backup: now, beforeHash: hashText(now), afterHash: hashText(written) }
-          entry.ok = true
-          entry.message = '구간 표시 두 줄을 새 표시(<!-- 사무실 지침 시작·끝 -->)로 바꿨습니다. 구간 안팎 글은 그대로입니다. 바꾸기 전 원본을 기록에 남겼습니다.'
+          orca.log(`구간 표시 바꿈(${bot.name}): 두 줄만 새 표시로 바꿨고 구간 안팎 글은 그대로입니다. 바꾸기 전 원본은 backups/soul/에 있습니다.`)
         } catch (error) {
-          entry.message = `구간 표시를 바꾸지 못했습니다: ${error instanceof Error ? error.message : String(error)}`
-          skip(entry.message)
+          skip(`구간 표시를 바꾸지 못했습니다: ${error instanceof Error ? error.message : String(error)}`)
         }
-        await record(entry)
-        startupRecorded = true
       }
       await orca.storage.set('soulMarkers', 1)
     }
 
-    // 켤 때 하는 일이 기록을 남겼는지(열린 패널에 알릴지)
-    let startupRecorded = false
     const startup = busy.run(async () => {
       try {
         await noteDataDir()
@@ -1698,17 +1550,8 @@ export function activateWith(deps: Deps) {
       } catch (error) {
         orca.log(`구간 표시 바꾸기 실패: ${error}`)
       }
-      // 기록을 남겼을 때만 열린 패널에 알림
-      if (startupRecorded) changed()
     })
-
-    /** 변경 기록 탭 아래 줄: 기록 파일 폴더와, 옛 자료 폴더가 남았거나 옮기지 못했을 때의 알림 */
-    orca.panels.handle('data.info', async () => {
-      await startup
-      const data = await deps.data()
-      const short = (p: string) => (p === deps.home || p.startsWith(deps.home + '/') || p.startsWith(deps.home + '\\') ? '~' + p.slice(deps.home.length) : p)
-      return { dir: short(data.dir), warning: data.outcome === 'both' || data.outcome === 'failed' ? data.message : '' }
-    })
+    deps.started?.(startup)
 
     // ── 0.9.0 동기화 ────────────────────────────────────────
     let sync: SyncService | null = null
@@ -1732,7 +1575,7 @@ export function activateWith(deps: Deps) {
           return out
         },
         guidesPath: async () => join(await dataDir(), PROFILE_NAME),
-        // 바꾸기 전 원본을 복구 지점에 남기고 단계를 한 기록에 모음(복원과 같은 방법으로 되돌림)
+        // 바꾸기 전 원본을 복구 지점(originals/, steps.json)에 남기고 로그에 한 줄
         apply: async (changes, label) => {
           const at = deps.now()
           const pointDir = join(await dataDir(), 'restore-points', `${computerName(deps.backup.hostname)}-${stamp(at)}-sync-${newId('p')}`)
@@ -1750,12 +1593,8 @@ export function activateWith(deps: Deps) {
           }
           const r = await applyChanges(changes, ctx, ctx.guidesPath)
           if (r.steps.length > 0) await fs.write(join(pointDir, 'steps.json'), toBytes(JSON.stringify(r.steps, null, 2) + '\n'))
-          const entry = baseEntry('sync', label, { source: 'auto', now: at, id: newId('j') })
-          entry.change = { kind: 'restore', backup: label, point: pointDir, steps: r.steps }
-          entry.ok = r.done.length > 0 && r.failed.length === 0
           const names = changes.filter((c) => r.done.includes(c.key)).map((c) => `${c.botName ?? '사무실'} ${c.rel}${c.from.length ? `(${c.from.join(', ')})` : ''}`)
-          entry.message = `동기화로 ${r.done.length}개를 바꿨습니다${r.failed.length ? `, ${r.failed.length}개 못 함: ${r.failed.map((f) => f.message).join(' / ')}` : ''}. ${names.join(', ')}. 바꾸기 전 원본: ${pointDir}`
-          await record(entry)
+          if (r.done.length > 0 || r.failed.length > 0) orca.log(`동기화로 ${r.done.length}개를 바꿨습니다${r.failed.length ? `, ${r.failed.length}개 못 함: ${r.failed.map((f) => f.message).join(' / ')}` : ''}. ${names.join(', ')}. 바꾸기 전 원본: ${pointDir}`)
           return r
         },
         busy,
@@ -1803,16 +1642,7 @@ export function activateWith(deps: Deps) {
       return needSync().view()
     })
 
-    // 0.9.0 자동 업데이트가 끝나면 변경 기록에 한 줄(되돌리지 않음)
-    deps.updateTools?.({
-      record: async (message) => {
-        const entry = baseEntry('plugin-update', 'hossam-orcaboard', { source: 'auto', now: deps.now(), id: newId('j') })
-        entry.ok = true
-        entry.message = message
-        await record(entry)
-        changed()
-      }
-    })
+    deps.startUpdater?.()
 
     if (deps.timers) {
       void tickUsage()
@@ -1848,7 +1678,7 @@ const safeName = (name: string) => name.replace(/[\\/:*?"<>|\s]+/g, '_')
 /** 사무실 관리(옛 HOM) 탭의 워커 부분. src/worker.ts가 작업 현황과 함께 켠다 */
 export function activateOffice(
   orca: OrcaWorkerApi,
-  updateTools?: (tools: UpdateTools) => void,
+  startUpdater?: () => void,
   leader?: () => boolean,
   sync?: { plugin: string; notice: (notice: () => string | null) => void; remoteAvatar?: (botId: string) => Promise<Avatar | null> }
 ): void {
@@ -1860,11 +1690,6 @@ export function activateOffice(
     run: runOrca,
     now: () => Date.now(),
     home: homedir(),
-    writeJournal: async (entry) => {
-      const journalDir = join(await dir(), 'journal')
-      await mkdir(journalDir, { recursive: true })
-      await appendFile(join(journalDir, journalFileName(entry.at)), journalLine(entry), 'utf8')
-    },
     copy: copyText,
     workspaceRoot: join(homedir(), 'workspace'),
     scan: scanFolders,
@@ -1896,7 +1721,7 @@ export function activateOffice(
     timers: true,
     profile: async () => readProfile(join(await dir(), PROFILE_NAME)),
     busy: sharedBusy,
-    updateTools,
+    startUpdater,
     leader,
     syncIo: sync ? { storeFs: nodeStoreFs, tool: nodeTool, tmpDir: tmpdir(), exists: async (p) => (await nodeDirFs.kind(p)) !== null, plugin: sync.plugin } : undefined,
     syncNotice: sync?.notice,

@@ -240,23 +240,20 @@ test('네트워크가 없으면 자동 확인은 조용히 넘기고, 직접 누
   assert.equal((await h.updater.check(true)).label, '확인 실패')
 })
 
-test('켤 때 버전이 바뀌었으면 알림 한 번과 기록 한 줄을 남기고, 다시 켜도 되풀이하지 않음', async () => {
+test('켤 때 버전이 바뀌었으면 알림 한 번을 남기고, 다시 켜도 되풀이하지 않음', async () => {
   const h = harness({ state: { ran: '0.8.9', pending: { from: '0.8.9', to: '0.9.0', at: 1 }, status: 'installed', latest: '0.9.0' } })
-  const records: string[] = []
-  await h.updater.start({ record: async (m) => void records.push(m) }, false)
-  assert.deepEqual(records, ['hossam-orcaboard를 v0.8.9에서 v0.9.0으로 업데이트했습니다.'])
+  await h.updater.start(false)
   assert.deepEqual(h.calls.notify, ['hossam-orcaboard 업데이트'])
   assert.equal(h.state().pending, null)
   assert.equal(h.state().ran, '0.9.0')
   assert.equal(h.state().status, 'latest')
-  await h.updater.start({ record: async (m) => void records.push(m) }, false)
-  assert.equal(records.length, 1)
+  await h.updater.start(false)
   assert.equal(h.calls.notify.length, 1)
 })
 
 test('설치를 시작하고 오래 새 버전으로 켜지지 않으면 실패로 보고 간격을 둔다', async () => {
   const h = harness({ state: { ran: '0.9.0', pending: { from: '0.9.0', to: '0.9.1', at: 1_000_000 - PENDING_STALE_MS - 1 }, status: 'installing', latest: '0.9.1' } })
-  await h.updater.start({ record: async () => undefined }, false)
+  await h.updater.start(false)
   assert.equal(h.state().status, 'failed')
   assert.equal(h.state().failures['0.9.1'].count, 1)
   await h.updater.check(false)

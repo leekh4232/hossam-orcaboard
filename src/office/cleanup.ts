@@ -87,18 +87,3 @@ export async function performCleanup(run: Run, row: CleanupRow, opts: Opts): Pro
   return entry
 }
 
-/** 되돌리기는 워크스페이스 상태만 이전 값으로(해제한 터미널은 되살리지 않음) */
-export async function undoCleanup(run: Run, original: JournalEntry, opts: Opts): Promise<JournalEntry> {
-  const entry = baseEntry('worker-cleanup-undo', original.target.name, opts)
-  try {
-    if (original.change?.kind !== 'cleanup') throw new Error('워커 정리 기록이 아닙니다.')
-    const before = original.change.statusBefore
-    if (!before) throw new Error('정리 전 상태를 몰라 되돌릴 값이 없습니다.')
-    await run(['worktree', 'set', '--worktree', `id:${original.change.worktreeId}`, '--workspace-status', before], { purpose: 'cleanup' })
-    entry.ok = true
-    entry.message = `상태를 ${before}(으)로 되돌렸습니다. 해제한 터미널은 되살리지 않습니다.`
-  } catch (error) {
-    entry.message = error instanceof Error ? error.message : String(error)
-  }
-  return entry
-}

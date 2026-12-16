@@ -62,7 +62,7 @@ export function drawAppBar(box, info, on) {
     detail.setAttribute('role', 'status')
     detail.append(make('p', '', info.detail))
     if (info.guide) {
-      detail.append(make('p', '', 'GitHub 설치로 바꾸는 명령(터미널). 승인은 Orca가 보여 주는 권한 목록을 보고 직접 합니다. 자료 폴더와 설정·변경 기록은 새 설치가 처음 켜질 때 이어받습니다.'))
+      detail.append(make('p', '', 'GitHub 설치로 바꾸는 명령(터미널). 승인은 Orca가 보여 주는 권한 목록을 보고 직접 합니다. 자료 폴더와 설정은 새 설치가 처음 켜질 때 이어받습니다.'))
       const list = make('ol', '', '')
       for (const line of info.guide) {
         const item = make('li', '', '')

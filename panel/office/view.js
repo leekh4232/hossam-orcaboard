@@ -19,32 +19,6 @@ export const GUIDES = [
 
 export const STATUS_LABEL = { new: '새로 만듦', changed: '바뀜', same: '같음', manual: '손으로 해야 함' }
 
-export const JOURNAL_LABEL = {
-  hide: '숨김',
-  unhide: '숨김 해제',
-  unregister: '삭제(등록 해제)',
-  reregister: '다시 등록',
-  register: '새 폴더 등록',
-  'bot-set': '봇 모델·강도',
-  'automation-edit': '자동화 AI',
-  'soul-apply': 'SOUL.md',
-  'soul-restore': 'SOUL.md 되돌림',
-  restore: '백업 복원',
-  'restore-undo': '복원 되돌림',
-  'backup-export': '내보내기',
-  'worker-cleanup': '워커 정리',
-  'worker-cleanup-undo': '워커 정리 되돌림',
-  'bot-copy': '봇 설정 복사',
-  'memory-edit': 'MEMORY.md',
-  'look-around': '둘러보기',
-  'tool-add': '봇 도구 더함',
-  'tool-rm': '봇 도구 뺌',
-  'soul-markers': 'SOUL.md 구간 표시',
-  'data-move': '자료 폴더',
-  'plugin-update': '플러그인 업데이트',
-  sync: '동기화'
-}
-
 /** 아바타 대신 보일 이름 첫 글자 */
 export const initial = (name) => [...String(name ?? '')][0] ?? '?'
 

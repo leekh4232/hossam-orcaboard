@@ -1,7 +1,7 @@
 // 봇 모델·강도, 자동화 AI, 새 폴더 등록의 미리보기 줄과 실행·되돌리기.
 // orca 호출은 넘겨받은 run(허용 목록을 거침)으로만 하고, 쓰기마다 적용 경로(purpose)를 붙인다.
 import type { Run } from './cli'
-import { baseEntry, perform } from './journal'
+import { baseEntry } from './journal'
 import type { RawAutomation, RawBot, BotRecords } from './org'
 import { automationLock, setupEffort, setupModel } from './org'
 import type { ChangeRow, FolderCandidate, JournalEntry, ModelCatalog, ModelChoice } from './protocol'
@@ -85,7 +85,7 @@ export async function performBotSet(
   try {
     await run(botSetArgs(name, want), { purpose: 'bot' })
     entry.ok = true
-    entry.message = `모델·강도를 ${show(after.model)} / ${show(after.effort)}(으)로 바꿨습니다.${before ? '' : ' 이전 값을 몰라 되돌릴 수 없습니다.'}`
+    entry.message = `모델·강도를 ${show(after.model)} / ${show(after.effort)}(으)로 바꿨습니다.`
   } catch (error) {
     entry.message = errorText(error)
   }
@@ -137,9 +137,6 @@ export function automationEditArgs(id: string, target: { agent: string | null; m
   ]
 }
 
-const sameChoice = (a: { agent: string | null; model: string | null; effort: string | null }, b: typeof a) =>
-  a.agent === b.agent && a.model === b.model && a.effort === b.effort
-
 /** 바꾸기 전 `automations show` 사본을 떠 두고 바꾼다 */
 export async function performAutomationEdit(run: Run, id: string, want: AutomationTarget, opts: Opts): Promise<JournalEntry> {
   const entry = baseEntry('automation-edit', id, opts)
@@ -152,33 +149,13 @@ export async function performAutomationEdit(run: Run, id: string, want: Automati
     entry.change = { kind: 'automation', id, name: automation.name, before, after: want, snapshot: JSON.stringify(automation) }
     await run(automationEditArgs(id, want), { purpose: 'automation' })
     entry.ok = true
-    entry.message = `AI·모델·강도를 ${choiceText(want.agent, want.model, want.effort)}(으)로 바꿨습니다. 바꾸기 전 사본을 기록에 남겼습니다.`
+    entry.message = `AI·모델·강도를 ${choiceText(want.agent, want.model, want.effort)}(으)로 바꿨습니다.`
   } catch (error) {
     entry.message = errorText(error)
   }
   return entry
 }
 
-/** 자동화 되돌리기. 적용 뒤 주인이 또 바꿨으면 덮어쓰지 않음 */
-export async function undoAutomationEdit(run: Run, original: JournalEntry, opts: Opts): Promise<JournalEntry> {
-  const change = original.change
-  const entry = baseEntry('automation-edit', original.target.name, opts)
-  try {
-    if (change?.kind !== 'automation') throw new Error('자동화 기록이 아닙니다.')
-    const { automation } = (await run(['automations', 'show', change.id])) as { automation: RawAutomation }
-    const current = automationChoice(automation)
-    if (!sameChoice(current, change.after)) {
-      throw new Error(`적용 뒤 자동화가 또 바뀌어(지금 ${choiceText(current.agent, current.model, current.effort)}) 되돌리지 않습니다.`)
-    }
-    entry.change = { kind: 'automation', id: change.id, name: change.name, before: current, after: { ...change.before, agent: change.before.agent ?? 'bot' }, snapshot: JSON.stringify(automation) }
-    await run(automationEditArgs(change.id, change.before), { purpose: 'automation' })
-    entry.ok = true
-    entry.message = `바꾸기 전 사본대로 ${choiceText(change.before.agent, change.before.model, change.before.effort)}(으)로 되돌렸습니다.`
-  } catch (error) {
-    entry.message = errorText(error)
-  }
-  return entry
-}
 
 // ── 새 폴더 등록 ─────────────────────────────────────────────
 
@@ -216,27 +193,8 @@ export async function performRegister(run: Run, candidate: FolderCandidate, know
   return entry
 }
 
-/** 새로 등록한 것은 숨김으로 되돌림(등록 해제는 파일 보존 확인이 필요한 별도 동작이라 하지 않음) */
-export async function undoRegister(run: Run, original: JournalEntry, opts: Opts): Promise<JournalEntry> {
-  if (original.change?.kind === 'register' && original.change.reused) {
-    const entry = baseEntry('hide', original.target.name, opts)
-    entry.message = '이미 있던 기록을 쓴 등록이라 되돌릴 것이 없습니다.'
-    return entry
-  }
-  return perform(run, 'hide', { ...original.target, hidden: false }, { verified: false, ...opts })
-}
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** 봇 되돌리기: 적용 전 HOM 기록값으로. 이전 값을 모르면 하지 않음 */
-export async function undoBotSet(run: Run, original: JournalEntry, opts: Opts): Promise<JournalEntry> {
-  const change = original.change
-  if (change?.kind !== 'bot' || !change.before || (!change.before.model && !change.before.effort)) {
-    const entry = baseEntry('bot-set', original.target.name, opts)
-    entry.message = '되돌릴 값 없음: 적용 전 모델·강도를 이 플러그인이 몰랐습니다.'
-    return entry
-  }
-  return performBotSet(run, change.bot, change.before, change.after, opts)
-}

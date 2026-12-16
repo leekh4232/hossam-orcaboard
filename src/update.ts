@@ -266,21 +266,17 @@ export type UpdaterDeps = {
   syncNote?: () => string | null
 }
 
-/** 변경 기록에 한 줄 남기는 곳. 사무실 관리 쪽 기록(journal)을 함께 쓴다 */
-export type UpdateTools = { record: (message: string) => Promise<void> }
-
 export type Updater = {
   info(): Promise<AppInfo>
   /** manual: 주인이 눌렀음. 실패·승인 필요로 쉬던 버전도 다시 시도함(승인 지문은 여전히 넣지 않음) */
   check(manual: boolean): Promise<AppInfo>
-  /** 켤 때 한 번: 지난 업데이트 결과를 기록하고 타이머를 켬 */
-  start(tools: UpdateTools, timers: boolean): Promise<void>
+  /** 켤 때 한 번: 지난 업데이트 결과를 정리하고 타이머를 켬 */
+  start(timers: boolean): Promise<void>
   stop(): void
 }
 
 export function createUpdater(deps: UpdaterDeps): Updater {
   const { manifest } = deps
-  let tools: UpdateTools | null = null
   let running: Promise<AppInfo> | null = null
   let timers: ReturnType<typeof setInterval>[] = []
   let firstTimer: ReturnType<typeof setTimeout> | null = null
@@ -421,14 +417,13 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     return running
   }
 
-  /** 켤 때: 버전이 바뀌었으면(업데이트됨) 알림 한 번과 변경 기록 한 줄. 오래 켜지지 않은 설치는 실패로 봄 */
+  /** 켤 때: 버전이 바뀌었으면(업데이트됨) 알림 한 번. 오래 켜지지 않은 설치는 실패로 봄 */
   async function settle() {
     const state = await load()
     const before = state.ran
     if (before && before !== manifest.version) {
       const text = `hossam-orcaboard를 v${before}에서 v${manifest.version}으로 업데이트했습니다.`
       await notifyOnce(state, `updated:${manifest.version}`, 'hossam-orcaboard 업데이트', text)
-      await tools?.record(text).catch((error) => deps.log(`업데이트 기록 실패: ${error}`))
       state.failures = {}
       state.approval = null
     }
@@ -453,8 +448,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
   return {
     info,
     check,
-    async start(given, withTimers) {
-      tools = given
+    async start(withTimers) {
       try {
         await settle()
       } catch (error) {

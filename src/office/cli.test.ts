@@ -45,7 +45,8 @@ test('0.2.0 쓰기는 각 적용 경로에서만, 정한 인자만', () => {
     assert.match(refusal(args, { purpose: purpose === 'bot' ? 'automation' : 'bot' }) ?? '', /동작에서만/, args.join(' '))
     assert.equal(refusal(args, { purpose }), null, args.join(' '))
   }
-  assert.equal(refusal(['repo', 'add', '--path', '/x', '--kind', 'git'], { purpose: 'reregister' }), null)
+  // 0.9.2 변경 기록의 되돌리기를 없애며 다시 등록(reregister)은 닫음
+  assert.notEqual(refusal(['repo', 'add', '--path', '/x', '--kind', 'git'], { purpose: 'reregister' as never }), null)
   // 자동화를 끄거나 프롬프트·일정을 바꾸는 인자는 막음
   for (const flag of ['--disabled', '--enabled', '--prompt', '--trigger', '--name', '--runs-in']) {
     assert.match(refusal(['automations', 'edit', 'id', flag, 'x'], { purpose: 'automation' }) ?? '', /받지 않는 인자/, flag)
@@ -63,8 +64,9 @@ test('0.3.0 쓰기: 꺼진 자동화 만들기, 메모리 줄 빼기, 워커 정
 
   const forget = ['bot', 'memory', 'forget', '--bot', 'b', '--fact', '한 줄']
   assert.match(refusal(forget) ?? '', /동작에서만/)
-  assert.equal(refusal(forget, { purpose: 'memory-undo' }), null)
-  assert.notEqual(refusal(['bot', 'memory', 'remember', '--bot', 'b', '--fact', 'x'], { purpose: 'memory-undo' }), null)
+  assert.equal(refusal(forget, { purpose: 'memory' }), null)
+  assert.notEqual(refusal(['bot', 'memory', 'remember', '--bot', 'b', '--fact', 'x'], { purpose: 'memory' }), null)
+  assert.notEqual(refusal(forget, { purpose: 'memory-undo' as never }), null)
 
   assert.equal(refusal(['orchestration', 'worker-release', '--dispatch', 'd1'], { purpose: 'cleanup' }), null)
   assert.equal(refusal(['worktree', 'set', '--worktree', 'id:w', '--workspace-status', 'completed'], { purpose: 'cleanup' }), null)
