@@ -1,6 +1,10 @@
 // @ts-check
 import { assert, test } from 'orca/testing'
 import {
+  numbered,
+  replyKey,
+  holdCards,
+  sentText,
   avatarStore,
   AVATAR_EVERY_MS,
   answerText,
@@ -49,11 +53,17 @@ const task = (more) => ({
   answerAt: null,
   askKey: null,
   answered: false,
-  followUp: false,
+  number: 1,
+  replyBlocked: null,
   chatAt: { kind: 'item' },
   ai: { computer: null, runners: [], unread: false },
   workers: [],
   after: [],
+  members: [],
+  extras: [],
+  ownStatus: null,
+  closed: false,
+  rep: null,
   ...more
 })
 
@@ -119,7 +129,7 @@ const mixed = {
     task({ id: 'b', labels: labels('비서(윈도우)', 'soriamp'), steps: [{ name: '나', state: 'now', estimate: null }], eta }),
     task({ id: 'c', labels: labels('팀장'), status: 'needs_you' })
   ],
-  done: [{ id: 'd', title: '끝', labels: labels('팀장', 'blog'), closedAt: NOW, minutes: 1 }]
+  done: [{ id: 'd', number: 4, replyBlocked: null, title: '끝', labels: labels('팀장', 'blog'), closedAt: NOW, minutes: 1 }]
 }
 /** @param {Partial<import('./format.js').View>} view */
 const ids = (view) => {
@@ -448,4 +458,39 @@ test('화면의 봇 그림은 30초마다 다시 묻고, 값이 달라졌을 때
   now += AVATAR_EVERY_MS
   assert.equal(await store.load(store.known()), true)
   assert.equal(store.get('a'), null)
+})
+
+test('카드 제목 앞에 항목 번호를 붙이고, 항목 없는 대화는 그대로 둔다', () => {
+  assert.equal(numbered({ number: 121 }, '저자 필터'), '#121 저자 필터')
+  assert.equal(numbered({}, '대화: 홈'), '대화: 홈')
+})
+
+test('답글을 보낸 뒤의 글은 차례 기다림·열지 못함·다른 컴퓨터를 구분한다', () => {
+  assert.equal(sentText({ queued: false, opened: true, note: null, computer: null }), '보냈습니다.')
+  assert.equal(sentText({ queued: true, opened: true, note: null, computer: null }), '보냈습니다. 대화가 하던 일을 마칠 때까지 차례를 기다립니다.')
+  assert.equal(sentText({ queued: false, opened: false, note: '탭 없음', computer: null }), '보냈습니다. 대화는 열지 못했습니다. (탭 없음)')
+  assert.equal(sentText({ queued: false, opened: false, note: null, computer: '윈도우' }), '보냈습니다. 이 대화는 윈도우의 Orca에서 열립니다')
+})
+
+test('답글 글 칸의 키는 Enter 보내기, Shift+Enter 줄바꿈, Esc 취소이고 한글 조합 중 Enter는 보내지 않는다', () => {
+  /** @param {Partial<{ key: string, shiftKey: boolean, isComposing: boolean, keyCode: number }>} more */
+  const key = (more) => replyKey({ key: 'Enter', shiftKey: false, isComposing: false, keyCode: 13, ...more })
+  assert.equal(key({}), 'send')
+  assert.equal(key({ shiftKey: true }), null)
+  assert.equal(key({ isComposing: true }), null)
+  assert.equal(key({ keyCode: 229 }), null)
+  assert.equal(key({ key: 'Escape', keyCode: 27 }), 'cancel')
+  assert.equal(key({ key: 'a', keyCode: 65 }), null)
+})
+
+test('답글 글 칸에 쓰는 동안만 카드 목록을 다시 그리지 않는다', () => {
+  const open = new Set(['t1'])
+  assert.equal(holdCards({ action: 'reply-text', task: 't1' }, open, null), true)
+  // 보내는 중이면 결과를 보여야 하므로 그린다
+  assert.equal(holdCards({ action: 'reply-text', task: 't1' }, open, 't1'), false)
+  // 닫은 글 칸, 다른 단추, 초점 없음은 지금처럼 그린다
+  assert.equal(holdCards({ action: 'reply-text', task: 't2' }, open, null), false)
+  assert.equal(holdCards({ action: 'reply', task: 't1' }, open, null), false)
+  assert.equal(holdCards({}, open, null), false)
+  assert.equal(holdCards(null, open, null), false)
 })

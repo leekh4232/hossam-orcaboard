@@ -209,11 +209,13 @@ async function openChat(id) {
 
 function draw() {
   if (!board) return
-  const { columns, links } = flowColumns(board.open)
+  // 대표 카드에 묶인 실행 항목이 답을 기다려 따로 나온 카드(rep)는 대표 카드로 이미 세므로 뺀다
+  const tasks = board.open.filter((task) => !task.rep)
+  const { columns, links } = flowColumns(tasks)
   // 고른 작업이 목록에서 사라졌으면 고름을 푼다.
-  if (selected && !board.open.some(({ id }) => id === selected)) selected = null
+  if (selected && !tasks.some(({ id }) => id === selected)) selected = null
   const lit = selected ? flowLinked(links, selected) : null
-  get('meta').textContent = `모든 봇의 남은 작업 ${board.open.length}개 · ${clock(board.readAt)} 기준`
+  get('meta').textContent = `모든 봇의 남은 작업 ${tasks.length}개 · ${clock(board.readAt)} 기준`
   main.hidden = false
   if (!columns.length) {
     main.replaceChildren(el('p', 'muted empty', '남은 작업이 없습니다'))
@@ -338,6 +340,6 @@ document.addEventListener('visibilitychange', schedule)
 addEventListener('resize', () => {
   const row = main.querySelector('.columns')
   const wires = row?.querySelector('.wires')
-  if (row instanceof HTMLElement && wires instanceof SVGSVGElement && board) drawWires(row, wires, flowColumns(board.open).links)
+  if (row instanceof HTMLElement && wires instanceof SVGSVGElement && board) drawWires(row, wires, flowColumns(board.open.filter((task) => !task.rep)).links)
 })
 void read()

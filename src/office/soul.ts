@@ -198,15 +198,20 @@ export type GuideNumbers = { warn5h: number; warnWeekly: number; workerLimit: nu
 type Section = GuideSection
 
 /** 사용자 파일이 없을 때 쓰는 일반 예시 문안. 사람마다 다른 실제 지침은 guides.json에 둔다 */
-/** 「[항목 #N에 이어서]」로 시작하는 주인 글을 받는 법(0.9.8). 표시 모양은 src/followup.ts의 followUpText와 같아야 한다 */
+/** 「[항목 #N에 이어서]」로 시작하는 주인 글을 받는 법(0.9.8). 표시 모양은 src/reply.ts의 replyHead(답글 아이콘이 붙이는 머리말)와 같아야 한다 */
 export const FOLLOW_UP_LINE =
   '`[항목 #N에 이어서]`로 시작하는 주인 글은 새 항목을 만들지 않고 항목 N에 이어서 함. 단계는 그 항목에 더하고, 끝난 항목이면 다시 열지 말고 먼저 주인에게 물음'
 
+/** 일을 넘기고 받는 두 봇이 메시지 번호를 항목 기록에 남기는 법. 작업 현황의 대표 카드(src/represent.ts)가 이 번호로 두 항목을 잇는다 */
+export const HANDOFF_LINE =
+  '다른 봇에게 일을 넘긴 봇은 전달 항목을 완료하기 전에 보낸 메시지 번호(`msg_…`)를 자기 전달 항목의 기록에 적음. 일을 받은 봇은 받은 메시지 번호를 해당 실행 항목의 기록에 적음. 양쪽 모두 실제 번호 전체를 그대로 적음'
+
 export const EXAMPLE_SECTIONS: GuideSection[] = [
   {
+    // 넘기는 봇과 받는 봇 모두에게 해당하므로 두 역할에 같은 줄을 둔다
     title: '보고',
-    chief: ['맡길 일은 담당 팀장에게 보내고, 보낸 사실을 주인에게 알림'],
-    lead: ['진행 상황과 결과는 주인에게 직접 보고함']
+    chief: ['맡길 일은 담당 팀장에게 보내고, 보낸 사실을 주인에게 알림', HANDOFF_LINE],
+    lead: ['진행 상황과 결과는 주인에게 직접 보고함', HANDOFF_LINE]
   },
   {
     title: '워커',
@@ -224,7 +229,7 @@ export const EXAMPLE_SECTIONS: GuideSection[] = [
     lead: ['채팅에서 답을 받으면 다른 일보다 먼저 항목 상태를 진행 중으로 되돌리고 답 내용을 기록에 남김']
   },
   {
-    // 0.9.8 작업 현황 카드의 「이어서 지시」가 글 앞에 붙이는 표시와 짝. 채팅 선택 창의 답은 위 절의 줄이 이미 다룬다
+    // 작업 현황 카드의 답글 아이콘이 붙이는 머리말과 짝(0.9.8에 생김). 채팅 선택 창의 답은 위 절의 줄이 이미 다룬다
     title: '이어서 지시',
     chief: [FOLLOW_UP_LINE],
     lead: [FOLLOW_UP_LINE]

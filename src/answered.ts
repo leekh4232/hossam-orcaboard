@@ -2,7 +2,7 @@
 // 주인이 눌러 이 컴퓨터의 보드에서만 「남은 작업」으로 내린다. Orca 항목 상태는 건드리지 않는다(플러그인은 항목에 쓰지 않음).
 // 기록은 플러그인 자기 저장소에 「작업 id → 누를 때의 질문 열쇠(askKey)」로 둔다.
 // 열쇠가 바뀌면(봇이 다시 needs_you를 걸거나 새 질문을 걸면) 표시가 풀려 다시 「내 답을 기다리는 일」로 올라온다.
-import type { Board } from './protocol'
+import type { Board, OpenTask } from './protocol'
 
 export const ANSWERED_KEY = 'answered'
 
@@ -26,13 +26,19 @@ export function parseMarks(raw: unknown): AnsweredMarks {
 export function applyMarks(board: Board, marks: AnsweredMarks): { board: Board; marks: AnsweredMarks; changed: boolean } {
   const kept: AnsweredMarks = { ...marks }
   let changed = false
-  const open = board.open.map((task) => {
+  const mark = (task: OpenTask): OpenTask => {
     const key = marks[task.id]
     if (key === undefined) return task
     if (task.status === 'needs_you' && task.askKey === key) return { ...task, answered: true }
     delete kept[task.id]
     changed = true
     return task
+  }
+  // 대표 카드 안의 실행 항목에도 같은 표시를 입힌다
+  const open = board.open.map((task) => {
+    const marked = mark(task)
+    if (!task.members.length) return marked
+    return { ...marked, members: task.members.map((member) => (member.closedAt === null ? { ...member, task: mark(member.task) } : member)) }
   })
   for (const task of board.done) {
     if (task.id in kept) {

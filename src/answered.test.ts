@@ -20,11 +20,17 @@ function task(id: string, status: OpenTask['status'], askKey: string | null): Op
     answerAt: null,
     askKey,
     answered: false,
-    followUp: false,
+    number: 1,
+    replyBlocked: null,
     chatAt: { kind: 'item' },
     ai: { computer: null, runners: [], unread: false },
     workers: [],
-    after: []
+    after: [],
+    members: [],
+    extras: [],
+    ownStatus: null,
+    closed: false,
+    rep: null
   } as OpenTask
 }
 
@@ -35,7 +41,7 @@ function board(open: OpenTask[], done: string[] = []): Board {
     waitingChats: [],
     workingChats: [],
     chatsUnread: [],
-    done: done.map((id) => ({ id, title: id, labels: { bot: '팀장', botId: 'b1', projects: [] }, closedAt: 0, minutes: null })),
+    done: done.map((id) => ({ id, number: 1, replyBlocked: null, title: id, labels: { bot: '팀장', botId: 'b1', projects: [] }, closedAt: 0, minutes: null })),
     offline: []
   } as Board
 }

@@ -66,6 +66,45 @@ export function answerText(at) {
   return null
 }
 
+/** 카드 제목. 항목이면 Orca 항목 번호를 앞에 붙인다(항목 없는 대화는 그대로) @param {{ number?: number }} task @param {string} title */
+export function numbered(task, title) {
+  return typeof task.number === 'number' ? `#${task.number} ${title}` : title
+}
+
+/**
+ * 답글을 보낸 뒤 보일 글
+ * @param {import('../src/reply').ReplyResult} result
+ */
+export function sentText({ queued, opened, note, computer }) {
+  const how = queued ? '보냈습니다. 대화가 하던 일을 마칠 때까지 차례를 기다립니다.' : '보냈습니다.'
+  if (computer) return `${how} 이 대화는 ${computer}의 Orca에서 열립니다`
+  return opened ? how : `${how} 대화는 열지 못했습니다. (${note})`
+}
+
+/**
+ * 답글 글 칸의 키. 메인 채팅 입력 칸처럼 Enter는 보내기, Shift+Enter는 줄바꿈, Esc는 취소.
+ * 한글 조합 중의 Enter(isComposing, keyCode 229)는 조합을 끝내는 키라 보내지 않는다
+ * @param {{ key: string, shiftKey: boolean, isComposing: boolean, keyCode: number }} event
+ * @returns {'send' | 'cancel' | null}
+ */
+export function replyKey({ key, shiftKey, isComposing, keyCode }) {
+  if (isComposing || keyCode === 229) return null
+  if (key === 'Escape') return 'cancel'
+  if (key === 'Enter' && !shiftKey) return 'send'
+  return null
+}
+
+/**
+ * 답글 글 칸에 쓰는 중이면 카드 목록을 다시 그리지 않는다. 목록을 바꾸면 그 안의 글 칸이 잠시 문서에서 빠져
+ * 초점과 한글 조합이 끊긴다. 보내는 중이거나 글 칸을 닫으면 그린다. 그동안 온 자료는 그다음 그릴 때 나온다
+ * @param {{ action?: string, task?: string } | null} focused 초점이 있는 요소의 data-*
+ * @param {{ has: (id: string) => boolean }} open 글 칸을 연 작업 id
+ * @param {string | null} sending 보내는 중인 작업 id
+ */
+export function holdCards(focused, open, sending) {
+  return focused?.action === 'reply-text' && typeof focused.task === 'string' && open.has(focused.task) && sending === null
+}
+
 /**
  * 작업 상자를 눌렀을 때 할 일(0.8.2). 상자를 누르면 이 컴퓨터의 작업이면 맡은 봇의 대화를 연다(옛 「채팅」 단추).
  * 단추를 누른 것은 상자까지 전해져도 그 단추의 일만 한다. 「대시보드」는 타임라인을 연다.
@@ -257,22 +296,25 @@ export function columnTitle(index, count) {
 
 /** @param {Board} board */
 export function summary(board) {
-  const steps = board.open.flatMap((task) => task.steps)
+  // 대표 카드에 묶인 실행 항목이 답을 기다려 따로 나온 카드(rep)는 대표 카드가 이미 센 단계를 다시 세지 않는다
+  const counted = board.open.filter((task) => !task.rep)
+  const steps = counted.flatMap((task) => task.steps)
   const doneSteps = steps.filter((step) => step.state === 'done').length
   // 0.9.6 「답했음」으로 내린 카드는 답 대기에서 빼고 남은 작업에 둔다
   const waits = (/** @type {OpenTask} */ task) => task.status === 'needs_you' && !task.answered
   const asking = board.open.filter(waits)
-  const rest = board.open.filter((task) => !waits(task))
+  // 「답했음」으로 내린 rep 카드는 대표 카드 안에만 둔다
+  const rest = board.open.filter((task) => !waits(task) && !task.rep)
   const running = rest.filter((task) => task.status !== 'planned')
   const timed = running.flatMap((task) => (task.eta.kind === 'range' ? [task.eta] : []))
   const finishing = running.filter((task) => task.eta.kind === 'finishing').length
   // 일하는 대화는 단계가 없는 작업과 똑같이 진행률과 종료 시각에서 뺀다.
-  const untimed = board.open.length - timed.length - finishing + board.workingChats.length
+  const untimed = counted.length - timed.length - finishing + board.workingChats.length
   return {
     percent: steps.length ? Math.floor((doneSteps / steps.length) * 100) : null,
     steps,
     doneSteps,
-    withoutSteps: board.open.filter((task) => !task.steps.length).length + board.workingChats.length,
+    withoutSteps: counted.filter((task) => !task.steps.length).length + board.workingChats.length,
     asking,
     waitingChats: board.waitingChats,
     askingCount: asking.length + board.waitingChats.length,
@@ -323,13 +365,16 @@ export function parseView(stored) {
 
 /** @param {Board} board @param {View} view @returns {Board} */
 export function filterBoard(board, view) {
-  /** @param {{ labels: import('../src/protocol').Labels }} task */
-  const chosen = ({ labels }) =>
+  const matches = (/** @type {import('../src/protocol').Labels} */ labels) =>
     (view.bot === null || labels.bot === view.bot) &&
     (view.project === null ||
       (view.project === NO_PROJECT
         ? !labels.projects.length
         : labels.projects.includes(view.project)))
+  // 대표 카드는 자기나 묶인 실행 항목 가운데 하나라도 맞으면 보인다
+  /** @param {{ labels: import('../src/protocol').Labels, members?: unknown }} task */
+  const chosen = ({ labels, members }) =>
+    matches(labels) || (Array.isArray(members) && members.some((/** @type {import('../src/protocol').Member} */ member) => matches(member.task.labels)))
   return {
     ...board,
     open: board.open.filter(chosen),
@@ -345,9 +390,10 @@ export function filterBoard(board, view) {
  * @returns {Record<'bots' | 'projects', { value: string | null, label: string }[]>}
  */
 export function choices(board, view) {
-  const labels = [...board.open, ...board.waitingChats, ...board.workingChats, ...board.done].map(
-    (task) => task.labels
-  )
+  const labels = [
+    ...board.open.flatMap((task) => [task.labels, ...(task.members ?? []).map((member) => member.task.labels)]),
+    ...[...board.waitingChats, ...board.workingChats, ...board.done].map((task) => task.labels)
+  ]
   /** @param {string[]} found @param {string | null} picked */
   const list = (found, picked) => {
     const names = [...new Set(found)].sort((a, b) => a.localeCompare(b, 'ko'))
@@ -398,6 +444,28 @@ export function workerSummary(workers) {
     return count ? [{ label, tone, count }] : []
   })
   return { total: workers.length, states }
+}
+
+/**
+ * 대표 카드의 「이 지시의 실행 N」 접는 줄(0.9.8 뒤 시험판). 주인이 알아야 하는 상태를 하나라도 있는 것만 차례로 센다.
+ * 답 대기는 「답했음」으로 내리지 않은 것, 실패·멈춘 워커는 실행 항목 카드의 워커 줄과 같은 기준이다
+ * @param {import('../src/protocol').Member[]} members
+ * @returns {{ total: number, states: { label: string, tone: string, count: number }[] }}
+ */
+export function memberSummary(members) {
+  const open = members.filter((member) => member.closedAt === null).map((member) => member.task)
+  const workers = members.flatMap((member) => member.task.workers)
+  const rows = [
+    { label: '답 대기', tone: 'bad', count: open.filter((task) => task.status === 'needs_you' && !task.answered).length },
+    { label: '실패 워커', tone: 'bad', count: workers.filter((worker) => worker.outcome === 'failed').length },
+    { label: '늦음', tone: 'bad', count: open.filter((task) => task.lateMinutes).length },
+    { label: '기다림', tone: 'off', count: open.filter((task) => task.status === 'waiting').length },
+    { label: '진행 중', tone: 'run', count: open.filter((task) => task.status === 'in_progress' || task.answered).length },
+    { label: '시작 전', tone: 'off', count: open.filter((task) => task.status === 'planned').length },
+    { label: '멈춘 워커', tone: 'off', count: workers.filter((worker) => worker.outcome === 'stopped').length },
+    { label: '끝남', tone: 'ok', count: members.length - open.length }
+  ]
+  return { total: members.length, states: rows.filter((row) => row.count) }
 }
 
 /**

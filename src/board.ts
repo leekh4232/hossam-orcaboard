@@ -1,8 +1,9 @@
 // 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 봇의 대화를 여는 openChat만 예외다.
 import type { RunOrca } from './cli'
-import type { Follow } from './followup'
+import type { Replying } from './reply'
 import type { Ai, AnswerAt, Board, CardWorker, DoneTask, Labels, OpenTask, Runner, WaitingChat, WorkingChat } from './protocol'
 import { createWorkerReader, type DispatchLink, type Owners, type WorkerRun } from './detail'
+import { applyGroups, createHandoffReader, mentionedMessages, planGroups, type LinkItem, type Plan } from './represent'
 import { estimate, firstLine, minutesIn, parseSteps, WORKING, type ItemEvent } from './steps'
 
 type Bot = { id: string; name: string; server?: { name: string; on: string } }
@@ -23,8 +24,10 @@ export type Item = {
   updatedAt: number
   closedAt: number | null
   links: DispatchLink[]
-  /** 항목을 만든 대화. 옛 Orca나 주인이 만든 항목에는 없을 수 있다 */
-  chat?: { id: string } | null
+  /** 항목을 만든 대화. 옛 Orca나 주인이 만든 항목에는 없을 수 있다. kind가 home이면 봇의 Home 대화 */
+  chat?: { id: string; kind?: string } | null
+  /** 닫을 때 남긴 글 */
+  closeNote?: string | null
 }
 
 type Workers = {
@@ -223,6 +226,34 @@ function askedAt(events: ItemEvent[], questionId: string | null = null): { at: n
 }
 
 /**
+ * 한 번 읽을 때 항목 기록(bot item show)을 새로 읽는 데 쓰는 시간. 패널 요청은 30초에 끊기고 그 뒤의 일(묶음, 대화)도 남아 있어 짧게 둔다.
+ * 다른 컴퓨터 항목이 많아 처음 읽기가 길어져도 한 번의 읽기는 이 안에서 기록 읽기를 멈추고, 남은 항목은 다음 읽기가 이어 읽는다
+ */
+export const EVENTS_BUDGET_MS = 15_000
+
+/**
+ * 항목의 사건을 모두 읽는다. bot item show는 한 번에 앞의 50건만 주고 nextCursor를 남기므로 --after로 이어 읽는다.
+ * 첫 쪽만 읽으면 사건이 많은 항목에서 마지막 needs_you를 못 봐 질문 열쇠가 비고 「답했음」 단추가 사라진다
+ */
+export async function readAllEvents(runOrca: RunOrca, number: number, on: string[], signal?: AbortSignal): Promise<ItemEvent[]> {
+  const events: ItemEvent[] = []
+  const seen = new Set<string>()
+  let after: string | null = null
+  for (;;) {
+    const shown = (await runOrca(['bot', 'item', 'show', String(number), ...(after ? ['--after', after] : []), ...on], signal)) as {
+      events: ItemEvent[]
+      nextCursor?: string | null
+    }
+    events.push(...shown.events)
+    const next = shown.nextCursor ?? null
+    // 읽은 자리를 다시 주면 멈춘다(끝없이 돌지 않게). 읽기가 실패하면 오류로 끝나 이 항목은 다음 갱신에 다시 읽는다
+    if (!next || seen.has(next) || !shown.events.length) return events
+    seen.add(next)
+    after = next
+  }
+}
+
+/**
  * 「답했음」으로 내린 카드를 다시 올릴지 가리는 열쇠(0.9.6). 마지막으로 needs_you를 건 사건과 지금 질문의 사건.
  * 둘 가운데 하나라도 바뀌면(다시 묻거나 새 질문을 걸면) 열쇠가 바뀐다. needs_you가 아니면 null
  */
@@ -251,20 +282,28 @@ function answerAt(item: Item, computer: string | null): AnswerAt {
   return safeItem(item.owner.botId, item.number) ? { kind: 'item' } : { kind: 'none' }
 }
 
-/**
- * 「이어서 지시」 단추를 보일 항목(0.9.8). 이 컴퓨터 봇의 진행 중·계획 항목이고, 항목을 만든 대화 id와 항목 번호가
- * Orca가 준 모양 그대로일 때만. 다른 컴퓨터 항목과 답 대기·기다림 항목은 뺀다
- */
-function canFollowUp(item: Item, computer: string | null): boolean {
-  if (computer || (item.status !== 'in_progress' && item.status !== 'planned')) return false
-  const chatId = item.chat?.id
-  return typeof chatId === 'string' && UUID.test(chatId) && safeItem(item.owner.botId, item.number)
-}
-
 /** 답을 기다리는 항목을 열 곳. 다른 컴퓨터 봇의 항목은 이 컴퓨터의 Orca에 주소로 연다(0.9.2) */
 function askAt(item: Item, computer: string | null): AnswerAt {
   if (computer && safeItem(item.owner.botId, item.number)) return { kind: 'remote', name: computer }
   return answerAt(item, computer)
+}
+
+/** 답글 아이콘(카드마다)이 보낼 대화와 머리말 번호. 대화 id는 Orca가 준 모양일 때만 쓴다 */
+function replyTarget(item: Item, computer: string | null, on: string | null) {
+  const chatId = item.chat?.id
+  return {
+    number: item.number,
+    botId: safeItem(item.owner.botId, item.number) ? (item.owner.botId as string) : null,
+    chatId: typeof chatId === 'string' && UUID.test(chatId) ? chatId : null,
+    computer,
+    on
+  }
+}
+
+/** 답글 글 칸을 열 수 없는 까닭. 열 수 있으면 null */
+function replyBlockedOf(item: Item, computer: string | null): string | null {
+  if (safeItem(item.owner.botId, item.number)) return null
+  return computer ? `${computer}의 Orca에서 답하세요` : '이 작업의 봇을 몰라 답글을 보낼 수 없습니다'
 }
 
 /** 다른 컴퓨터 봇의 항목을 여는 주소. 봇 id와 항목 번호만 넣는다 */
@@ -324,11 +363,17 @@ function openTask(
     answerAt: asking ? askAt(item, computer) : null,
     askKey: asking ? askKeyOf(events, item.question?.eventId ?? null) : null,
     answered: false,
-    followUp: canFollowUp(item, computer),
+    number: item.number,
+    replyBlocked: replyBlockedOf(item, computer),
     chatAt: answerAt(item, computer),
     ai,
     workers,
-    after: []
+    after: [],
+    members: [],
+    extras: [],
+    ownStatus: null,
+    closed: false,
+    rep: null
   }
 }
 
@@ -363,7 +408,8 @@ export function createBoardReader(
   talking: Talking = new Map(),
   opening: Opening = new Map(),
   remote: Remote = new Map(),
-  follow: Follow = new Map()
+  replying: Replying = new Map(),
+  budgetMs = EVENTS_BUDGET_MS
 ) {
   // 카드의 워커 줄. 대시보드와 같은 방법으로 읽고, 끝난 워커는 다시 묻지 않는다.
   const readRuns = createWorkerReader(runOrca)
@@ -380,6 +426,50 @@ export function createBoardReader(
 
   // 실제 실행값은 워커가 끝날 때까지 바뀌지 않으므로 한 번 읽으면 다시 묻지 않는다.
   const ranWith = new Map<string, Runner>()
+
+  // 대표 카드의 근거인 인계 메시지. 한 번 찾은 메시지는 다시 묻지 않는다
+  const readHandoffs = createHandoffReader(runOrca)
+
+  /**
+   * 대표 카드 묶음(src/represent.ts). 항목 기록에 메시지 id가 없으면 아무것도 묻지 않는다.
+   * 받은 대화에 보이는 항목이 하나뿐인 대화만 그 대화의 전체 항목 수(닫힌·취소된 것 포함)를 묻는다.
+   * 읽지 못하면 묶지 않고 지금처럼 따로 둔다
+   */
+  async function readGroups(tasks: Known['tasks'], signal?: AbortSignal): Promise<Plan> {
+    const none: Plan = { groups: new Map(), extras: new Map() }
+    const links: LinkItem[] = [...tasks.values()].map(({ item, events }) => ({
+      uid: item.uid,
+      chatId: item.chat?.id ? item.chat.id.toLowerCase() : null,
+      home: item.chat?.kind === 'home',
+      mentions: mentionedMessages([item.description, item.closeNote], events),
+      createdAt: item.createdAt,
+      dispatched: dispatches(item).length > 0
+    }))
+    const mentioned = [...new Set(links.flatMap((link) => link.mentions))]
+    if (!mentioned.length) return none
+    try {
+      const handoffs = await readHandoffs(mentioned, signal)
+      const seen = new Map<string, LinkItem[]>()
+      for (const link of links) if (link.chatId) seen.set(link.chatId, [...(seen.get(link.chatId) ?? []), link])
+      const wanted = new Set([...handoffs.values()].flatMap(({ to }) => (to && seen.get(to)?.length === 1 && !seen.get(to)![0].home ? [to] : [])))
+      const counts = new Map<string, number>()
+      await Promise.all(
+        [...wanted].map(async (chat) => {
+          const { item, on } = tasks.get(seen.get(chat)![0].uid)!
+          if (!item.owner.botId) return
+          const page = (await runOrca(
+            ['bot', 'item', 'list', '--bot', item.owner.botId, '--chat', chat, '--all', '--limit', '100', ...on],
+            signal
+          )) as { items: Item[]; nextCursor?: string | null }
+          counts.set(chat, page.nextCursor ? page.items.length + 1 : page.items.length)
+        }).map((read) => read.catch(() => undefined))
+      )
+      return planGroups(links, handoffs, counts)
+    } catch (error) {
+      if (signal?.aborted) throw error
+      return none
+    }
+  }
 
   /** 한 컴퓨터에서 지금 일하는 워커의 dispatch id와 worker-list의 agent */
   async function readLive(on: string[], signal?: AbortSignal) {
@@ -501,6 +591,7 @@ export function createBoardReader(
   }
 
   return async function readBoard(now: number, signal?: AbortSignal): Promise<Board> {
+    const deadline = Date.now() + budgetMs
     const roster = (await runOrca(['bot', 'list'], signal)) as {
       bots: Bot[]
       unreachable?: { name: string }[]
@@ -512,7 +603,7 @@ export function createBoardReader(
     const talkable: Talking = new Map()
     const openable: Opening = new Map()
     const askable: Remote = new Map()
-    const followable: Follow = new Map()
+    const replyable: Replying = new Map()
     const tasks: Known['tasks'] = new Map()
     const owners: Owners = new Map()
     const doneBy = new Map<string, DoneTask[]>()
@@ -637,12 +728,15 @@ export function createBoardReader(
           const stamp = `${item.version} ${item.lastEventId}`
           let entry = cache.get(item.uid)
           if (entry?.stamp !== stamp) {
-            const on = bot.server ? ['--environment', bot.server.on] : []
-            const shown = (await runOrca(
-              ['bot', 'item', 'show', String(item.number), ...on],
-              signal
-            )) as { events: ItemEvent[] }
-            entry = { stamp, events: shown.events }
+            if (Date.now() < deadline) {
+              const on = bot.server ? ['--environment', bot.server.on] : []
+              entry = { stamp, events: await readAllEvents(runOrca, item.number, on, signal) }
+              // 읽기가 시간 초과로 끊겨도 다음 읽기가 처음부터 다시 하지 않게 읽은 것은 바로 남긴다
+              cache.set(item.uid, entry)
+            } else {
+              // 시간이 모자라면 이번에는 앞서 읽은 기록(없으면 빈 기록)으로 그리고, 다음 읽기에서 새로 읽는다
+              entry = { stamp: entry?.stamp ?? '', events: entry?.events ?? [] }
+            }
           }
           kept.set(item.uid, entry)
           numbered.set(`${computer ?? ''}#${item.number}`, item.uid)
@@ -654,8 +748,10 @@ export function createBoardReader(
           if (item.status === 'done') {
             const closedAt = item.closedAt ?? item.updatedAt
             const minutes = workedMinutes(events, closedAt)
-            const task = { id: item.uid, title: item.title, labels, closedAt, minutes }
+            const replyBlocked = replyBlockedOf(item, computer)
+            const task = { id: item.uid, number: item.number, replyBlocked, title: item.title, labels, closedAt, minutes }
             done.set(item.uid, task)
+            replyable.set(item.uid, replyTarget(item, computer, bot.server?.on ?? null))
             const on = bot.server ? ['--environment', bot.server.on] : []
             const last = openTask(item, events, labels, computer, closedAt)
             tasks.set(item.uid, { task: last, item, events, on, readAt: now })
@@ -676,9 +772,7 @@ export function createBoardReader(
             if (task.chatAt.kind === 'item' && owner.botId) {
               talkable.set(item.uid, { botId: owner.botId, chatId: item.chat?.id ?? null })
             }
-            // 「이어서 지시」(0.9.8): 이 컴퓨터의 진행 중·계획 항목 가운데 항목을 만든 대화를 아는 것만
-            const chatId = item.chat?.id
-            if (task.followUp && owner.botId && chatId) followable.set(item.uid, { botId: owner.botId, chatId, number: item.number })
+            replyable.set(item.uid, replyTarget(item, computer, bot.server?.on ?? null))
             // 다른 컴퓨터 봇의 답 대기 카드를 누르면 이 컴퓨터의 Orca에 그 항목을 연다.
             if (task.answerAt?.kind === 'remote' && owner.botId) {
               askable.set(item.uid, { botId: owner.botId, number: item.number })
@@ -721,6 +815,23 @@ export function createBoardReader(
         return found && found !== uid ? [found] : []
       })
     }
+    // 대표 카드: 넘겨받아 실행한 항목을 처음 받은 봇의 카드에 묶는다. 묶인 항목은 목록에서 빠지고 카드 안에 들어간다
+    const plan = await readGroups(tasks, signal)
+    if (plan.groups.size) {
+      const closedTasks = new Map([...tasks].flatMap(([id, { task }]) => (done.has(id) ? [[id, task] as const] : [])))
+      const grouped = applyGroups(plan, open, done, closedTasks)
+      open.clear()
+      for (const task of grouped.open) {
+        open.set(task.id, task)
+        // 대표 항목은 닫혔지만 카드가 남은 경우에도 카드를 누르면 그 항목의 대화를 연다.
+        const owner = tasks.get(task.id)?.item
+        if (task.closed && task.chatAt.kind === 'item' && owner?.owner.botId) {
+          talkable.set(task.id, { botId: owner.owner.botId, chatId: owner.chat?.id ?? null })
+        }
+      }
+      done.clear()
+      for (const task of grouped.done) done.set(task.id, task)
+    }
     const waitingChats: WaitingChat[] = []
     const workingChats: WorkingChat[] = []
     const chatsUnread: string[] = []
@@ -733,6 +844,7 @@ export function createBoardReader(
         if (working && (busyChats.has(chat.id) || busyBots.has(bot.id))) continue
         const id = `chat:${chat.id}`
         if (!computer) talkable.set(id, { botId: bot.id, chatId: chat.id })
+        replyable.set(id, { number: null, botId: bot.id, chatId: chat.id, computer, on: bot.server?.on ?? null })
         const labels = { bot: botLabel(bot.name, computer), botId: bot.id, projects: [] }
         const answerAt: AnswerAt = computer ? { kind: 'computer', name: computer } : { kind: 'chat' }
         // 대화는 Orca가 AI 이름만 알려 준다. 모델과 추론 강도는 모른다.
@@ -749,8 +861,8 @@ export function createBoardReader(
     for (const [id, target] of openable) opening.set(id, target)
     remote.clear()
     for (const [id, target] of askable) remote.set(id, target)
-    follow.clear()
-    for (const [id, target] of followable) follow.set(id, target)
+    replying.clear()
+    for (const [id, target] of replyable) replying.set(id, target)
     known.tasks = tasks
     known.owners = owners
     known.away = new Map()
@@ -761,7 +873,8 @@ export function createBoardReader(
       for (const task of lastDone.get(computer)?.tasks ?? []) {
         // 일부는 이번에 읽었을 수 있다. 새로 읽은 것이 먼저다.
         if (task.closedAt >= since && !open.has(task.id) && !done.has(task.id)) {
-          done.set(task.id, task)
+          // 끊긴 컴퓨터에는 보낼 수 없어 글 칸을 열지 않는다
+          done.set(task.id, { ...task, replyBlocked: `${computer}의 Orca에서 답하세요` })
           known.away.set(task.id, computer)
         }
       }

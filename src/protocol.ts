@@ -52,8 +52,10 @@ export type OpenTask = {
   askKey: string | null
   /** 주인이 이 컴퓨터에서 「답했음」을 눌러 「남은 작업」으로 내린 답 대기 작업(0.9.6). Orca 항목 상태는 그대로 needs_you다 */
   answered: boolean
-  /** 「이어서 지시」 단추를 보임(0.9.8). 이 컴퓨터의 진행 중·계획 항목 가운데 항목을 만든 대화를 아는 것 */
-  followUp: boolean
+  /** Orca 항목 번호. 카드 제목 앞에 보이고 답글 머리말에 넣는다. 번호는 컴퓨터마다 따로 매겨진다 */
+  number: number
+  /** 답글 글 칸을 열 수 없는 까닭(봇을 모름, 끊긴 컴퓨터). 열 수 있으면 null */
+  replyBlocked: string | null
   /** 카드를 누르면 맡은 봇의 대화를 열 곳 */
   chatAt: AnswerAt
   ai: Ai
@@ -61,7 +63,34 @@ export type OpenTask = {
   workers: CardWorker[]
   /** 설명의 「선행:」 줄에 적힌, 먼저 끝나야 하는 작업의 id. 적힌 순서이고 찾지 못한 번호는 뺀다 */
   after: string[]
+  /**
+   * 대표 카드에 묶인, 이 지시를 넘겨받아 실행한 항목(src/represent.ts). 묶인 것이 없으면 빈 목록.
+   * 이 항목들은 남은 작업·끝낸 작업에 따로 나오지 않고, 진행률·단계·예상 종료는 이것들로 센다
+   */
+  members: Member[]
+  /** 대표 카드의 「추가 전달」 줄. 같은 봇이 같은 대화에서 같은 실행 항목으로 다시 넘긴 항목. 없으면 빈 목록 */
+  extras: Extra[]
+  /** 대표 카드일 때 대표 항목 자신의 실제 상태(닫혔으면 null). status는 실행 항목까지 본 화면용 상태다. 대표 카드가 아니면 null */
+  ownStatus: OpenTask['status'] | null
+  /** 대표 카드의 항목 자체는 닫혔지만 묶인 실행 항목이 남아 카드가 남았으면 true. 항목 상태는 그대로다 */
+  closed: boolean
+  /** 대표 카드에 묶인 실행 항목이 답을 기다려 「내 답을 기다리는 일」에 따로 나온 것이면 그 대표 카드. 아니면 null */
+  rep: { id: string; number: number; title: string; bot: string } | null
 }
+
+/** 대표 카드의 「추가 전달」 한 줄. folded면 따로 카드·완료 이력에 두지 않은 것이다 */
+export type Extra = {
+  id: string
+  number: number
+  title: string
+  bot: string
+  status: OpenTask['status'] | 'done'
+  closedAt: number | null
+  folded: boolean
+}
+
+/** 대표 카드에 묶인 실행 항목 하나. 끝났으면 task는 끝난 시각으로 계산한 것이고 closedAt이 있다 */
+export type Member = { task: OpenTask; closedAt: number | null }
 
 /** 카드의 워커 줄 하나. Orca가 알려 주지 않은 값은 null이고 화면은 그 칸만 뺀다 */
 export type CardWorker = {
@@ -81,10 +110,16 @@ export type CardWorker = {
 
 export type DoneTask = {
   id: string
+  /** Orca 항목 번호 */
+  number: number
+  /** 답글 글 칸을 열 수 없는 까닭. 열 수 있으면 null */
+  replyBlocked: string | null
   title: string
   labels: Labels
   closedAt: number
   minutes: number | null
+  /** 대표 카드로 묶여 함께 끝난 실행 항목 수. 묶인 것이 없으면 없음 */
+  memberCount?: number
 }
 
 /** 항목은 없지만 사람을 기다리는 봇의 대화. 질문인지 권한 승인인지는 알 수 없다 */
@@ -266,8 +301,8 @@ declare module 'orca' {
     'board.read': { input: null; output: Board }
     /** 0.9.6 답 대기 카드에 「답했음」 표시를 달거나(on) 푼다. 이 컴퓨터의 플러그인 저장소에만 적고 항목은 바꾸지 않는다 */
     'answered.set': { input: { id: string; on: boolean }; output: null }
-    /** 「이어서 지시」(0.9.8). 글 앞에 [항목 #N에 이어서]를 붙여 그 항목의 대화에 보내고 그 대화를 연다 */
-    'followup.send': { input: { id: string; text: string }; output: import('./followup').FollowUpResult }
+    /** 답글 아이콘의 글 칸에서 「보내기」. 항목이면 [항목 #N에 이어서]를 앞에 붙여 그 대화에 보내고, 이 컴퓨터의 대화면 채팅창에 연다 */
+    'reply.send': { input: { id: string; text: string }; output: import('./reply').ReplyResult }
     /** 봇마다 한 번만 묻는다. 그림을 찾지 못하면 null */
     'avatar.read': { input: { id: string }; output: Avatar | null }
     /** 이 컴퓨터에서 쓰는 AI가 없으면 ais가 빈 목록 */

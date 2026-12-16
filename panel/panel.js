@@ -11,10 +11,15 @@ import {
   duration,
   etaText,
   filterBoard,
+  memberSummary,
   nowText,
+  numbered,
   offlineText,
   parseView,
   PERIODS,
+  replyKey,
+  holdCards,
+  sentText,
   staleText,
   startOfDay,
   summary,
@@ -34,7 +39,7 @@ import { startAppBar } from './appbar.js'
 /** @typedef {import('../src/protocol').Avatar} Avatar */
 /** @typedef {import('../src/protocol').CardWorker} CardWorker */
 
-const STATUS = { planned: '시작 전', in_progress: '진행 중', waiting: '기다리는 중', needs_you: '' }
+const STATUS = { planned: '시작 전', in_progress: '진행 중', waiting: '기다리는 중', needs_you: '내 답을 기다림' }
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
 const VIEW = 'view'
 
@@ -97,6 +102,8 @@ let opening = null
 const workersOpen = new Set()
 /** 「이 일을 기다리는 작업」 줄을 접은 작업. 기본은 펼침이고, 다시 그려도 접은 채로 둔다 @type {Set<string>} */
 const waitersClosed = new Set()
+/** 대표 카드의 「이 지시의 실행」 줄을 접은 작업. 기본은 펼침 @type {Set<string>} */
+const membersClosed = new Set()
 /** @typedef {{ id: string, text: string, failed: boolean }} Opened */
 /** 마지막으로 누른 결과 @type {Opened | null} */
 let opened = null
@@ -108,11 +115,19 @@ let marking = null
  */
 const pendingMarks = new Map()
 /**
- * 「이어서 지시」 입력 칸을 펼친 카드(0.9.8). 다시 그려도 같은 입력 칸을 다시 붙여 쓰던 글과 커서가 남는다
+ * 답글 글 칸을 연 카드. 다시 그려도 같은 글 칸을 다시 붙여 쓰던 글과 커서가 남는다
  * @type {Map<string, HTMLTextAreaElement>}
  */
-const followForms = new Map()
-/** 이어서 지시를 보내는 중인 작업 id. 보내는 동안 단추를 잠가 같은 글이 두 번 가지 않게 한다 @type {string | null} */
+const replyForms = new Map()
+/**
+ * 글 칸을 연 카드의 자리(작업 id → 자리). 답을 기다리는 실행 항목은 「내 답을 기다리는 일」과 대표 카드의 실행 목록에
+ * 함께 그려지는데 글 칸 요소는 하나라 나중에 그린 쪽으로 옮겨 간다. 그래서 답글 아이콘을 누른 자리에만 글 칸을 그린다
+ * @type {Map<string, string>}
+ */
+const replyPlaces = new Map()
+/** 지금 그리는 카드의 자리. 대표 카드의 실행 목록을 그리는 동안만 바뀐다 */
+let place = ''
+/** 답글을 보내는 중인 작업 id. 보내는 동안 잠가 같은 글이 두 번 가지 않게 한다 @type {string | null} */
 let sending = null
 
 /**
@@ -162,9 +177,12 @@ function drawAvatar({ bot, botId }) {
 
 /** 처음 보는 봇과 물은 지 30초가 지난 봇의 그림을 묻는다. 작업 목록을 기다리게 하지 않고, 값이 달라졌을 때만 다시 그린다 @param {Board} data */
 async function loadAvatars(data) {
-  const ids = [...data.open, ...data.waitingChats, ...data.workingChats, ...data.done].map(
-    ({ labels }) => labels.botId
-  )
+  const ids = [
+    ...data.open.flatMap((task) => [task, ...task.members.map((member) => member.task)]),
+    ...data.waitingChats,
+    ...data.workingChats,
+    ...data.done
+  ].map(({ labels }) => labels.botId)
   if (await avatars.load(ids)) draw()
 }
 
@@ -247,6 +265,7 @@ function drawAsking(task, now) {
     true,
     task.question ? el('p', 'question', task.question) : null,
     drawAsked(task, now),
+    task.rep ? el('ul', 'facts', fact('대표 카드', `${numbered(task.rep, task.rep.title)} (${task.rep.bot})`)) : null,
     etaFact(task, now) ? el('ul', 'facts', etaFact(task, now)) : null,
     drawAi(task.ai, now),
     drawWorkers(task, now)
@@ -270,13 +289,14 @@ function drawWaitingChat(chat) {
 /**
  * 작업 상자. 상자 어디를 눌러도 맡은 봇의 대화를 연다(워커 줄과 같은 짜임: 줄은 열기, 단추는 대시보드).
  * 둘째 줄 오른쪽 끝의 「대시보드」 단추는 타임라인을 연다. 제목이 키보드 초점을 받는 단추다
- * @param {{ id: string, labels: Labels }} task @param {string} title
+ * @param {{ id: string, labels: Labels, number?: number }} task @param {string} plain 제목. 항목 번호는 여기서 앞에 붙인다
  * @param {import('../src/protocol').AnswerAt | null} at 대화를 열 곳
  * @param {string} className @param {(Node | null)[]} side 제목 옆 @param {boolean} dashboard 「대시보드」 단추를 둘지
  * @param {...(Node | null)} body
  */
-function taskBox(task, title, at, className, side, dashboard, ...body) {
+function taskBox(task, plain, at, className, side, dashboard, ...body) {
   const { id } = task
+  const title = numbered(task, plain)
   const asking = className.split(' ').includes('asking')
   const press = cardPress(undefined, at)
   const label = press === 'answer' ? 'Orca에 항목 열기' : asking && id.startsWith('chat:') ? '답할 대화 열기' : '채팅 열기'
@@ -294,12 +314,11 @@ function taskBox(task, title, at, className, side, dashboard, ...body) {
       'div',
       'labels',
       ...drawLabels(task.labels),
-      dashboard ? markButton(task, title) : null,
-      dashboard ? followButton(task, title) : null,
-      dashboard ? dashboardButton(id, title) : null
+      // 오른쪽 단추는 한 묶음으로 둬 줄이 넘쳐도 함께 다음 줄 오른쪽 끝으로 간다
+      el('span', 'actions', replyButton(task, title), dashboard ? markButton(task, title) : null, dashboard ? dashboardButton(id, title) : null)
     ),
     ...body,
-    dashboard ? followForm(task, title) : null,
+    replyForm(task, title),
     elsewhere ? el('p', 'elsewhere', elsewhere) : null,
     drawOpened(id)
   )
@@ -364,76 +383,114 @@ function dashboardButton(id, title) {
   return button
 }
 
+/** 답글 아이콘(꺾인 화살표) */
+function replyIcon() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  for (const [key, value] of Object.entries({ viewBox: '0 0 16 16', width: '13', height: '13', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) {
+    svg.setAttribute(key, value)
+  }
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  path.setAttribute('d', 'M6 3 2 7l4 4M2 7h7a5 5 0 0 1 5 5v1')
+  svg.append(path)
+  return svg
+}
+
 /**
- * 「이어서 지시」 단추(0.9.8). 누르면 카드 아래에 입력 칸만 펼치고 아무것도 열지 않는다(사이드바는 작업 현황에 머묾).
- * 워커가 이 컴퓨터의 진행 중·계획 항목 가운데 항목을 만든 대화를 아는 것에만 followUp을 켠다
- * @param {{ id: string, followUp?: boolean }} task @param {string} title
+ * 답글 아이콘. 모든 카드에 둔다. 누르면 카드 안에 글 칸을 열고 커서를 넣는다. 아무것도 보내거나 열지 않는다(사이드바는 작업 현황에 머묾).
+ * 보낼 수 없는 카드(봇을 모름, 끊긴 컴퓨터)는 글 칸 대신 까닭을 알린다. 누른 것은 상자로 전하지 않는다
+ * @param {{ id: string, number?: number, replyBlocked?: string | null }} task @param {string} title
  */
-function followButton(task, title) {
-  if (!task.followUp) return null
-  const shown = followForms.has(task.id)
-  const button = el('button', 'open-button follow', '이어서 지시')
+function replyButton(task, title) {
+  const here = place
+  const shown = replyForms.has(task.id) && replyPlaces.get(task.id) === here
+  const button = el('button', 'reply', replyIcon())
   button.setAttribute('type', 'button')
-  button.setAttribute('aria-label', `이어서 지시: ${title}`)
+  button.setAttribute('aria-label', `답글: ${title}`)
   button.setAttribute('aria-expanded', String(shown))
-  button.title = '이 작업에 이어지는 지시를 써서 이 항목의 대화로 보냅니다. 새 항목을 만들지 않게 항목 번호 표시를 앞에 붙입니다'
+  button.title =
+    typeof task.number === 'number'
+      ? `답글: 여기서 쓰면 [항목 #${task.number}에 이어서]를 앞에 붙여 이 작업의 대화로 보냅니다`
+      : '답글: 여기서 쓰면 이 대화로 보냅니다'
   button.dataset.task = task.id
-  button.dataset.action = 'follow'
+  button.dataset.action = 'reply'
   button.addEventListener('click', (event) => {
     event.stopPropagation()
-    if (!shown) {
-      const area = document.createElement('textarea')
-      area.className = 'follow-text'
-      area.rows = 3
-      area.dataset.task = task.id
-      area.dataset.action = 'follow-text'
-      followForms.set(task.id, area)
+    if (task.replyBlocked) {
+      const note = { id: task.id, text: task.replyBlocked, failed: true }
+      opened = note
+      draw()
+      setTimeout(() => {
+        if (opened !== note) return
+        opened = null
+        draw()
+      }, 5000)
+      return
+    }
+    if (!replyForms.has(task.id) || replyPlaces.get(task.id) !== here) {
+      if (!replyForms.has(task.id)) {
+        const area = document.createElement('textarea')
+        area.className = 'reply-text'
+        area.rows = 3
+        area.dataset.task = task.id
+        area.dataset.action = 'reply-text'
+        replyForms.set(task.id, area)
+      }
+      // 다른 자리에 열려 있던 글 칸이면 쓰던 글 그대로 이 카드로 옮긴다
+      replyPlaces.set(task.id, here)
       draw()
     }
-    followForms.get(task.id)?.focus()
+    replyForms.get(task.id)?.focus()
   })
   return button
 }
 
-/** 펼친 입력 칸과 「보내기」·「취소」 @param {{ id: string, followUp?: boolean }} task @param {string} title */
-function followForm(task, title) {
-  const area = followForms.get(task.id)
-  if (!area || !task.followUp) return null
+/** 펼친 글 칸과 「보내기」·「취소」 @param {{ id: string, number?: number }} task @param {string} title */
+function replyForm(task, title) {
+  const area = replyForms.get(task.id)
+  if (!area || replyPlaces.get(task.id) !== place) return null
   const busy = sending === task.id
-  area.setAttribute('aria-label', `이어서 지시할 글: ${title}`)
-  area.placeholder = '이 작업에 이어서 할 일을 씁니다'
+  const head = typeof task.number === 'number' ? `[항목 #${task.number}에 이어서]` : null
+  area.setAttribute('aria-label', `답글: ${title}`)
+  area.placeholder = head ? `${head} 뒤에 이어질 글을 씁니다` : '이 대화에 보낼 글을 씁니다'
   area.readOnly = busy
-  const send = el('button', 'follow-send', busy ? '보내는 중' : '보내기')
+  const send = el('button', 'reply-send', busy ? '보내는 중' : '보내기')
   send.setAttribute('type', 'button')
-  send.dataset.task = task.id
-  send.dataset.action = 'follow-send'
   const empty = () => !area.value.trim()
   send.toggleAttribute('disabled', busy || empty())
   area.oninput = () => send.toggleAttribute('disabled', sending === task.id || empty())
-  send.addEventListener('click', () => void sendFollow(task.id))
-  const cancel = el('button', 'follow-cancel', '취소')
+  area.onkeydown = (event) => {
+    const key = replyKey(event)
+    if (!key) return
+    event.preventDefault()
+    if (key === 'send') void sendReply(task.id)
+    else if (sending !== task.id) closeReply(task.id)
+  }
+  send.addEventListener('click', () => void sendReply(task.id))
+  const cancel = el('button', 'reply-cancel', '취소')
   cancel.setAttribute('type', 'button')
-  cancel.dataset.task = task.id
-  cancel.dataset.action = 'follow-cancel'
   cancel.toggleAttribute('disabled', busy)
-  cancel.addEventListener('click', () => {
-    followForms.delete(task.id)
-    draw()
-  })
+  cancel.addEventListener('click', () => closeReply(task.id))
   const form = el(
     'div',
-    'follow-form',
+    'reply-form',
     area,
-    el('div', 'follow-actions', send, cancel, el('span', 'muted', '앞에 항목 번호 표시를 붙여 이 항목의 대화로 보냅니다'))
+    el('div', 'reply-actions', send, cancel, el('span', 'muted', head ? `Enter 보내기 · Shift+Enter 줄바꿈 · 앞에 ${head}를 붙입니다` : 'Enter 보내기 · Shift+Enter 줄바꿈'))
   )
-  // 입력 칸 안을 눌러도 카드 누르기(대화 열기)로 전해지지 않게 한다.
+  // 글 칸 안을 눌러도 카드 누르기(대화 열기)로 전해지지 않게 한다.
   form.addEventListener('click', (event) => event.stopPropagation())
   return form
 }
 
 /** @param {string} id */
-async function sendFollow(id) {
-  const area = followForms.get(id)
+function closeReply(id) {
+  replyForms.delete(id)
+  replyPlaces.delete(id)
+  draw()
+}
+
+/** @param {string} id */
+async function sendReply(id) {
+  const area = replyForms.get(id)
   if (!area || sending || !area.value.trim()) return
   sending = id
   opened = null
@@ -441,16 +498,18 @@ async function sendFollow(id) {
   /** @type {Opened} */
   let result
   try {
-    const sent = await orca.plugin.request('followup.send', { id, text: area.value })
-    followForms.delete(id)
-    const how = sent.queued ? '보냈습니다. 대화가 하던 일을 마칠 때까지 차례를 기다립니다.' : '보냈습니다.'
-    result = { id, text: sent.opened ? how : `${how} 대화는 열지 못했습니다. (${sent.note})`, failed: !sent.opened }
+    const sent = await orca.plugin.request('reply.send', { id, text: area.value })
+    replyForms.delete(id)
+    replyPlaces.delete(id)
+    result = { id, text: sentText(sent), failed: !sent.opened && !sent.computer }
   } catch (error) {
     result = { id, text: `${/** @type {Error} */ (error).message} 쓴 글은 그대로 있습니다.`, failed: true }
   }
   opened = result
+  openStatus.textContent = result.text
   sending = null
-  draw()
+  // 보내지 못하면 글 칸에 초점이 남아 있어도 까닭을 보인다
+  draw(true)
 }
 
 /** 「답했음」으로 내린 카드의 상태 글(0.9.6) */
@@ -532,7 +591,7 @@ const openingTimeline = (id) => opening?.id === id && opening.action === 'timeli
 function redraw(list, children) {
   const focused = document.activeElement
   const held = focused instanceof HTMLElement && list.contains(focused) ? { ...focused.dataset } : {}
-  // 「이어서 지시」 입력 칸은 같은 칸을 다시 붙이므로 초점과 커서만 되돌린다(0.9.8).
+  // 답글 글 칸은 같은 칸을 다시 붙이므로 초점과 커서만 되돌린다.
   const typing = focused instanceof HTMLTextAreaElement && held.task ? focused : null
   const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null
   list.replaceChildren(...children)
@@ -632,8 +691,78 @@ function drawTask(task, now) {
       task.minutes === null ? null : fact('', `${duration(task.minutes)}째`)
     ),
     drawAi(task.ai, now),
-    drawWorkers(task, now)
+    drawWorkers(task, now),
+    drawMembers(task, now)
   )
+}
+
+/**
+ * 대표 카드 아래 「이 지시의 실행 N」 접는 줄과, 넘겨받아 실행한 항목 카드들. 실행 항목 카드는 보드의 카드와 같은 부품으로 그려
+ * 담당 봇, 상태, 진행률, 워커와 카드의 단추가 모두 그 실행 항목을 대상으로 한다. 답 대기 카드도 여기서는 보통 카드로 그리고
+ * 답은 「내 답을 기다리는 일」의 카드에서 한다. 끝난 실행 항목은 끝난 시각만 적는다. 묶인 것이 없으면 그리지 않는다
+ * @param {OpenTask} task @param {number} now
+ */
+function drawMembers(task, now) {
+  const { members, id } = task
+  if (!members?.length) return null
+  const expanded = !membersClosed.has(id)
+  const { total, states } = memberSummary(members)
+  const toggle = el(
+    'button',
+    'waiters-toggle members-toggle',
+    el('span', 'chev'),
+    el('strong', '', `이 지시의 실행 ${total}`),
+    ...states.map(({ label, tone, count }) => el('span', `state ${tone}`, dot(tone), `${label} ${count}`))
+  )
+  toggle.setAttribute('type', 'button')
+  toggle.setAttribute('aria-expanded', String(expanded))
+  toggle.dataset.task = id
+  toggle.dataset.action = 'members'
+  // 실행 항목 카드는 「내 답을 기다리는 일」에도 그려질 수 있어 자리를 따로 둔다(replyPlaces)
+  const outer = place
+  place = `members:${id}`
+  /** @type {HTMLElement | null} */
+  let list = null
+  try {
+    list = expanded
+      ? el(
+          'ul',
+          'tree',
+          ...members.map((member) =>
+            el(
+              'li',
+              '',
+              member.closedAt === null
+                ? drawTask(member.task, now)
+                : taskBox(member.task, member.task.title, null, 'task', [], true, el('ul', 'facts', fact('', `${clock(member.closedAt)} 완료`)))
+            )
+          )
+        )
+      : null
+  } finally {
+    place = outer
+  }
+  // 「추가 전달」: 같은 봇이 같은 대화에서 같은 실행 항목으로 다시 넘긴 항목. 제목과 상태만 적는다
+  const extras = task.extras?.length
+    ? el(
+        'ul',
+        'facts extras',
+        ...task.extras.map((extra) =>
+          fact('추가 전달', `${numbered(extra, extra.title)} (${extra.bot}) · ${extra.closedAt === null ? /** @type {Record<string, string>} */ (STATUS)[extra.status] || '' : `${clock(extra.closedAt)} 끝남`}`)
+        )
+      )
+    : null
+  const node = el('div', expanded ? 'waiters members open' : 'waiters members', extras, toggle, list)
+  // 이 영역을 누른 것은 대표 카드 상자까지 전하지 않는다(실행 항목 카드가 스스로 처리함)
+  node.addEventListener('click', (event) => {
+    event.stopPropagation()
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('.members-toggle') !== toggle) return
+    if (expanded) membersClosed.add(id)
+    else membersClosed.delete(id)
+    draw()
+  })
+  return node
 }
 
 /** 대시보드 아이콘(가로 막대 세 개) */
@@ -753,13 +882,14 @@ function drawDone(data) {
   weekButton.setAttribute('aria-pressed', String(wholeWeek))
   const items = tasks.map((task) => {
     const day = task.closedAt < today ? `${WEEKDAYS[new Date(task.closedAt).getDay()]} ` : ''
-    const took = task.minutes === null ? '' : ` · ${duration(task.minutes)} 걸림`
+    const took = (task.minutes === null ? '' : ` · ${duration(task.minutes)} 걸림`) + (task.memberCount ? ` · 실행 ${task.memberCount}건` : '')
     const when = `${day}${clock(task.closedAt)} 완료${took}`
     const row = el(
       'li',
       '',
-      titleButton(task.id, task.title, 'timeline', '타임라인'),
-      el('div', 'labels', ...drawLabels(task.labels), el('small', '', openingTimeline(task.id) ? '여는 중' : when)),
+      titleButton(task.id, numbered(task, task.title), 'timeline', '타임라인'),
+      el('div', 'labels', ...drawLabels(task.labels), el('small', '', openingTimeline(task.id) ? '여는 중' : when), replyButton(task, task.title)),
+      replyForm(task, task.title),
       drawOpened(task.id)
     )
     return onPress(row, () => void open(task.id, 'timeline', openedText(task.id, 'timeline')))
@@ -784,7 +914,8 @@ function fillSelect(select, options, picked) {
   select.value = JSON.stringify(picked)
 }
 
-function draw() {
+/** @param {boolean} [force] 답글 글 칸에 초점이 있어도 카드 목록을 그린다(보낸 결과를 보일 때) */
+function draw(force = false) {
   fillSelect(everySelect, PERIODS, view.every)
   const { bots, projects } = choices(board ?? EMPTY, view)
   fillSelect(botSelect, bots, view.bot)
@@ -805,6 +936,9 @@ function draw() {
   ].join(' ')
 
   get('summary', HTMLElement).replaceChildren(...drawSummary(shown))
+  // 답글 글 칸에 쓰는 동안은 카드 목록을 그대로 둔다(초점·커서·한글 조합이 끊기지 않게). 새 자료는 닫거나 보낸 뒤 그릴 때 나온다
+  const active = document.activeElement
+  if (!force && holdCards(active instanceof HTMLElement ? active.dataset : null, replyForms, sending)) return
   // 먼저 끝나야 하는 작업 아래에 놓인 작업은 자기 구역에 다시 그리지 않는다.
   const tree = waitTree(shown.open)
   const placed = new Set(tree.roots.map(({ id }) => id))

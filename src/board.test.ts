@@ -1,7 +1,8 @@
 import { assert, test } from 'orca/testing'
-import { chatWorkTitle, createBoardReader, openChat, openRemoteItem, openWorker, runnerOf, weekStart, writtenAfter, writtenProjects, type Opening, type Remote, type Talking } from './board'
+import { askKeyOf, chatWorkTitle, createBoardReader, readAllEvents, openChat, openRemoteItem, openWorker, runnerOf, weekStart, writtenAfter, writtenProjects, type Opening, type Remote, type Talking } from './board'
 import { openCommand } from './cli'
-import type { Follow } from './followup'
+import type { Replying } from './reply'
+import type { ItemEvent } from './steps'
 
 const NOW = new Date(2026, 11, 16, 15, 0).getTime() // 수요일
 const MIN = 60_000
@@ -944,11 +945,12 @@ test('다른 컴퓨터 작업의 워커는 보이기만 하고 열지 않는다'
   assert.equal(opening.size, 0)
 })
 
-test('「이어서 지시」는 이 컴퓨터의 진행 중·계획 항목 가운데 대화 id를 아는 것에만 보인다(0.9.8)', async () => {
+test('답글 아이콘은 모든 상태의 항목 카드와 끝낸 작업, 다른 컴퓨터 항목에 대상이 있고 제목 번호는 Orca 번호다', async () => {
   const BOT = '11111111-2222-3333-4444-555555555555'
   const CHAT = '0568f206-83b5-443f-86fc-723f5d436c71'
   const mine = { owner: { name: '팀장', botId: BOT }, chat: { id: CHAT } }
   const { run } = fakeOrca({
+    roster: { bots: [local, remote], unreachable: [] },
     open: [
       item(1, 'in_progress', mine),
       item(2, 'planned', mine),
@@ -956,11 +958,85 @@ test('「이어서 지시」는 이 컴퓨터의 진행 중·계획 항목 가�
       item(4, 'waiting', { ...mine, wait: { text: 'CI', at: NOW } }),
       item(5, 'in_progress', { owner: { name: '팀장', botId: BOT } }),
       item(6, 'in_progress', { ...mine, chat: { id: 'chat:이상한 값' } })
-    ]
+    ],
+    done: [item(7, 'done', { ...mine, closedAt: NOW - MIN })],
+    remote: () => ({ items: [{ ...item(9, 'planned', { ...mine, assignee: { kind: 'bot', botId: 'b2', name: '비서' } }), uid: 'r9' }], events: [] })
   })
-  const follow: Follow = new Map()
-  const { open } = await createBoardReader(run, undefined, undefined, undefined, undefined, follow)(NOW)
-  assert.deepEqual(open.filter((task) => task.followUp).map(({ id }) => id).sort(), ['u1', 'u2'])
-  assert.deepEqual(follow.get('u1'), { botId: BOT, chatId: CHAT, number: 1 })
-  assert.deepEqual([...follow.keys()].sort(), ['u1', 'u2'])
+  const replying: Replying = new Map()
+  const { open, done } = await createBoardReader(run, undefined, undefined, undefined, undefined, replying)(NOW)
+  assert.deepEqual(open.map(({ id, number }) => [id, number]).sort(), [['r9', 9], ['u1', 1], ['u2', 2], ['u3', 3], ['u4', 4], ['u5', 5], ['u6', 6]])
+  assert.deepEqual(done.map(({ id, number }) => [id, number]), [['u7', 7]])
+  for (const id of ['u1', 'u2', 'u3', 'u4', 'u7']) {
+    assert.deepEqual(replying.get(id), { number: Number(id.slice(1)), botId: BOT, chatId: CHAT, computer: null, on: null })
+  }
+  // 대화 id를 모르거나 모양이 다르면 null로 두고 봇의 홈 대화로 보낸다
+  assert.deepEqual(replying.get('u5'), { number: 5, botId: BOT, chatId: null, computer: null, on: null })
+  assert.deepEqual(replying.get('u6'), { number: 6, botId: BOT, chatId: null, computer: null, on: null })
+  // 다른 컴퓨터 항목은 그 컴퓨터의 --environment 값으로 보낸다
+  const far = replying.get('r9')
+  assert.equal(far?.number, 9)
+  assert.equal(far?.chatId, CHAT)
+  assert.equal(far?.on, 'windows')
+  assert.ok(far?.computer)
+  assert.ok(open.every((task) => task.replyBlocked === null))
+})
+
+test('사건이 한 쪽(50건)을 넘는 항목은 --after로 끝까지 읽어 마지막 needs_you의 질문 열쇠를 잃지 않는다', async () => {
+  const status = (id: string, to: string): ItemEvent => ({ id, kind: 'status', at: 1, data: { from: 'x', to } })
+  const pages: Record<string, { events: ItemEvent[]; nextCursor?: string | null }> = {
+    first: { events: [status('e1', 'needs_you'), status('e2', 'in_progress')], nextCursor: 'e2' },
+    e2: { events: [status('e3', 'needs_you')], nextCursor: null }
+  }
+  const calls: string[][] = []
+  const run = async (args: string[]) => {
+    calls.push(args)
+    const at = args.indexOf('--after')
+    return pages[at === -1 ? 'first' : args[at + 1]]
+  }
+  const events = await readAllEvents(run, 121, ['--environment', 'windows'])
+  assert.deepEqual(calls, [
+    ['bot', 'item', 'show', '121', '--environment', 'windows'],
+    ['bot', 'item', 'show', '121', '--after', 'e2', '--environment', 'windows']
+  ])
+  assert.equal(askKeyOf(events, 'q1'), 'e3 q1')
+  // 첫 쪽만 읽으면 열쇠가 비어 「답했음」 단추가 그려지지 않던 경우
+  assert.equal(askKeyOf(pages.first.events, 'q1'), null)
+  // 같은 자리를 다시 주면 멈춘다
+  let loops = 0
+  await readAllEvents(async () => (loops++, { events: [status('e9', 'done')], nextCursor: 'e9' }), 1, [])
+  assert.equal(loops, 2)
+})
+
+test('기록 읽기 시간이 다하면 남은 항목은 빈 기록으로 그리고 다음 읽기가 이어 읽는다', async () => {
+  const { run, calls } = fakeOrca({ open: [item(1, 'in_progress'), item(2, 'needs_you', { question: { eventId: 'e2', text: '긴 설명' } })] })
+  const shows = () => calls.filter((call) => call.startsWith('bot item show')).length
+  const first = await createBoardReader(run, undefined, undefined, undefined, undefined, undefined, 0)(NOW)
+  assert.equal(shows(), 0)
+  assert.equal(first.open.length, 2)
+  const read = createBoardReader(run)
+  await read(NOW)
+  assert.equal(shows(), 2)
+  assert.ok((await read(NOW)).open.some((task) => task.askKey))
+  assert.equal(shows(), 2)
+})
+
+test('읽기가 도중에 끊겨도 이미 읽은 항목의 기록은 다음 읽기에서 다시 읽지 않는다', async () => {
+  const base = fakeOrca({ open: [item(1, 'in_progress'), item(2, 'in_progress'), item(3, 'in_progress')] })
+  let stop = true
+  const shown: string[] = []
+  const run = async (args: string[]) => {
+    const line = args.join(' ')
+    if (line.startsWith('bot item show')) {
+      // 첫 읽기는 둘째 기록을 읽은 뒤 끊긴다(패널 요청의 30초 시간 초과와 같음)
+      if (stop && shown.length === 2) throw new Error('cancelled')
+      shown.push(line)
+    }
+    return base.run(args)
+  }
+  const read = createBoardReader(run)
+  await assert.rejects(read(NOW), /cancelled/)
+  stop = false
+  await read(NOW)
+  assert.equal(shown.length, 3)
+  assert.equal(new Set(shown).size, 3)
 })

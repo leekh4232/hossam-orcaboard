@@ -308,7 +308,8 @@ export function botStates(board, bots) {
   }
   const BY_STATUS = { in_progress: 'working', needs_you: 'asking', waiting: 'waiting', planned: 'planned' }
   // 0.9.6 「답했음」으로 내린 답 대기 항목은 봇이 처리 중인 일로 본다
-  for (const task of board.open ?? []) mark(task.labels?.botId, task.answered ? 'working' : (BY_STATUS[task.status] ?? 'planned'))
+  // 대표 카드는 묶인 실행 항목마다 그 봇의 상태로 센다. 닫힌 대표 항목(closed)의 봇은 그 카드로 세지 않는다
+  for (const task of unfold(board.open)) mark(task.labels?.botId, task.answered ? 'working' : (BY_STATUS[task.status] ?? 'planned'))
   for (const chat of board.workingChats ?? []) mark(chat.labels?.botId, 'working')
   for (const chat of board.waitingChats ?? []) mark(chat.labels?.botId, 'asking')
   const offline = new Set((board.offline ?? []).map((o) => o.name))
@@ -321,6 +322,21 @@ export function botStates(board, bots) {
   return states
 }
 
+
+/**
+ * 대표 카드를 펼친 남은 항목. 대표 항목 자신(닫혔으면 뺌)과 묶인 실행 항목 가운데 열린 것. 대표 카드의 상태·단계는 화면용 계산이라
+ * 봇마다의 상태는 실제 항목으로 센다. 답을 기다려 따로 나온 실행 항목(rep)은 대표 카드 안에서 세므로 뺀다
+ * @param {any[] | undefined} open @returns {any[]}
+ */
+export function unfold(open) {
+  return (open ?? []).flatMap((task) => {
+    if (task.rep) return []
+    const members = (task.members ?? []).filter((member) => member.closedAt === null).map((member) => member.task)
+    if (!members.length && !(task.members ?? []).length) return [task]
+    const own = task.closed ? [] : [{ ...task, status: task.ownStatus ?? task.status, workers: task.workers }]
+    return [...own, ...members]
+  })
+}
 
 /** 조직도 봇 카드 왼쪽 위 라벨(0.9.5) */
 export const BOT_LOADS = [
@@ -344,7 +360,7 @@ export function botLoads(board, bots) {
   if (!board) return loads
   const working = new Set()
   const going = new Set()
-  for (const task of board.open ?? []) {
+  for (const task of unfold(board.open)) {
     const id = task.labels?.botId
     if (!id) continue
     if ((task.workers ?? []).some((w) => w.outcome === 'running')) working.add(id)

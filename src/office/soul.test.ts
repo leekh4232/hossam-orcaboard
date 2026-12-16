@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { applyBlock, compactDiff, diffLines, END, EXAMPLE_SECTIONS, FOLLOW_UP_LINE, findBlock, guideRoleOf, guideText, NOTICE, OLD_END, OLD_NOTICES, OLD_START, outside, refreshNotice, removeBlock, renameMarkers, soulBlock, soulRefusal, START } from './soul'
+import { applyBlock, compactDiff, diffLines, END, EXAMPLE_SECTIONS, FOLLOW_UP_LINE, HANDOFF_LINE, findBlock, guideRoleOf, guideText, NOTICE, OLD_END, OLD_NOTICES, OLD_START, outside, refreshNotice, removeBlock, renameMarkers, soulBlock, soulRefusal, START } from './soul'
 
 const N = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }
 
@@ -81,6 +81,14 @@ test('예시 문안에 「이어서 지시」 표시를 받으면 새 항목을 
   assert.ok(FOLLOW_UP_LINE.startsWith('`[항목 #N에 이어서]`'))
   const n = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }
   for (const role of ['팀장', '비서실장'] as const) assert.ok(guideText(role, n).includes(`### 이어서 지시\n\n- ${FOLLOW_UP_LINE}`))
+})
+
+test('예시 문안의 「보고」 절에 메시지 번호를 항목 기록에 적는 줄이 두 역할 모두 있음', () => {
+  const report = EXAMPLE_SECTIONS.find((s) => s.title === '보고')
+  assert.ok(report?.chief.includes(HANDOFF_LINE) && report.lead.includes(HANDOFF_LINE))
+  assert.ok(HANDOFF_LINE.includes('`msg_…`'))
+  const n = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }
+  for (const role of ['팀장', '비서실장'] as const) assert.ok(guideText(role, n).includes(`- ${HANDOFF_LINE}`))
 })
 
 test('CRLF 파일은 CRLF로 더함, 빈 파일도 됨', () => {
