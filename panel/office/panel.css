@@ -140,6 +140,16 @@
   justify-content: center;
   gap: 4px;
 }
+#office-root .badge.state-working {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+#office-root .badge.state-asking {
+  border-color: var(--warn-line);
+}
+#office-root .badge.state-unknown {
+  color: var(--orca-muted-foreground);
+}
 nav#tabs {
   display: flex;
   gap: 2px;

@@ -12,6 +12,8 @@ import {
   restoreDraft,
   botLoads,
   BOT_LOADS,
+  botStates,
+  BOT_STATES,
   ORG_SORTS,
   orgSortOf,
   sortBots,
@@ -71,7 +73,7 @@ const state = {
   backup: null,
   detail: null,
   /** 조직 탭 봇 카드의 정렬 기준(0.9.2). 플러그인 저장소 orgSort에 둠 */
-  orgSort: 'given',
+  orgSort: 'name-asc',
   /** 작업 상태순 정렬에 쓰는 작업 현황 자료와 받은 시각. 작업 현황 탭이 읽은 것을 함께 쓴다 */
   board: null,
   boardAt: 0,
@@ -306,6 +308,7 @@ function openTab(id) {
 // ── 조직 ─────────────────────────────────────────────────
 
 const loadText = (value) => BOT_LOADS.find((s) => s.value === value)?.label ?? ''
+const stateText = (value) => BOT_STATES.find((s) => s.value === value)?.label ?? '상태 모름'
 
 /** 「정렬」 단추와 기준 목록. 단추에 지금 기준이 보인다(0.9.2) */
 function sortMenu() {
@@ -366,6 +369,8 @@ function orgList() {
   const org = state.org
   if (!org) return el('p', { class: 'muted' }, '읽는 중')
   const loads = botLoads(state.board, org.bots)
+  // 작업 상태 정렬일 때만 0.9.4의 작업 상태 배지(작업 중·답 대기 …)를 함께 보임
+  const states = state.orgSort.startsWith('load') ? botStates(state.board, org.bots) : null
   return el(
     'div',
     {},
@@ -380,7 +385,7 @@ function orgList() {
           loads.has(b.id) ? el('span', { class: `load load-${loads.get(b.id)}` }, loadText(loads.get(b.id))) : null,
           avatar(b.name, 'lg', b.id),
           el('span', { class: 'name' }, b.paused ? `${b.name} (멈춤)` : b.name),
-          el('span', { class: 'badges' }, b.role ? el('span', { class: 'badge' }, roleText(b.role)) : null),
+          el('span', { class: 'badges' }, b.role ? el('span', { class: 'badge' }, roleText(b.role)) : null, states ? el('span', { class: `badge state-${states.get(b.id)}` }, stateText(states.get(b.id))) : null),
           b.purpose ? el('span', { class: 'purpose' }, b.purpose) : null,
           el('span', { class: 'small muted' }, modelLine(b))
         )
