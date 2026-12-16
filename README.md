@@ -119,7 +119,7 @@ Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 �
 
 ### 작업 현황
 
-오른쪽 사이드바의 계기판 아이콘이나 명령 팔레트의 「Hossam OrcaBoard 열기」로 엽니다. 패널 맨 위 탭 줄의 첫 탭입니다.
+오른쪽 사이드바의 계기판 아이콘(탭 이름 「OrcaBoard」)이나 명령 팔레트의 「Hossam OrcaBoard 열기」로 엽니다. 패널 맨 위 탭 줄의 첫 탭입니다.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/panel-dark.webp">
@@ -434,7 +434,7 @@ orca plugin uninstall local.hossam-orcaboard   # 새 설치를 확인한 뒤
 
 ### 열기
 
-오른쪽 사이드바의 계기판 아이콘이나 명령 팔레트의 「Hossam OrcaBoard 열기」로 엽니다.
+오른쪽 사이드바의 계기판 아이콘(탭 이름 「OrcaBoard」)이나 명령 팔레트의 「Hossam OrcaBoard 열기」로 엽니다.
 
 ## 단계와 프로젝트 적기
 

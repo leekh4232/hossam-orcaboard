@@ -2,7 +2,7 @@
 
 화면의 자세한 동작, 계산 방법, 코드 구조, 시험 방법을 적은 문서입니다. 처음 보신다면 [README](README.md)부터 읽어 주세요.
 
-플러그인 id는 0.4.0부터 `hossam-orcaboard`입니다. 그 전 id는 `hossam-work-board`이며, Orca는 둘을 서로 다른 플러그인으로 봅니다. 화면에 보이는 이름(매니페스트 `name`)은 `Hossam OrcaBoard`이고, id·설치 key·자료 폴더·백업 파일 이름은 그대로 `hossam-orcaboard`를 씁니다.
+플러그인 id는 0.4.0부터 `hossam-orcaboard`입니다. 그 전 id는 `hossam-work-board`이며, Orca는 둘을 서로 다른 플러그인으로 봅니다. 화면에 보이는 이름(매니페스트 `name`)은 `Hossam OrcaBoard`이고, Orca 탭 줄에 보이는 패널 탭 이름(`contributes.panels`의 `title`과 패널 문서 `<title>`)은 0.9.7부터 짧게 `OrcaBoard`입니다. id·설치 key·자료 폴더·백업 파일 이름은 그대로 `hossam-orcaboard`를 씁니다.
 
 ## 화면
 
