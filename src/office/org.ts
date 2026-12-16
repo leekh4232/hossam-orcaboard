@@ -1,6 +1,6 @@
 // 조직 현황 계산. 읽기만 한다.
 import { computerName } from '../board'
-import type { Automation, Bot, Org, Role } from './protocol'
+import type { Automation, Bot, GuideRole, Org, Role } from './protocol'
 import type { Launch } from './orcastate'
 
 export type RawBot = { id: string; name: string; agent: string; paused?: boolean; specialty?: string; linked?: string[]; server?: { name: string; on: string } | null }
@@ -25,10 +25,13 @@ export function setupEffort(setup: AgentSetup | null | undefined): string | null
 /** storage `botRecords`: HOM이 적용한 봇 모델·강도. 봇 id는 컴퓨터마다 달라 이름으로 기록함 */
 export type BotRecords = { version: 1; bots: Record<string, { model: string | null; effort: string | null; at: number }> }
 
-export function roleOf(name: string): Role {
-  if (name.includes('비서실장')) return '비서실장'
-  if (name.includes('팀장')) return '팀장'
-  return '그 밖'
+/**
+ * 직책. 봇 이름은 보지 않고 플러그인이 SOUL.md에 넣은 사무실 지침 구간(soul.ts guideRoleOf)으로 정한다(0.9.5).
+ * 지침 구간이 없거나 깨졌으면 그 밖. SOUL.md를 읽지 못했으면(undefined) null
+ */
+export function roleFromGuide(guide: GuideRole | 'broken' | null | undefined): Role | null {
+  if (guide === undefined) return null
+  return guide === '비서실장' || guide === '팀장' ? guide : '그 밖'
 }
 
 export function automationAgent(raw: RawAutomation): string | null {
@@ -94,7 +97,8 @@ export function buildOrg(
   rawAutos: RawAutomation[],
   records: BotRecords | null,
   now: number,
-  launches: Map<string, Launch> | null = null
+  launches: Map<string, Launch> | null = null,
+  guides: Map<string, GuideRole | 'broken' | null> = new Map()
 ): Org {
   const bots: Bot[] = rawBots.map((raw) => {
     const record = botModel(raw.id, raw.name, launches, records)
@@ -102,7 +106,7 @@ export function buildOrg(
       id: raw.id,
       name: raw.name,
       agent: raw.agent,
-      role: roleOf(raw.name),
+      role: roleFromGuide(guides.get(raw.id)),
       model: record?.model ?? null,
       effort: record?.effort ?? null,
       paused: raw.paused === true,

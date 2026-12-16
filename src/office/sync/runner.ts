@@ -93,8 +93,7 @@ export async function syncOnce(deps: RunnerDeps, options: SyncOptions = {}): Pro
 
     // 올리기: 적용한 뒤 이 컴퓨터 상태 그대로. 지난번과 같고 저장 위치에 자기 칸이 있으면 쓰지 않음
     const local = await deps.readLocal(deps.config)
-    const remotePairs = remotes.flatMap((r) => Object.keys(r.manifest.bots))
-    const { paired } = pairBots(local.bots, deps.config, remotePairs)
+    const { paired } = pairBots(local.bots, deps.config)
     const built = buildManifest({ ...deps.me, at }, local, deps.config, paired, deps.state)
     if (built.fingerprint !== deps.state.lastPublished || !(await deps.store.hasMine(deps.me.id))) {
       await deps.store.publish(built.manifest, built.objects)

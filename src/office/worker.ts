@@ -29,7 +29,7 @@ import { choiceProblems, defaultChoices, recommendTarget, type BotChoice } from 
 import { scanFolders } from './folders'
 import { buildGuides } from './guides'
 import { baseEntry, perform } from './journal'
-import { buildOrg, botModel, roleOf, scheduleText, settleLaunches, setupEffort, setupModel, type BotRecords, type PendingSet, type RawAutomation, type RawBot } from './org'
+import { buildOrg, botModel, roleFromGuide, scheduleText, settleLaunches, setupEffort, setupModel, type BotRecords, type PendingSet, type RawAutomation, type RawBot } from './org'
 import { createOrcaState, type OrcaState } from './orcastate'
 import {
   buildRows,
@@ -315,7 +315,7 @@ export function activateWith(deps: Deps) {
         orca.storage.get('botRecords'),
         readLaunches()
       ])
-      return buildOrg(bots.bots ?? [], autos.automations ?? [], records as BotRecords | null, deps.now(), launches)
+      return buildOrg(bots.bots ?? [], autos.automations ?? [], records as BotRecords | null, deps.now(), launches, await readGuides(bots.bots ?? []))
     })
 
     orca.panels.handle('projects.read', () => readProjects())
@@ -386,6 +386,21 @@ export function activateWith(deps: Deps) {
 
     const readBots = async () => ((await deps.run(['bot', 'list'])) as { bots: RawBot[] }).bots ?? []
     const readAutos = async () => ((await deps.run(['automations', 'list'])) as { automations: RawAutomation[] }).automations ?? []
+    /** 0.9.5 이 컴퓨터 봇마다 SOUL.md의 사무실 지침 구간. 다른 컴퓨터 봇과 읽지 못한 봇은 넣지 않는다(직책을 모름) */
+    const readGuides = async (bots: RawBot[]) => {
+      const guides = new Map<string, GuideRole | 'broken' | null>()
+      await Promise.all(
+        bots
+          .filter((b) => !b.server)
+          .map(async (b) => {
+            try {
+              const home = await deps.soul.home(b.id)
+              if (home) guides.set(b.id, guideRoleOf(await deps.soul.read(join(home, 'SOUL.md'))))
+            } catch {}
+          })
+      )
+      return guides
+    }
 
     // ── 봇·자동화·새 폴더 미리보기 ─────────────────────────────
 
@@ -639,7 +654,7 @@ export function activateWith(deps: Deps) {
         id: bot.id,
         name,
         agent: bot.agent,
-        role: roleOf(name),
+        role: roleFromGuide(guideRoleOf(soul)),
         purpose: soulPurpose(soul) || bot.specialty || '',
         model: now.model,
         effort: now.effort,
@@ -1369,7 +1384,7 @@ export function activateWith(deps: Deps) {
       try {
         const [bots, autos, recs, launches] = await Promise.all([readBots(), readAutos(), records(), readLaunches()])
         const { policy } = await settings()
-        await deps.writeOrgFile(orgFileText(buildOrg(bots, autos, recs, deps.now(), launches), lastUsage, deps.now(), policy.notes))
+        await deps.writeOrgFile(orgFileText(buildOrg(bots, autos, recs, deps.now(), launches, await readGuides(bots)), lastUsage, deps.now(), policy.notes))
       } catch (error) {
         orca.log(`org.json을 쓰지 못함: ${error}`)
       }

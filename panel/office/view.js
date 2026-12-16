@@ -258,88 +258,84 @@ export function workerCount(workers, limit) {
 
 // ── 조직 탭 봇 카드 정렬(0.9.2). 화면 순서만 바꾸고 봇의 이름·설정은 건드리지 않는다 ──
 
-/** 정렬 기준. short는 단추에 보일 짧은 이름 */
+/**
+ * 정렬 기준(0.9.5). 이름·작업 상태마다 오름차순 ↑과 내림차순 ↓. short는 단추에 보일 짧은 이름
+ * 팀순·직책순은 뺐고, 0.9.4까지의 작업 상태순(작업 중·답 대기 …)은 바쁨·보통·한가함 순으로 바꿈
+ */
 export const ORG_SORTS = [
   { value: 'given', label: '기존 순서', short: '기존 순서' },
-  { value: 'team', label: '팀순', short: '팀순' },
-  { value: 'name', label: '이름순', short: '이름순' },
-  { value: 'role', label: '직책순', short: '직책순' },
-  { value: 'status', label: '작업 상태순', short: '상태순' }
+  { value: 'name-asc', label: '이름 ↑ 오름차순', short: '이름 ↑' },
+  { value: 'name-desc', label: '이름 ↓ 내림차순', short: '이름 ↓' },
+  { value: 'load-asc', label: '작업 상태 ↑ 바쁨부터', short: '작업 상태 ↑' },
+  { value: 'load-desc', label: '작업 상태 ↓ 한가함부터', short: '작업 상태 ↓' }
 ]
 
-/** 작업 상태. 이 순서로 놓는다 */
-export const BOT_STATES = [
-  { value: 'working', label: '작업 중' },
-  { value: 'asking', label: '답 대기' },
-  { value: 'waiting', label: '선행 대기' },
-  { value: 'planned', label: '시작 전' },
-  { value: 'idle', label: '쉬는 중' },
-  { value: 'paused', label: '멈춤' },
-  { value: 'unknown', label: '상태 모름' }
-]
+/** 0.9.4까지 저장된 값. 팀순·이름순·직책순은 이름 오름차순, 작업 상태순은 작업 상태 오름차순 */
+const OLD_SORTS = { team: 'name-asc', name: 'name-asc', role: 'name-asc', status: 'load-asc' }
 
 /** 저장된 값이 모르는 것이면 기존 순서 */
-export const orgSortOf = (value) => (ORG_SORTS.some((s) => s.value === value) ? value : 'given')
+export const orgSortOf = (value) => OLD_SORTS[value] ?? (ORG_SORTS.some((s) => s.value === value) ? value : 'given')
 
-const TEAM = /^\[(\d+)팀\]/
-/** 이름 앞 말머리([1팀], [본부] 등)를 뺀 이름 */
-export const bareName = (name) => String(name).replace(/^\[[^\]]*\]\s*/, '')
-const ROLE_RANK = { 비서실장: 0, 팀장: 1 }
+/** 조직도 봇 카드 왼쪽 위 라벨(0.9.5) */
+export const BOT_LOADS = [
+  { value: 'busy', label: '바쁨' },
+  { value: 'normal', label: '보통' },
+  { value: 'idle', label: '한가함' }
+]
 
 /**
- * 작업 현황 자료(board.read)에서 봇 id마다 작업 상태. 자료가 없으면 모두 「상태 모름」
- * - 한 봇에 일이 여럿이면 작업 중 > 답 대기 > 선행 대기 > 시작 전
- * - 일이 없으면 쉬는 중(멈춘 봇은 멈춤). 그 컴퓨터가 연결되지 않았거나 대화를 다 읽지 못했으면 상태 모름
- * @param {{ open: { status: string, labels: { botId: string | null } }[], waitingChats: { labels: { botId: string | null } }[], workingChats: { labels: { botId: string | null } }[], offline: { name: string }[], chatsUnread: string[] } | null} board
- * @param {{ id: string, paused: boolean, computer?: string | null }[]} bots
+ * 봇 id마다 바쁨·보통·한가함. 판단은 여기에만 둔다
+ * - 그 봇의 남은 항목에 일하는 워커(outcome running)가 하나라도 있으면 바쁨
+ * - 일하는 워커는 없고 진행 중(in_progress) 항목만 있으면 보통
+ * - 둘 다 없으면 한가함(주인 확인 필요·기다림·시작 전 항목만 있어도 한가함)
+ * 작업 현황 자료가 없거나 그 봇의 컴퓨터가 연결되지 않아 읽지 못했으면 그 봇은 넣지 않는다(라벨을 그리지 않음)
+ * @param {{ open: { status: string, labels: { botId: string | null }, workers?: { outcome: string }[] }[], offline: { name: string }[] } | null} board
+ * @param {{ id: string, computer?: string | null }[]} bots
  * @returns {Map<string, string>}
  */
-export function botStates(board, bots) {
-  const states = new Map()
-  if (!board) {
-    for (const b of bots) states.set(b.id, 'unknown')
-    return states
+export function botLoads(board, bots) {
+  const loads = new Map()
+  if (!board) return loads
+  const working = new Set()
+  const going = new Set()
+  for (const task of board.open ?? []) {
+    const id = task.labels?.botId
+    if (!id) continue
+    if ((task.workers ?? []).some((w) => w.outcome === 'running')) working.add(id)
+    if (task.status === 'in_progress') going.add(id)
   }
-  const rank = (value) => BOT_STATES.findIndex((s) => s.value === value)
-  const found = new Map()
-  const mark = (id, value) => {
-    if (id && (!found.has(id) || rank(value) < rank(found.get(id)))) found.set(id, value)
-  }
-  const BY_STATUS = { in_progress: 'working', needs_you: 'asking', waiting: 'waiting', planned: 'planned' }
-  for (const task of board.open ?? []) mark(task.labels?.botId, BY_STATUS[task.status] ?? 'planned')
-  for (const chat of board.workingChats ?? []) mark(chat.labels?.botId, 'working')
-  for (const chat of board.waitingChats ?? []) mark(chat.labels?.botId, 'asking')
   const offline = new Set((board.offline ?? []).map((o) => o.name))
-  const unread = new Set(board.chatsUnread ?? [])
   for (const b of bots) {
-    if (found.has(b.id)) states.set(b.id, found.get(b.id))
-    else if ((b.computer && offline.has(b.computer)) || unread.has(b.computer ?? '이 컴퓨터')) states.set(b.id, 'unknown')
-    else states.set(b.id, b.paused ? 'paused' : 'idle')
+    if (b.computer && offline.has(b.computer)) continue
+    loads.set(b.id, working.has(b.id) ? 'busy' : going.has(b.id) ? 'normal' : 'idle')
   }
-  return states
+  return loads
 }
 
 /**
- * 정렬한 새 목록. 순위가 같으면 말머리 뺀 이름, 전체 이름, id 순이라 누를 때마다 흔들리지 않는다
- * @template {{ id: string, name: string, role: string }} T
- * @param {T[]} bots @param {string} sort @param {Map<string, string>} states
+ * 정렬한 새 목록
+ * - 이름은 봇 이름 전체 문자열을 그대로 비교한다. 같으면 id 순이라 누를 때마다 흔들리지 않는다
+ * - 작업 상태는 글자가 아니라 BOT_LOADS 순서(바쁨·보통·한가함)로 놓는다. 내림차순은 그 반대
+ * - 라벨이 없는 봇(상태를 읽지 못함)은 어느 방향이든 맨 뒤, 상태가 같으면 이름 오름차순
+ * @template {{ id: string, name: string }} T
+ * @param {T[]} bots @param {string} sort @param {Map<string, string>} loads botLoads의 값
  * @returns {T[]}
  */
-export function sortBots(bots, sort, states = new Map()) {
-  if (orgSortOf(sort) === 'given') return [...bots]
-  const team = (b) => {
-    const m = TEAM.exec(b.name)
-    return m ? Number(m[1]) : Infinity
+export function sortBots(bots, sort, loads = new Map()) {
+  sort = orgSortOf(sort)
+  if (sort === 'given') return [...bots]
+  const byName = (a, b) => a.name.localeCompare(b.name, 'ko') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  if (sort === 'name-asc') return [...bots].sort(byName)
+  if (sort === 'name-desc') return [...bots].sort((a, b) => byName(b, a))
+  const down = sort === 'load-desc'
+  const rank = (b) => {
+    const at = BOT_LOADS.findIndex((s) => s.value === loads.get(b.id))
+    if (at < 0) return Infinity
+    return down ? BOT_LOADS.length - 1 - at : at
   }
-  const key = {
-    team,
-    name: () => 0,
-    role: (b) => ROLE_RANK[b.role] ?? 2,
-    status: (b) => {
-      const at = BOT_STATES.findIndex((s) => s.value === (states.get(b.id) ?? 'unknown'))
-      return at < 0 ? BOT_STATES.length : at
-    }
-  }[sort]
-  const byName = (a, b) => bareName(a.name).localeCompare(bareName(b.name), 'ko') || a.name.localeCompare(b.name, 'ko') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-  return [...bots].sort((a, b) => key(a) - key(b) || byName(a, b))
+  return [...bots].sort((a, b) => {
+    const ra = rank(a)
+    const rb = rank(b)
+    return ra === rb ? byName(a, b) : ra < rb ? -1 : 1
+  })
 }

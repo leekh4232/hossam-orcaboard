@@ -118,7 +118,8 @@ test('등록 해제: setup-delete --force만 부르고 파일을 지우는 명�
 test('조직·사용량·지침 복사', async () => {
   const { worker, copied } = await start()
   const org = await worker.request('org.read')
-  assert.deepEqual(org.bots.map((b) => b.role), ['비서실장', '팀장'])
+  // 0.9.5 직책은 이름이 아니라 SOUL.md 지침 구간으로 정함. 홈을 찾지 못한 봇(b1)은 모름, 지침이 없는 봇은 그 밖
+  assert.deepEqual(org.bots.map((b) => b.role), [null, '그 밖'])
   const usage = await worker.request('office.usage.read')
   assert.equal(usage.workers, 1)
   // 워커 기준을 고르지 않았으면 기본 0(제한 없음)이다(0.8.6)
@@ -455,7 +456,7 @@ test('0.6.0 재현: bot set 직후 Orca 저장소가 아직 이전 값이어도 
   const d = await worker.request('bot.read', { bot: '개발팀장' })
   assert.deepEqual([d.model, d.effort, d.guide], ['claude-sonnet-5-5', 'low', '팀장'])
   const card = (await worker.request('org.read')).bots.find((b) => b.name === '개발팀장')!
-  assert.deepEqual([card.model, card.effort], ['claude-sonnet-5-5', 'low'])
+  assert.deepEqual([card.model, card.effort, card.role, d.role], ['claude-sonnet-5-5', 'low', '팀장', '팀장'])
   // 저장소가 따라오면 그 값을 그대로 씀. 그 뒤 Orca에서 다른 값으로 바꾸면 그 값을 믿음
   db = new Map([['b2', { model: 'claude-sonnet-5-5', effort: 'low' }]])
   assert.equal((await worker.request('bot.read', { bot: '개발팀장' })).model, 'claude-sonnet-5-5')
@@ -646,14 +647,14 @@ async function teamBackup(worker: Worker, fs: Awaited<ReturnType<typeof start>>[
 const choose = (restore: { bots: { source: string }[] }, picks: Record<string, { mode: 'append' | 'overwrite' | 'new' | 'skip'; target?: string; newName?: string }>) =>
   restore.bots.map((b) => ({ source: b.source, mode: picks[b.source]?.mode ?? ('skip' as const), target: picks[b.source]?.target ?? null, newName: picks[b.source]?.newName ?? null }))
 
-test('0.9.0 복구: 말머리가 다른 컴퓨터의 봇을 추천하되 확인 전에는 적용하지 않고, 이어쓰기를 두 번 해도 중복이 없음', async () => {
+test('0.9.0 복구: 이름이 다른 컴퓨터의 봇은 추천하지 않고 주인이 고르며, 확인 전에는 적용하지 않고, 이어쓰기를 두 번 해도 중복이 없음', async () => {
   const { worker, files, fs } = await start()
   const dir = await teamBackup(worker, fs, { 'SOUL.md': '# [1팀] 개발팀장\n\n1팀 글\n', 'MEMORY.md': '# Memory\n- 첫 사실\n- 1팀 사실\n', 'memory/note.md': '1팀 메모\n' })
   files.set(`${HOME1}/memory/note.md`, '2팀 메모\n')
   const restore = await worker.request('backup.inspect', { path: dir })
   const dev = restore.bots.find((b) => b.source === '[1팀] 개발팀장')!
-  // 이름이 같은 봇이 없어 말머리를 뺀 이름이 같은 봇을 추천함. 추천일 뿐 확인 전에는 적용하지 않음
-  assert.deepEqual([dev.recommended, dev.mode, dev.target, restore.confirmed], ['개발팀장', 'append', '개발팀장', false])
+  // 0.9.5 이름이 똑같은 봇이 없어 추천하지 않음(이름을 잘라 맞추지 않음). 확인 전에는 적용하지 않음
+  assert.deepEqual([dev.recommended, dev.mode, dev.target, restore.confirmed], [null, 'skip', null, false])
   await assert.rejects(worker.request('backup.apply', { planId: restore.id, keys: restore.items.filter((i) => i.selectable).map((i) => i.key) }), /봇 선택 확인/)
 
   const once = async () => {

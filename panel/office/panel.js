@@ -10,8 +10,8 @@ import {
   editOf,
   memoryLines,
   restoreDraft,
-  botStates,
-  BOT_STATES,
+  botLoads,
+  BOT_LOADS,
   ORG_SORTS,
   orgSortOf,
   sortBots,
@@ -179,7 +179,7 @@ async function loadAvatars(bots) {
 setInterval(() => {
   if (state.tab === 'org' && state.view === 'list' && state.org && !document.hidden) {
     void loadAvatars(state.org.bots)
-    if (state.orgSort === 'status') void loadBoard()
+    void loadBoard()
   }
 }, AVATAR_EVERY_MS)
 
@@ -256,7 +256,7 @@ const loaders = {
   org: async () => {
     await Promise.all([load('org', () => orca.plugin.request('org.read')), state.models ? null : load('models', () => orca.plugin.request('models.read', { refresh: false }, LONG))])
     if (state.org) void loadAvatars(state.org.bots)
-    if (state.orgSort === 'status') void loadBoard()
+    void loadBoard()
   },
   projects: () => load('projects', () => orca.plugin.request('projects.read', undefined, MID)),
   workers: () => Promise.all([load('usage', () => orca.plugin.request('office.usage.read')), load('cleanup', () => orca.plugin.request('cleanup.read', undefined, MID))]),
@@ -305,7 +305,7 @@ function openTab(id) {
 
 // ── 조직 ─────────────────────────────────────────────────
 
-const stateText = (value) => BOT_STATES.find((s) => s.value === value)?.label ?? '상태 모름'
+const loadText = (value) => BOT_LOADS.find((s) => s.value === value)?.label ?? ''
 
 /** 「정렬」 단추와 기준 목록. 단추에 지금 기준이 보인다(0.9.2) */
 function sortMenu() {
@@ -341,10 +341,10 @@ function pickSort(value) {
   state.orgSort = orgSortOf(value)
   orca.storage.set('orgSort', state.orgSort).catch(() => undefined)
   draw()
-  if (state.orgSort === 'status') void loadBoard()
+  if (state.orgSort.startsWith('load')) void loadBoard()
 }
 
-/** 작업 상태순일 때만 작업 현황을 읽는다. 1분 안에 받은 것이 있으면 그것을 씀. 읽지 못하면 앞의 것을 두고, 없으면 모두 「상태 모름」 */
+/** 봇 카드의 바쁨·보통·한가함(0.9.5)과 작업 상태순에 쓸 작업 현황을 읽는다. 1분 안에 받은 것이 있으면 그것을 씀. 읽지 못하면 앞의 것을 두고, 없으면 모두 「상태 모름」 */
 let boardLoading = false
 async function loadBoard() {
   if (boardLoading || Date.now() - state.boardAt < 60_000) return
@@ -365,7 +365,7 @@ window.addEventListener('board:read', (ev) => {
 function orgList() {
   const org = state.org
   if (!org) return el('p', { class: 'muted' }, '읽는 중')
-  const states = botStates(state.board, org.bots)
+  const loads = botLoads(state.board, org.bots)
   return el(
     'div',
     {},
@@ -373,13 +373,14 @@ function orgList() {
     el(
       'div',
       { class: 'cards' },
-      sortBots(org.bots, state.orgSort, states).map((b) =>
+      sortBots(org.bots, state.orgSort, loads).map((b) =>
         el(
           'button',
           { type: 'button', class: 'card', onClick: () => openBot(b.name), 'aria-label': `${b.name} 설정` },
+          loads.has(b.id) ? el('span', { class: `load load-${loads.get(b.id)}` }, loadText(loads.get(b.id))) : null,
           avatar(b.name, 'lg', b.id),
           el('span', { class: 'name' }, b.paused ? `${b.name} (멈춤)` : b.name),
-          el('span', { class: 'badges' }, el('span', { class: 'badge' }, roleText(b.role)), state.orgSort === 'status' ? el('span', { class: `badge state-${states.get(b.id)}` }, stateText(states.get(b.id))) : null),
+          el('span', { class: 'badges' }, b.role ? el('span', { class: 'badge' }, roleText(b.role)) : null),
           b.purpose ? el('span', { class: 'purpose' }, b.purpose) : null,
           el('span', { class: 'small muted' }, modelLine(b))
         )
@@ -596,7 +597,7 @@ function botView() {
         'div',
         { style: 'flex:1;min-width:0' },
         el('div', { class: 'name' }, d.name),
-        el('div', { class: 'row small' }, el('span', { class: 'badge' }, roleText(d.role)), el('span', { class: 'badge' }, d.agent), d.paused ? el('span', { class: 'badge warn' }, '일시 정지') : null)
+        el('div', { class: 'row small' }, d.role ? el('span', { class: 'badge' }, roleText(d.role)) : null, el('span', { class: 'badge' }, d.agent), d.paused ? el('span', { class: 'badge warn' }, '일시 정지') : null)
       ),
       button('Orca에서 열기 ↗', () => openInOrca(d), { title: 'Orca에서 이 봇의 Home 대화를 엽니다. 봇 설정은 그 화면의 봇 메뉴에 있습니다' })
     ),
@@ -951,7 +952,7 @@ function botChoicePart(rp) {
     'div',
     { class: 'box bot-choices' },
     el('strong', {}, '봇마다 처리 방법'),
-    el('p', { class: 'small muted' }, '이어쓰기: 이 컴퓨터 봇의 이름·설정·SOUL.md는 두고 없는 기억 줄과 파일만 더함. 덮어쓰기: 이름은 두고 설정·SOUL.md·기억을 백업 내용으로 바꿈. 새 봇 만들기: Orca에서 봇을 만든 뒤 덮어쓰기로 이어 줌. 추천은 이름이 같거나 말머리를 뺀 이름이 같은 봇입니다.'),
+    el('p', { class: 'small muted' }, '이어쓰기: 이 컴퓨터 봇의 이름·설정·SOUL.md는 두고 없는 기억 줄과 파일만 더함. 덮어쓰기: 이름은 두고 설정·SOUL.md·기억을 백업 내용으로 바꿈. 새 봇 만들기: Orca에서 봇을 만든 뒤 덮어쓰기로 이어 줌. 추천은 이름이 똑같은 봇입니다.'),
     rp.bots.map((b) => {
       const c = choices.find((x) => x.source === b.source) ?? { mode: 'skip', target: null, newName: null }
       const needsTarget = c.mode === 'append' || c.mode === 'overwrite'
@@ -1364,12 +1365,12 @@ function syncView() {
         )
       )
     : null
-  // 봇 짝: 말머리를 뺀 이름으로 저절로 맞추고, 바꾸면 봇 id로 기억함(이름이 바뀌어도 이어짐)
+  // 봇 짝: 이름이 똑같은 봇끼리 저절로 맞추고, 바꾸면 봇 id로 기억함(이름이 바뀌어도 이어짐)
   const pairs = el(
     'section',
     { class: 'box' },
     el('h3', {}, '봇 짝'),
-    el('p', { class: 'small muted' }, '다른 컴퓨터의 같은 봇과 짝을 짓습니다. 저절로는 맨 앞 말머리 [...]를 뺀 이름으로 맞춥니다.'),
+    el('p', { class: 'small muted' }, '다른 컴퓨터의 같은 봇과 짝을 짓습니다. 저절로는 이름이 똑같은 봇끼리 맞춥니다. 이름이 다르면 짝 이름을 골라 주세요.'),
     table(
       [{ key: 'name', label: '이 컴퓨터 봇' }, { key: 'pair', label: '짝 이름' }],
       v.bots.map((b) => ({

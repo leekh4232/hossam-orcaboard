@@ -10,7 +10,8 @@ export type Bot = {
   id: string
   name: string
   agent: string
-  role: Role
+  /** 0.9.5 이름이 아니라 SOUL.md의 사무실 지침 구간으로 정함(org.ts roleFromGuide). 읽지 못한 봇(다른 컴퓨터 봇 등)은 null */
+  role: Role | null
   /** Orca가 저장한 실제 값(profile-state.db). null이면 Orca 기본값. 읽지 못하면 HOM 기록 */
   model: string | null
   effort: string | null
@@ -320,7 +321,7 @@ export type RestorePlan = {
 export type RestoreBot = {
   source: string
   agent: string
-  /** 추천 대상(이름이 같거나 말머리를 뺀 이름이 같은 봇이 하나일 때) */
+  /** 추천 대상(이름이 똑같은 봇이 있을 때) */
   recommended: string | null
   mode: 'append' | 'overwrite' | 'new' | 'skip'
   target: string | null
@@ -338,7 +339,7 @@ export type BotDetail = {
   id: string
   name: string
   agent: string
-  role: Role
+  role: Role | null
   purpose: string
   model: string | null
   effort: string | null
@@ -464,7 +465,7 @@ declare module 'orca' {
     'sync.read': { input: undefined; output: SyncView | null }
     'sync.setLocation': { input: { location: Location | null }; output: SyncView }
     'sync.setCategories': { input: { categories: SyncConfig['categories'] }; output: SyncView }
-    /** auto면 저절로(말머리를 뺀 이름), 아니면 pair(null: 동기화하지 않음) */
+    /** auto면 저절로(봇 이름 그대로), 아니면 pair(null: 동기화하지 않음) */
     'sync.setPair': { input: { botId: string; pair: string | null; auto: boolean }; output: SyncView }
     'sync.setLocalOnly': { input: { key: string; lines: string[] }; output: SyncView }
     'sync.now': { input: { massOk?: boolean }; output: SyncView }

@@ -9,7 +9,7 @@ import { hashBytes, toBytes, toText } from '../backupfs'
 import type { Run } from '../cli'
 import type { RestoreStep } from '../protocol'
 import { memoryFs } from '../testdata'
-import { botKey, emptyConfig, planSync, type LocalBot, type SyncConfig, type SyncState } from './engine'
+import { botKey, emptyConfig, pairBots, planSync, type LocalBot, type SyncConfig, type SyncState } from './engine'
 import { merge3, mergeMemory } from './merge'
 import { applyChanges, readBotFiles, syncOnce, type SyncOptions } from './runner'
 import { DriveStore, FolderStore, GitStore, nodeStoreFs, parseManifest, privateRefusal, unpackSnapshot, validRepo, validSha, type StoreFs, type SyncStore, type Tool } from './store'
@@ -33,7 +33,8 @@ function memoryStoreFs() {
 
 // ── 가상 컴퓨터 ──────────────────────────────────────────────
 
-type BotSpec = { id: string; name: string; folder: string; files: Record<string, string> }
+/** pair: 주인이 동기화 탭에서 고른 짝 이름(0.9.5부터 이름이 다르면 저절로 짝짓지 않음) */
+type BotSpec = { id: string; name: string; folder: string; files: Record<string, string>; pair?: string }
 
 function computer(id: string, name: string, bots: BotSpec[], shared: ReturnType<typeof memoryStoreFs>) {
   const root = `/${id}`
@@ -64,7 +65,7 @@ function computer(id: string, name: string, bots: BotSpec[], shared: ReturnType<
     fs,
     calls,
     botsDir,
-    config: emptyConfig() as SyncConfig,
+    config: { ...emptyConfig(), pairs: Object.fromEntries(bots.filter((b) => b.pair).map((b) => [b.id, b.pair as string])) } as SyncConfig,
     state: { version: 1, computerId: id, bases: {}, lastPublished: null } as SyncState,
     steps: [] as RestoreStep[],
     store: new FolderStore('시험 폴더', '/shared', shared.fs, async () => true) as SyncStore,
@@ -140,7 +141,8 @@ async function pairUp(aBots: BotSpec[], bBots: BotSpec[]) {
   return { shared, a, b }
 }
 
-const dev = (tag: string, id: string, files: Record<string, string>): BotSpec => ({ id, name: `[${tag}] 개발팀장`, folder: `dev-${id}`, files })
+// 두 컴퓨터의 이름이 달라 주인이 같은 짝 이름을 고른 봇
+const dev = (tag: string, id: string, files: Record<string, string>): BotSpec => ({ id, name: `[${tag}] 개발팀장`, folder: `dev-${id}`, files, pair: '개발팀장' })
 
 // ── 합치기 규칙 ──────────────────────────────────────────────
 
@@ -154,7 +156,7 @@ test('세 방향 합치기: 겹치지 않으면 합치고, 같은 곳을 다르�
 
 // ── 가상 컴퓨터 ──────────────────────────────────────────────
 
-test('처음 맞추기는 차이를 보여 주고 확인 전에는 바꾸지 않으며, 말머리가 달라도 짝을 맞춘다', async () => {
+test('처음 맞추기는 차이를 보여 주고 확인 전에는 바꾸지 않으며, 이름이 달라도 고른 짝으로 맞춘다', async () => {
   const shared = memoryStoreFs()
   const a = computer('mac-aaaa', 'macbook', [dev('2팀', 'a1', { 'SOUL.md': '나는 [2팀] 개발팀장이다.\n규칙 1\n', 'MEMORY.md': '- 공통\n- 맥북에서 배움\n' })], shared)
   const b = computer('stu-bbbb', 'home-studio', [dev('1팀', 'b1', { 'SOUL.md': '나는 [1팀] 개발팀장이다.\n규칙 1\n', 'MEMORY.md': '- 공통\n- 스튜디오에서 배움\n' })], shared)
@@ -341,8 +343,12 @@ test('짝은 봇 id로 기억해 이름이 바뀌어도 이어지고, 두 봇이
   const config = { ...emptyConfig(), pairs: { a1: '개발팀장' } }
   const plan = planSync({ local: { bots: [bot('a1', '[2팀] 새 이름')], guides: null }, config, state: { version: 1, computerId: 'm', bases: {}, lastPublished: null }, remotes: [], base: () => null })
   assert.deepEqual(plan.problems, [])
-  const clash = planSync({ local: { bots: [bot('a1', '[2팀] 개발팀장'), bot('a2', '[3팀] 개발팀장')], guides: null }, config: emptyConfig(), state: { version: 1, computerId: 'm', bases: {}, lastPublished: null }, remotes: [], base: () => null })
+  const clash = planSync({ local: { bots: [bot('a1', '[2팀] 개발팀장'), bot('a2', '[3팀] 개발팀장')], guides: null }, config: { ...emptyConfig(), pairs: { a1: '개발팀장', a2: '개발팀장' } }, state: { version: 1, computerId: 'm', bases: {}, lastPublished: null }, remotes: [], base: () => null })
   assert.equal(clash.problems.length, 1)
+  // 0.9.5 고르지 않으면 이름 그대로가 짝 이름이라, 이름을 잘라 같은 짝으로 묶지 않는다
+  const apart = planSync({ local: { bots: [bot('a1', '[2팀] 개발팀장'), bot('a2', '[3팀] 개발팀장')], guides: null }, config: emptyConfig(), state: { version: 1, computerId: 'm', bases: {}, lastPublished: null }, remotes: [], base: () => null })
+  assert.deepEqual(apart.problems, [])
+  assert.deepEqual([...pairBots([bot('a1', '[2팀] 개발팀장')], emptyConfig()).paired.keys()], ['[2팀] 개발팀장'])
 })
 
 // ── 저장 위치 ────────────────────────────────────────────────

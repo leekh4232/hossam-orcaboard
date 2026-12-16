@@ -1,21 +1,11 @@
 // 0.9.0 다른 컴퓨터의 봇과 이 컴퓨터의 봇을 짝짓는다. 복구 대상 고르기와 동기화가 함께 쓴다.
-// 두 컴퓨터의 봇 이름은 맨 앞 말머리만 다를 수 있다(예: `[1팀] 개발팀장`과 `[2팀] 개발팀장`).
-
-/** 맨 앞 말머리 `[...]`를 뺀 이름 */
-export function stripTag(name: string): string {
-  return name.replace(/^\s*\[[^\]]*\]\s*/, '').trim()
-}
+// 0.9.5부터 이름을 잘라 비교하지 않는다. 이름이 다른 봇은 주인이 직접 고른다.
 
 /**
- * 추천 대상. 이름이 똑같은 봇이 먼저, 없으면 말머리를 뺀 이름이 같은 봇.
- * 후보가 둘 이상이면 고르지 않는다(null). 추천일 뿐 주인이 확인해야 실행한다
+ * 추천 대상. 이름이 똑같은 봇만. 없으면 고르지 않는다(null). 추천일 뿐 주인이 확인해야 실행한다
  */
 export function recommendTarget(source: string, localNames: string[]): string | null {
-  if (localNames.includes(source)) return source
-  const bare = stripTag(source)
-  if (!bare) return null
-  const found = localNames.filter((name) => stripTag(name) === bare)
-  return found.length === 1 ? found[0] : null
+  return localNames.includes(source) ? source : null
 }
 
 export type BotMode = 'append' | 'overwrite' | 'new' | 'skip'

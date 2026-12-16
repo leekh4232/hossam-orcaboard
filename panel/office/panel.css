@@ -140,16 +140,6 @@
   justify-content: center;
   gap: 4px;
 }
-#office-root .badge.state-working {
-  border-color: var(--ok);
-  color: var(--ok);
-}
-#office-root .badge.state-asking {
-  border-color: var(--warn-line);
-}
-#office-root .badge.state-unknown {
-  color: var(--orca-muted-foreground);
-}
 nav#tabs {
   display: flex;
   gap: 2px;
@@ -208,6 +198,31 @@ nav#tabs button[aria-selected='true'] {
   border: 1px solid var(--orca-border);
   border-radius: 12px;
   background: var(--orca-card);
+}
+/* 0.9.5 왼쪽 위 바쁨·보통·한가함. 글자가 상태를 말하고 테두리·굵기는 거들기만 함 */
+#office-root .card {
+  position: relative;
+}
+#office-root .card .load {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--orca-border);
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--orca-foreground);
+  background: var(--orca-card);
+}
+#office-root .card .load-busy {
+  font-weight: 700;
+  border-color: var(--orca-foreground);
+}
+#office-root .card .load-idle {
+  color: var(--orca-muted-foreground);
+  border-style: dashed;
 }
 #office-root .card:hover {
   border-color: var(--orca-ring);

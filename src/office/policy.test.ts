@@ -1,12 +1,17 @@
 import { assert, test } from 'orca/testing'
-import { buildOrg, roleOf } from './org'
+import { buildOrg, roleFromGuide } from './org'
 import { parseProfile } from './profile'
 import { buildUsage, newAlerts, statusText } from './usage'
 
-test('역할: 이름으로 비서실장·팀장을 가름', () => {
-  assert.equal(roleOf('비서실장'), '비서실장')
-  assert.equal(roleOf('개발팀장'), '팀장')
-  assert.equal(roleOf('도우미'), '그 밖')
+test('역할: 이름은 보지 않고 SOUL.md 지침 구간으로 가름(0.9.5)', () => {
+  assert.equal(roleFromGuide('비서실장'), '비서실장')
+  assert.equal(roleFromGuide('팀장'), '팀장')
+  assert.equal(roleFromGuide(null), '그 밖')
+  assert.equal(roleFromGuide('broken'), '그 밖')
+  assert.equal(roleFromGuide(undefined), null)
+  // 이름에 「팀장」이 들어 있어도 지침 구간을 읽지 못했으면 모름
+  const org = buildOrg([{ id: 'b1', name: '개발팀장', agent: 'claude' }, { id: 'b2', name: '도우미', agent: 'claude' }], [], null, 10, null, new Map([['b2', '비서실장' as const]]))
+  assert.deepEqual(org.bots.map((b) => b.role), [null, '비서실장'])
 })
 
 test('조직: 어느 AI도 기준으로 삼지 않아 AI가 달라도 어긋남으로 세지 않음', () => {

@@ -10,7 +10,6 @@ import type { RestoreStep } from '../protocol'
 import { emptyConfig, pairBots, type Conflict, type FileChange, type LocalBot, type Location, type LocationKind, type Review, type ReviewChoice, type SyncConfig, type SyncState } from './engine'
 import { readBotFiles, syncOnce, type SyncComputer, type SyncResult } from './runner'
 import { DriveStore, FolderStore, GitStore, validRepo, validSha, type StoreFs, type SyncStore, type Tool } from './store'
-import { stripTag } from '../pairing'
 
 /** 5분마다 한 번, 파일이 바뀐 뒤 1분 잠잠하면 한 번 */
 export const SYNC_EVERY_MS = 5 * 60_000
@@ -203,7 +202,7 @@ export function createSyncService(deps: SyncServiceDeps) {
     const bots = (await deps.readBots()).filter((b) => b.home)
     const remotePairs = [...new Set((last?.computers ?? []).flatMap((x) => x.pairs ?? []))]
     const local = bots.map((b) => ({ id: b.id, name: b.name, home: b.home as string, files: new Map<string, Uint8Array>() }))
-    const { paired } = pairBots(local, c, remotePairs)
+    const { paired } = pairBots(local, c)
     const pairOf = new Map([...paired].map(([p, b]) => [b.id, p]))
     return {
       location: c.location,
@@ -225,7 +224,7 @@ export function createSyncService(deps: SyncServiceDeps) {
       oneSided: last?.plan?.oneSided ?? [],
       secrets: last?.plan?.secrets ?? 0,
       bots: bots.map((b) => ({ id: b.id, name: b.name, pair: b.id in c.pairs ? c.pairs[b.id] : (pairOf.get(b.id) ?? null), chosen: b.id in c.pairs })),
-      pairOptions: [...new Set([...remotePairs, ...bots.map((b) => stripTag(b.name) || b.name)])].sort(),
+      pairOptions: [...new Set([...remotePairs, ...bots.map((b) => b.name)])].sort(),
       localOnly: Object.entries(c.localOnly).map(([key, lines]) => ({ key, lines }))
     }
   }

@@ -20,7 +20,7 @@ export type SyncManifest = {
   plugin: string
   at: number
   categories: Categories
-  /** 짝 이름(말머리를 뺀 봇 이름) → 그 컴퓨터의 봇 이름과 파일(봇 홈 안 상대 경로 → sha256) */
+  /** 짝 이름(저절로면 봇 이름 그대로, 주인이 고른 짝 이름) → 그 컴퓨터의 봇 이름과 파일(봇 홈 안 상대 경로 → sha256) */
   bots: Record<string, { name: string; files: Record<string, string> }>
   /** 봇이 아닌 파일(guides.json) → sha256 */
   office: Record<string, string>

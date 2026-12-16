@@ -58,7 +58,7 @@
       <figure class="wrap">
         <picture>
           <source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="assets/panel-dark.webp" width="800" height="3878">
-          <source media="(max-width: 700px)" srcset="assets/panel-light.webp" width="800" height="3878">
+          <source media="(max-width: 700px)" srcset="assets/panel-light.webp" width="800" height="5474">
           <source media="(prefers-color-scheme: dark)" srcset="assets/main-dark.webp" width="2560" height="1600">
           <img class="shot" src="assets/main-light.webp" width="2560" height="1600" fetchpriority="high" alt="왼쪽은 책 검색에 저자 필터를 추가하는 작업의 타임라인, 오른쪽은 여러 봇의 진행률과 답을 기다리는 일을 모은 작업 현황 패널">
         </picture>
@@ -83,7 +83,7 @@
             <li><b>스킬</b>봇의 <code>skills/</code> 아래 파일</li>
             <li><b>맞추지 않는 것</b>봇 이름·모델·강도, 프로젝트, 자동화, 계정, AGENTS.md·CLAUDE.md·bot.json, 대화 기록. 봇을 만들거나 지우지 않고, 한쪽에만 있는 봇은 알리기만 함</li>
             <li><b>이 컴퓨터만</b>고른 줄과 비밀값처럼 보이는 줄은 올리지 않음. 표시는 동기화 설정에만 남음</li>
-            <li><b>봇 짝</b>말머리(<code>[1팀]</code> 등)를 뺀 이름으로 짝을 짓고, 후보가 여럿이면 직접 고름</li>
+            <li><b>봇 짝</b>이름이 똑같은 봇끼리 짝을 짓고, 이름이 다르면 직접 고름. 이름을 잘라 비교하지 않음</li>
           </ul>
         </div>
         <picture>
@@ -139,7 +139,7 @@
     </div>
     <picture class="board-shot">
       <source media="(prefers-color-scheme: dark)" srcset="assets/panel-dark.webp">
-      <img class="shot" src="assets/panel-light.webp" width="800" height="3878" loading="lazy" alt="작업 현황 패널. 맨 위에 이름·버전 줄과 작업 현황·사무실 관리 탭 줄이 있고, 전체 16단계 중 6단계가 끝났으며, 답을 기다리는 일 2개, AI와 계정별 남은 사용량, 흐름 보기 단추가 있는 남은 작업 목록이 있음. 독서 모임 안내문 작업은 먼저 끝나야 하는 책 검색 작업 아래에 들여 써서 이어져 있음">
+      <img class="shot" src="assets/panel-light.webp" width="800" height="5474" loading="lazy" alt="작업 현황 패널. 맨 위에 이름·버전 줄과 작업 현황·사무실 관리 탭 줄이 있고, 전체 27단계 중 6단계가 끝났으며, AI와 계정별 남은 사용량, 답을 기다리는 일 2개, 흐름 보기 단추가 있는 남은 작업 목록이 있음. 독서 모임 안내문 작업은 먼저 끝나야 하는 책 검색 작업 아래에 들여 써서 이어져 있음">
     </picture>
   </section>
 
@@ -202,7 +202,7 @@
     <div class="wrap answer-in">
       <div>
         <h2>내 답을 기다리는 일</h2>
-        <p class="lead">봇이 물어보고 멈춘 일을 맨 위에 모읍니다. 찾아다니지 않고 바로 답합니다.</p>
+        <p class="lead">봇이 물어보고 멈춘 일을 남은 작업 위에 모읍니다. 찾아다니지 않고 바로 답합니다.</p>
         <ol>
           <li><b>카드 누르기</b>맡은 봇의 대화가 열립니다. 항목 없이 묻는 대화면 그 대화입니다.</li>
           <li><b>답하기</b>그 자리에서 바로 답합니다. 답한 뒤 봇이 다시 물으면 「방금 다시 물음」과 앞 답 시각이 붙습니다.</li>
@@ -258,10 +258,10 @@
       <div class="tiles">
         <div class="tile">
           <h3>조직</h3>
-          <p>봇마다 그림, 역할(비서실장·팀장·봇), 하는 일, AI · 모델 / 추론 강도를 카드로 보입니다. 카드를 누르면 봇 상세가 열리고, 「자동화 N개 ›」에서 자동화의 AI를 바꿉니다. 「정렬」로 기존 순서·팀순·이름순·직책순·작업 상태순을 고릅니다.</p>
+          <p>봇마다 그림, 역할(봇 상세에서 고른 지침으로 정한 비서실장·팀장·봇), 하는 일, AI · 모델 / 추론 강도를 카드로 보입니다. 카드를 누르면 봇 상세가 열리고, 「자동화 N개 ›」에서 자동화의 AI를 바꿉니다. 카드 왼쪽 위에는 일하는 워커가 있으면 「바쁨」, 진행 중 항목만 있으면 「보통」, 둘 다 없으면 「한가함」이 붙습니다. 「정렬」로 기존 순서, 이름 ↑↓(이름 전체 비교), 작업 상태 ↑↓(바쁨·보통·한가함)를 고릅니다.</p>
           <picture>
             <source media="(prefers-color-scheme: dark)" srcset="assets/org-dark.webp">
-            <img class="shot" src="assets/org-light.webp" width="800" height="1178" loading="lazy" alt="조직 탭. 정렬과 봇 추가 단추 아래 봇 4개의 카드에 그림, 이름, 역할, 하는 일, AI와 모델과 추론 강도가 있고 아래에 자동화 3개 링크가 있음">
+            <img class="shot" src="assets/org-light.webp" width="800" height="1280" loading="lazy" alt="조직 탭. 정렬과 봇 추가 단추 아래 봇 4개의 카드가 있고, 카드마다 왼쪽 위에 바쁨·보통·한가함 라벨, 그림, 이름, 역할, 하는 일, AI와 모델과 추론 강도가 있으며 아래에 자동화 3개 링크가 있음">
           </picture>
         </div>
         <div class="tile">
@@ -298,7 +298,7 @@
         </div>
         <div class="tile">
           <h3>복구 대상 고르기</h3>
-          <p>이름이 같은 봇, 없으면 말머리를 뺀 이름이 같은 봇을 추천합니다. 후보가 둘 이상이면 비워 두고, 「봇 선택 확인」을 눌러야 적용합니다. 이어쓰기는 없는 줄과 파일만 더하고, 내용이 다른 메모는 다른 이름으로 나란히 둡니다. 두 봇이 같은 대상을 고르면 막습니다.</p>
+          <p>이름이 똑같은 봇을 추천하고, 없으면 비워 두어 직접 고릅니다. 「봇 선택 확인」을 눌러야 적용합니다. 이어쓰기는 없는 줄과 파일만 더하고, 내용이 다른 메모는 다른 이름으로 나란히 둡니다. 두 봇이 같은 대상을 고르면 막습니다.</p>
           <picture>
             <source media="(prefers-color-scheme: dark)" srcset="assets/restore-bots-dark.webp">
             <img class="shot" src="assets/restore-bots-light.webp" width="900" height="1922" loading="lazy" alt="봇마다 처리 방법 상자. 이어쓰기와 추천 대상, 덮어쓰기, 복구하지 않음, 봇 선택 확인 단추">

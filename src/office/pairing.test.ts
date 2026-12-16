@@ -1,18 +1,17 @@
 // 0.9.0 다른 컴퓨터 봇과의 짝(복구 대상·동기화)
 import { assert, test } from 'orca/testing'
-import { choiceProblems, defaultChoices, recommendTarget, renameSelf, stripTag } from './pairing'
+import { choiceProblems, defaultChoices, recommendTarget, renameSelf } from './pairing'
 
-test('말머리를 뺀 이름으로 짝을 추천하고, 같은 이름이 먼저이며, 후보가 둘이면 고르지 않음', () => {
-  assert.equal(stripTag('[1팀] 개발팀장'), '개발팀장')
-  assert.equal(stripTag('개발팀장'), '개발팀장')
-  const local = ['[2팀] 개발팀장', '[2팀] 교무팀장', '[1팀] 교무팀장']
-  assert.equal(recommendTarget('[1팀] 개발팀장', local), '[2팀] 개발팀장')
+test('이름이 똑같은 봇만 추천하고, 이름을 잘라 비교하지 않음(0.9.5)', () => {
+  const local = ['[2팀] 개발팀장', '[2팀] 교무팀장', '[1팀] 교무팀장', '기획ㅣ팀장']
+  assert.equal(recommendTarget('[1팀] 개발팀장', local), null)
   assert.equal(recommendTarget('[1팀] 교무팀장', local), '[1팀] 교무팀장')
   assert.equal(recommendTarget('[3팀] 교무팀장', local), null)
-  assert.equal(recommendTarget('비서실장', local), null)
-  assert.deepEqual(defaultChoices(['[1팀] 개발팀장', '비서실장'], local), [
-    { source: '[1팀] 개발팀장', mode: 'append', target: '[2팀] 개발팀장', newName: null },
-    { source: '비서실장', mode: 'skip', target: null, newName: null }
+  assert.equal(recommendTarget('기획', local), null)
+  assert.equal(recommendTarget('기획ㅣ팀장', local), '기획ㅣ팀장')
+  assert.deepEqual(defaultChoices(['[1팀] 개발팀장', '[1팀] 교무팀장'], local), [
+    { source: '[1팀] 개발팀장', mode: 'skip', target: null, newName: null },
+    { source: '[1팀] 교무팀장', mode: 'append', target: '[1팀] 교무팀장', newName: null }
   ])
 })
 

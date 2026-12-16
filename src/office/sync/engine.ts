@@ -7,10 +7,10 @@
 // - SOUL.md·guides.json·메모·스킬: 겹치지 않으면 줄 단위로 합치고, 겹치면 충돌(양쪽 모두 그대로 두고 주인이 고름)
 // - 파일 하나를 통째로 지우는 것은 옮기지 않음(지운 쪽은 지운 채, 이쪽은 그대로). 비었거나 통째로 없는 것은 「모두 지움」으로 보지 않음
 // - 「이 컴퓨터만」 줄과 비밀값처럼 보이는 줄은 올리지 않고, 합친 뒤 제자리에 다시 넣음
-// - 봇 자기 이름은 올릴 때 ⟦이 봇⟧으로 바꾸고 받을 때 이 컴퓨터의 봇 이름으로 되돌림(말머리가 달라도 이어짐)
+// - 봇 자기 이름은 올릴 때 ⟦이 봇⟧으로 바꾸고 받을 때 이 컴퓨터의 봇 이름으로 되돌림(짝을 고른 봇은 이름이 달라도 이어짐)
 import { normalizeEol } from '../backup'
 import { hashBytes, toBytes, toText } from '../backupfs'
-import { recommendTarget, renameSelf, stripTag } from '../pairing'
+import { renameSelf } from '../pairing'
 import type { DiffLine } from '../protocol'
 import { compactDiff, diffLines } from '../soul'
 import { hideLines, memoryLines, merge3, mergeMemory, restoreHidden, unionText, type Hidden } from './merge'
@@ -28,7 +28,7 @@ export type SyncConfig = {
   version: 1
   location: Location | null
   categories: Categories
-  /** 봇 id → 짝 이름(null: 동기화하지 않음). 없으면 저절로(말머리를 뺀 이름) */
+  /** 봇 id → 짝 이름(null: 동기화하지 않음). 없으면 저절로(봇 이름 그대로) */
   pairs: Record<string, string | null>
   /** 파일 키 → 「이 컴퓨터만」 줄(봇이 읽는 글에는 표시하지 않고 여기에만 둠) */
   localOnly: Record<string, string[]>
@@ -91,9 +91,8 @@ export function unview(shown: Uint8Array, hidden: Hidden[], selfName: string | n
   return toBytes(restoreHidden(text, hidden))
 }
 
-/** 봇 짝. 고른 값이 있으면 그것, 없으면 저쪽 짝 이름 가운데 이 봇을 추천하는 것, 그것도 없으면 말머리를 뺀 이름 */
-export function pairBots(bots: LocalBot[], config: SyncConfig, remotePairs: string[]): { paired: Map<string, LocalBot>; problems: string[]; skipped: string[] } {
-  const names = bots.map((b) => b.name)
+/** 봇 짝. 고른 값이 있으면 그것, 없으면 봇 이름 그대로(0.9.5부터 이름을 잘라 맞추지 않음) */
+export function pairBots(bots: LocalBot[], config: SyncConfig): { paired: Map<string, LocalBot>; problems: string[]; skipped: string[] } {
   const paired = new Map<string, LocalBot>()
   const problems: string[] = []
   const skipped: string[] = []
@@ -101,7 +100,7 @@ export function pairBots(bots: LocalBot[], config: SyncConfig, remotePairs: stri
   for (const bot of bots) {
     let pair: string | null
     if (bot.id in config.pairs) pair = config.pairs[bot.id]
-    else pair = remotePairs.find((p) => recommendTarget(p, names) === bot.name) ?? (stripTag(bot.name) || bot.name)
+    else pair = bot.name
     if (pair === null) {
       skipped.push(bot.name)
       continue
@@ -262,8 +261,7 @@ export const relOfKey = (key: string) => (key === GUIDES_KEY ? 'guides.json' : k
 
 export function planSync(input: SyncInput): SyncPlan {
   const { config, state } = input
-  const remotePairs = [...new Set(input.remotes.flatMap((r) => Object.keys(r.manifest.bots)))]
-  const { paired, problems } = pairBots(input.local.bots, config, remotePairs)
+  const { paired, problems } = pairBots(input.local.bots, config)
   const { slots, secrets } = localSlots(input.local, paired, config)
   const start = new Map([...slots].map(([k, s]) => [k, s.shown]))
   const work = new Map(start)

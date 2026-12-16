@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { bareName, botStates, orgSortOf, sortBots, afterSave, agoText, changedLabels, draftOf, editOf, memoryLines, restoreDraft, splitSoul, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, orNull, projectGuard, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle, workerCount } from './view.js'
+import { BOT_LOADS, ORG_SORTS, botLoads, orgSortOf, sortBots, afterSave, agoText, changedLabels, draftOf, editOf, memoryLines, restoreDraft, splitSoul, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, orNull, projectGuard, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle, workerCount } from './view.js'
 
 const CATALOG = {
   agents: {
@@ -119,59 +119,77 @@ test('일하는 워커 계기판: 기준 0이면 수만, 넘으면 warn', () => 
   assert.deepEqual(workerCount(4, 4), { text: '4개 / 기준 4개', warn: false })
 })
 
-// 조직 탭 정렬(0.9.2). 이 컴퓨터 봇과 연결된 컴퓨터(윈도우) 봇이 섞여 있음
+// 조직 탭 정렬(0.9.2, 0.9.5에 기준을 바꿈). 이 컴퓨터 봇과 연결된 컴퓨터(윈도우·맥) 봇이 섞여 있음.
+// 이름에 괄호가 있어도 자르지 않는다
 const SORT_BOTS = [
-  { id: 'r1', name: '[3팀] 기획', role: '그 밖', paused: false, computer: '윈도우' },
-  { id: 'l1', name: '비서실장', role: '비서실장', paused: false, computer: null },
-  { id: 'l2', name: '[1팀] 팀장', role: '팀장', paused: false, computer: null },
-  { id: 'r2', name: '[2팀] 디자인', role: '그 밖', paused: false, computer: '윈도우' },
-  { id: 'l3', name: '[1팀] 개발', role: '그 밖', paused: true, computer: null },
-  { id: 'l4', name: '[10팀] 가나', role: '그 밖', paused: false, computer: null },
-  { id: 'm1', name: '[2팀] 다라', role: '팀장', paused: false, computer: '맥' }
+  { id: 'r1', name: '[3팀] 기획', computer: '윈도우' },
+  { id: 'l1', name: '비서실장', computer: null },
+  { id: 'l2', name: '[1팀] 팀장', computer: null },
+  { id: 'r2', name: '[2팀] 디자인', computer: '윈도우' },
+  { id: 'l3', name: '[1팀] 개발', computer: null },
+  { id: 'l4', name: '[10팀] 가나', computer: null },
+  { id: 'm1', name: '[2팀] 다라', computer: '맥' }
 ]
 const names = (list) => list.map((b) => b.name)
+const w = (outcome) => ({ outcome })
+const LOAD_BOARD = {
+  open: [
+    // l1: 진행 중 항목에 일하는 워커
+    { status: 'in_progress', labels: { botId: 'l1' }, workers: [w('succeeded'), w('running')] },
+    // l2: 진행 중 항목이 있지만 워커는 끝남
+    { status: 'in_progress', labels: { botId: 'l2' }, workers: [w('succeeded')] },
+    // l3: 주인 확인 필요·기다림·시작 전만 있음
+    { status: 'needs_you', labels: { botId: 'l3' }, workers: [] },
+    { status: 'waiting', labels: { botId: 'l3' }, workers: [w('failed')] },
+    { status: 'planned', labels: { botId: 'l3' }, workers: [] },
+    // r1: 진행 중이 아닌 항목이어도 일하는 워커가 있으면 바쁨
+    { status: 'waiting', labels: { botId: 'r1' }, workers: [w('running')] },
+    { status: 'in_progress', labels: { botId: null }, workers: [w('running')] }
+  ],
+  waitingChats: [],
+  workingChats: [{ labels: { botId: 'l4' } }],
+  // 맥은 연결되지 않아 읽지 못함
+  offline: [{ name: '맥' }],
+  chatsUnread: ['윈도우']
+}
 
-test('정렬: 기존 순서는 그대로, 팀순은 말머리 숫자순이고 말머리 없는 봇은 맨 뒤', () => {
+test('봇 카드 라벨: 일하는 워커가 있으면 바쁨, 진행 중 항목만 있으면 보통, 둘 다 없으면 한가함, 읽지 못하면 넣지 않음', () => {
+  assert.deepEqual(BOT_LOADS.map((s) => s.label), ['바쁨', '보통', '한가함'])
+  const loads = botLoads(LOAD_BOARD, SORT_BOTS)
+  assert.deepEqual(Object.fromEntries(loads), { r1: 'busy', l1: 'busy', l2: 'normal', r2: 'idle', l3: 'idle', l4: 'idle' })
+  assert.equal(loads.has('m1'), false)
+  // 작업 현황을 읽지 못했으면 아무 봇에도 라벨이 없다
+  assert.equal(botLoads(null, SORT_BOTS).size, 0)
+})
+
+test('정렬: 기존 순서는 그대로, 0.9.4까지 저장된 팀순·이름순·직책순은 이름 ↑, 작업 상태순은 작업 상태 ↑', () => {
   assert.deepEqual(names(sortBots(SORT_BOTS, 'given')), names(SORT_BOTS))
-  assert.deepEqual(names(sortBots(SORT_BOTS, 'team')), ['[1팀] 개발', '[1팀] 팀장', '[2팀] 다라', '[2팀] 디자인', '[3팀] 기획', '[10팀] 가나', '비서실장'])
   // 원래 목록은 바꾸지 않는다
   assert.equal(SORT_BOTS[0].id, 'r1')
   assert.equal(orgSortOf('없는 값'), 'given')
-  assert.equal(orgSortOf('status'), 'status')
+  assert.deepEqual(['team', 'name', 'role', 'status'].map(orgSortOf), ['name-asc', 'name-asc', 'name-asc', 'load-asc'])
+  assert.deepEqual(names(sortBots(SORT_BOTS, 'team')), names(sortBots(SORT_BOTS, 'name-asc')))
+  assert.deepEqual(ORG_SORTS.map((s) => s.short), ['기존 순서', '이름 ↑', '이름 ↓', '작업 상태 ↑', '작업 상태 ↓'])
 })
 
-test('정렬: 이름순은 말머리를 뺀 가나다순, 직책순은 비서실장·팀장·그 밖', () => {
-  assert.equal(bareName('[1팀] 개발'), '개발')
-  assert.deepEqual(names(sortBots(SORT_BOTS, 'name')), ['[10팀] 가나', '[1팀] 개발', '[3팀] 기획', '[2팀] 다라', '[2팀] 디자인', '비서실장', '[1팀] 팀장'])
-  assert.deepEqual(names(sortBots(SORT_BOTS, 'role')), ['비서실장', '[2팀] 다라', '[1팀] 팀장', '[10팀] 가나', '[1팀] 개발', '[3팀] 기획', '[2팀] 디자인'])
+test('정렬: 이름은 이름 전체 문자열을 그대로 비교하고 ↓는 그 반대', () => {
+  const up = ['[10팀] 가나', '[1팀] 개발', '[1팀] 팀장', '[2팀] 다라', '[2팀] 디자인', '[3팀] 기획', '비서실장']
+  assert.deepEqual(names(sortBots(SORT_BOTS, 'name-asc')), up)
+  assert.deepEqual(names(sortBots(SORT_BOTS, 'name-desc')), [...up].reverse())
+  // 괄호 안을 떼면 「가나」가 앞이지만 전체를 비교하므로 「[다] 나」가 앞. 구분 글자 ㅣ·|도 자르지 않는다
+  const odd = [{ id: 'a', name: '가나' }, { id: 'b', name: '[다] 나' }, { id: 'c', name: '나ㅣ가' }, { id: 'd', name: '나|가' }]
+  assert.deepEqual(names(sortBots(odd, 'name-asc')), names([...odd].sort((x, y) => x.name.localeCompare(y.name, 'ko'))))
+  assert.equal(names(sortBots(odd, 'name-asc'))[0], '[다] 나')
   // 누를 때마다 같은 순서
-  assert.deepEqual(names(sortBots([...SORT_BOTS].reverse(), 'role')), names(sortBots(SORT_BOTS, 'role')))
+  assert.deepEqual(names(sortBots([...SORT_BOTS].reverse(), 'name-desc')), names(sortBots(SORT_BOTS, 'name-desc')))
 })
 
-test('정렬: 작업 상태순은 작업 중·답 대기·선행 대기·시작 전·쉬는 중·멈춤·상태 모름', () => {
-  const board = {
-    open: [
-      { status: 'planned', labels: { botId: 'l2' } },
-      { status: 'in_progress', labels: { botId: 'l2' } },
-      { status: 'waiting', labels: { botId: 'r2' } },
-      { status: 'needs_you', labels: { botId: null } }
-    ],
-    waitingChats: [{ labels: { botId: 'l4' } }],
-    workingChats: [{ labels: { botId: 'r1' } }],
-    // 맥은 연결되지 않아 읽지 못함
-    offline: [{ name: '맥' }],
-    chatsUnread: []
-  }
-  const states = botStates(board, SORT_BOTS)
-  assert.deepEqual(Object.fromEntries(states), { r1: 'working', l1: 'idle', l2: 'working', r2: 'waiting', l3: 'paused', l4: 'asking', m1: 'unknown' })
-  assert.deepEqual(names(sortBots(SORT_BOTS, 'status', states)), ['[3팀] 기획', '[1팀] 팀장', '[10팀] 가나', '[2팀] 디자인', '비서실장', '[1팀] 개발', '[2팀] 다라'])
-  // 대화를 다 읽지 못한 컴퓨터의 일 없는 봇도 상태 모름. 일이 보인 봇은 그 상태
-  const partial = botStates({ ...board, offline: [], chatsUnread: ['윈도우'] }, SORT_BOTS)
-  assert.equal(partial.get('r1'), 'working')
-  assert.equal(partial.get('m1'), 'idle')
-  // 작업 현황을 아직 읽지 못했으면 모두 상태 모름이고, 카드는 하나도 빠지지 않는다
-  const none = botStates(null, SORT_BOTS)
-  assert.ok([...none.values()].every((v) => v === 'unknown'))
-  assert.equal(sortBots(SORT_BOTS, 'status', none).length, SORT_BOTS.length)
-  assert.equal(sortBots(SORT_BOTS, 'status', new Map()).length, SORT_BOTS.length)
+test('정렬: 작업 상태는 글자가 아니라 바쁨·보통·한가함 순서, 같으면 이름 ↑, 라벨 없는 봇은 어느 방향이든 맨 뒤', () => {
+  const loads = botLoads(LOAD_BOARD, SORT_BOTS)
+  assert.deepEqual(names(sortBots(SORT_BOTS, 'load-asc', loads)), ['[3팀] 기획', '비서실장', '[1팀] 팀장', '[10팀] 가나', '[1팀] 개발', '[2팀] 디자인', '[2팀] 다라'])
+  assert.deepEqual(names(sortBots(SORT_BOTS, 'load-desc', loads)), ['[10팀] 가나', '[1팀] 개발', '[2팀] 디자인', '[1팀] 팀장', '[3팀] 기획', '비서실장', '[2팀] 다라'])
+  // 작업 현황을 아직 읽지 못했으면 모두 라벨이 없어 이름 ↑이고, 카드는 하나도 빠지지 않는다
+  const none = botLoads(null, SORT_BOTS)
+  assert.deepEqual(names(sortBots(SORT_BOTS, 'load-desc', none)), names(sortBots(SORT_BOTS, 'name-asc')))
+  assert.equal(sortBots(SORT_BOTS, 'load-asc').length, SORT_BOTS.length)
 })
