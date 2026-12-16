@@ -59,11 +59,21 @@ export function referenced(manifest: SyncManifest): Set<string> {
   return out
 }
 
+/** 0.9.4: 목록에 적힌 해시가 모두 sha256 모양인지. 하나라도 틀리면 그 목록을 쓰지 않는다(그 칸은 덜 받은 것으로 봄) */
+function shasValid(m: SyncManifest): boolean {
+  const all: unknown[] = []
+  for (const bot of Object.values(m.bots ?? {})) all.push(...Object.values(bot?.files ?? {}))
+  all.push(...Object.values(m.office ?? {}), ...Object.values(m.resolved ?? {}))
+  for (const seen of Object.values(m.seen ?? {})) for (const pair of Object.values(seen ?? {})) all.push(Array.isArray(pair) ? pair[0] : pair)
+  return all.every(validSha)
+}
+
 export function parseManifest(data: Uint8Array | null): SyncManifest | null {
   if (!data) return null
   try {
     const m = JSON.parse(toText(data)) as SyncManifest
     if (m.format !== FORMAT || m.version !== 1 || !m.computer?.id || typeof m.bots !== 'object') return null
+    if (!shasValid(m)) return null
     return { ...m, office: m.office ?? {}, resolved: m.resolved ?? {}, seen: m.seen ?? {}, clock: typeof m.clock === 'number' ? m.clock : 0, categories: m.categories ?? { guides: true, memory: true, skills: true } }
   } catch {
     return null
@@ -71,6 +81,9 @@ export function parseManifest(data: Uint8Array | null): SyncManifest | null {
 }
 
 const safeId = (id: string) => /^[A-Za-z0-9_-]{4,64}$/.test(id)
+
+/** 0.9.4: 내용 파일 이름(sha256 16진수 64자). 이 모양이 아니면 objects/ 아래 경로로 쓰지 않는다 */
+export const validSha = (sha: unknown): sha is string => typeof sha === 'string' && /^[0-9a-f]{64}$/.test(sha)
 
 // ── 폴더 ─────────────────────────────────────────────────────
 
@@ -181,7 +194,8 @@ export type Tool = (cmd: 'git' | 'gh', args: string[], cwd?: string) => Promise<
 const OFFLINE = /could not resolve host|unable to access|failed to connect|network is unreachable|timed out|connection (refused|reset)|error connecting/i
 
 export function validRepo(repo: string): boolean {
-  return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) && !repo.includes('..')
+  // 0.9.4: '-'로 시작하는 이름은 명령 인자로 읽힐 수 있어 거부함(소유자·이름 모두)
+  return /^[A-Za-z0-9_.][A-Za-z0-9_.-]*\/[A-Za-z0-9_.][A-Za-z0-9_.-]*$/.test(repo) && !repo.includes('..')
 }
 
 /** gh repo view 결과에서 비공개를 확인. 공개이거나 알 수 없으면 거부 까닭 */
@@ -227,7 +241,7 @@ export class GitStore implements SyncStore {
     if (!validRepo(this.repo)) throw new RefusedError(`저장소 이름이 올바르지 않습니다: ${this.repo}(예: owner/name)`)
     let view: string
     try {
-      view = await this.run('gh', ['repo', 'view', this.repo, '--json', 'isPrivate,visibility'])
+      view = await this.run('gh', ['repo', 'view', '--json', 'isPrivate,visibility', '--', this.repo])
     } catch (error) {
       if (error instanceof OfflineError) throw error
       throw new RefusedError(`비공개 저장소인지 확인하지 못해 쓰지 않습니다(gh 로그인 확인): ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`)
@@ -235,7 +249,7 @@ export class GitStore implements SyncStore {
     const why = privateRefusal(view)
     if (why) throw new RefusedError(why)
     if (!(await this.exists(join(this.cloneDir, '.git')))) {
-      await this.run('git', ['clone', '--quiet', this.url, this.cloneDir])
+      await this.run('git', ['clone', '--quiet', '--', this.url, this.cloneDir])
     }
     const heads = await this.run('git', ['ls-remote', '--heads', 'origin'], this.cloneDir)
     if (heads.trim() !== '') await this.run('git', ['pull', '--rebase', '--quiet'], this.cloneDir)

@@ -3,6 +3,7 @@ import { assert, test } from 'orca/testing'
 import { createBusy } from './busy'
 import {
   appInfo,
+  autoUpdateOn,
   compareVersions,
   BUSY_LIMIT_MS,
   createUpdater,
@@ -15,6 +16,7 @@ import {
   retryAfter,
   STATE_KEY,
   updateArgs,
+  updateRunDir,
   type Install,
   type UpdateRun,
   type UpdateState
@@ -72,7 +74,7 @@ test('다시 시도 간격은 6·12·24시간, 그 뒤로 48시간', () => {
 
 type Harness = ReturnType<typeof harness>
 
-function harness(options: { install?: Install; latest?: string | null | Error; auto?: boolean; runs?: UpdateRun[]; state?: Partial<UpdateState>; version?: string; instance?: { active(): boolean; note(): string | null } } = {}) {
+function harness(options: { install?: Install; latest?: string | null | Error; auto?: boolean; autoError?: boolean; runs?: UpdateRun[]; state?: Partial<UpdateState>; version?: string; instance?: { active(): boolean; note(): string | null } } = {}) {
   const store = new Map<string, unknown>()
   if (options.state) store.set(STATE_KEY, { ...emptyState(), ...options.state })
   const calls = { spawn: [] as string[], notify: [] as string[], posts: 0, sleeps: 0, records: [] as string[], fetches: 0, timers: [] as { run: () => void; ms: number }[] }
@@ -92,7 +94,10 @@ function harness(options: { install?: Install; latest?: string | null | Error; a
   h.updater = createUpdater({
     manifest: { name: 'hossam-orcaboard', version: options.version ?? '0.9.0' },
     storage: { get: async (key) => (store.has(key) ? structuredClone(store.get(key)) : null), set: async (key, value) => void store.set(key, structuredClone(value)) },
-    autoEnabled: async () => options.auto ?? true,
+    autoEnabled: async () => {
+      if (options.autoError) throw new Error('설정을 읽지 못함')
+      return options.auto ?? true
+    },
     now: () => now,
     fetchLatest: async () => {
       calls.fetches++
@@ -383,4 +388,46 @@ test('0.9.2 바쁠 때는 GitHub에 다시 묻지 않고 기다리며, 끝내 �
   assert.ok(h.calls.sleeps >= BUSY_LIMIT_MS / 30_000)
   assert.equal(info.status, 'available')
   assert.match(info.detail, /작업이 끝나지 않아 설치하지 않았습니다/)
+})
+
+// ── 0.9.4 자동 업데이트 기본 꺼짐 ───────────────────────────
+
+test('0.9.4 자동 업데이트 설정: 없음·false·그 밖의 값은 꺼짐, true만 켜짐', () => {
+  assert.equal(autoUpdateOn(undefined), false)
+  assert.equal(autoUpdateOn(null), false)
+  assert.equal(autoUpdateOn(false), false)
+  assert.equal(autoUpdateOn('true'), false)
+  assert.equal(autoUpdateOn(1), false)
+  assert.equal(autoUpdateOn(true), true)
+})
+
+test('0.9.4 꺼져 있으면 켤 때의 확인은 알리기만 하고 설치하지 않으며, 「업데이트 확인」은 설치한다', async () => {
+  const h = harness({ auto: false })
+  await h.updater.start(true)
+  assert.equal(h.calls.timers.length, 1)
+  assert.equal(h.calls.timers[0].ms, FIRST_CHECK_MS)
+  h.calls.timers[0].run()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await h.updater.check(false)
+  assert.equal(spawned(h), 0)
+  assert.equal(h.state().status, 'available')
+  assert.equal(h.calls.notify.length, 1)
+  assert.equal(appInfo({ name: 'hossam-orcaboard', version: '0.9.0' }, h.state(), false).auto, false)
+  const info = await h.updater.check(true)
+  assert.equal(spawned(h), 1)
+  assert.equal(info.status, 'installed')
+})
+
+test('0.9.4 설정을 읽지 못하면 꺼진 것으로 보고 스스로 설치하지 않는다', async () => {
+  const h = harness({ autoError: true })
+  const info = await h.updater.check(false)
+  assert.equal(spawned(h), 0)
+  assert.equal(info.status, 'available')
+  assert.equal(info.auto, false)
+})
+
+test('0.9.4 설치 기록은 공용 임시 폴더가 아니라 자료 폴더 안 update/에 둔다(맥·윈도우)', () => {
+  assert.equal(updateRunDir('/Users/me'), '/Users/me/.orca/hossam-orcaboard/update')
+  const win = (...p: string[]) => p.join('\\')
+  assert.equal(updateRunDir('C:\\Users\\me', win), 'C:\\Users\\me\\.orca\\hossam-orcaboard\\update')
 })

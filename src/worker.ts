@@ -1,7 +1,7 @@
 // 패널과 대시보드가 물을 때만 자료를 읽는다. 화면을 닫으면 읽기도 멈춘다.
 import { readFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -23,7 +23,7 @@ import { allowOwnLogs, runOrca as guardedRun } from './office/cli'
 import { createPublisher, createRemoteAvatars, localCards, REMOTE_OK_MS, REMOTE_RETRY_MS } from './remoteavatars'
 import { createLogCache, createRemoteUsage, createUsagePublisher } from './remoteusage'
 import type { Avatar, RemoteUsage } from './protocol'
-import { appInfo, createUpdater, emptyState, fetchLatestRelease, installedKey, readInstall, spawnUpdate, type Updater } from './update'
+import { appInfo, autoUpdateOn, createUpdater, emptyState, fetchLatestRelease, installedKey, readInstall, spawnUpdate, updateRunDir, type Updater } from './update'
 
 // 대시보드 서버가 내보낼 파일이 있는 플러그인 폴더(src의 위)
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -70,12 +70,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   const updater = createUpdater({
     manifest: MANIFEST,
     storage: api.storage,
-    autoEnabled: async () => (await api.settings.get('autoUpdate')) !== false,
+    // 0.9.4: 기본 꺼짐. 설정이 true일 때만 스스로 설치함
+    autoEnabled: async () => autoUpdateOn(await api.settings.get('autoUpdate')),
     now: () => Date.now(),
     fetchLatest: fetchLatestRelease,
     readInstall: () => readInstall(runOrca, ROOT),
-    // 설치 명령의 출력은 임시 폴더에 둔다(주인 자료 폴더와 섞지 않음)
-    spawnUpdate: (key) => spawnUpdate(key, join(tmpdir(), 'hossam-orcaboard-update')),
+    // 0.9.4: 설치 기록은 공용 임시 폴더가 아니라 이 플러그인의 자료 폴더 안 update/에 둔다
+    spawnUpdate: (key) => spawnUpdate(key, updateRunDir(homedir())),
     busy,
     notify: (title, body) => orca.host.call('notifications.show', { title, body }),
     post: (info) => orca.panels.post('app.info', info),

@@ -312,7 +312,7 @@
             <li>동시 워커 경고 기준(기본 0, 제한 없음)</li>
             <li>미사용 판정 시간(기본 24시간)과 자동 등록 해제·새 폴더 자동 등록(기본 꺼짐)</li>
             <li>보호 목록, 백업 폴더, 자동 내보내기 주기(기본 0, 꺼짐)</li>
-            <li>자동 업데이트(기본 켜짐). 끄면 켤 때 새 버전을 알리기만 하고, 「업데이트 확인」을 누를 때만 설치함</li>
+            <li>자동 업데이트(기본 꺼짐). 꺼져 있으면 켤 때 새 버전을 알리기만 하고, 「업데이트 확인」이나 <code>orca plugin update</code>로 올림. 켜면 켤 때 한 번 확인해 스스로 설치함</li>
           </ul>
         </div>
       </div>
@@ -427,7 +427,7 @@
       </div>
       <div class="upgrade">
         <h3>자동 업데이트</h3>
-        <p>0.9.0부터 <code>orca plugin update</code>로 스스로 올립니다. 0.9.2부터 GitHub 최신 릴리스는 Orca를 켤 때 한 번과 오른쪽 위 「업데이트 확인」을 누를 때만 확인하고, 누르면 새 버전을 바로 설치합니다. 새 권한이 필요한 버전은 설치하지 않고 알리며, 승인은 직접 합니다. 0.8.9 이하는 한 번 직접 <code>orca plugin update leekh4232.hossam-orcaboard</code>를 실행합니다. 폴더(<code>local.</code>)로 설치했으면 <code>orca plugin disable local.hossam-orcaboard</code>, 위 설치 명령, 새 패널 확인, <code>orca plugin uninstall local.hossam-orcaboard</code> 순서로 바꿉니다. 자료 폴더와 설정은 이어집니다.</p>
+        <p>0.9.4부터 자동 업데이트는 기본 꺼짐입니다. GitHub 최신 릴리스는 Orca를 켤 때 한 번과 오른쪽 위 「업데이트 확인」을 누를 때만 확인하고, 기본 상태에서는 새 버전을 알리기만 합니다. 「업데이트 확인」을 누르면 새 버전을 바로 설치하고, 설정에서 자동 업데이트를 켜면 켤 때 <code>orca plugin update</code>로 스스로 올립니다. 새 권한이 필요한 버전은 설치하지 않고 알리며, 승인은 직접 합니다. 0.8.9 이하는 한 번 직접 <code>orca plugin update leekh4232.hossam-orcaboard</code>를 실행합니다. 폴더(<code>local.</code>)로 설치했으면 <code>orca plugin disable local.hossam-orcaboard</code>, 위 설치 명령, 새 패널 확인, <code>orca plugin uninstall local.hossam-orcaboard</code> 순서로 바꿉니다. 자료 폴더와 설정은 이어집니다.</p>
       </div>
       <div class="upgrade">
         <h3>0.8.9로 올릴 때</h3>

@@ -12,7 +12,7 @@ import { memoryFs } from '../testdata'
 import { botKey, emptyConfig, planSync, type LocalBot, type SyncConfig, type SyncState } from './engine'
 import { merge3, mergeMemory } from './merge'
 import { applyChanges, readBotFiles, syncOnce, type SyncOptions } from './runner'
-import { DriveStore, FolderStore, GitStore, nodeStoreFs, privateRefusal, unpackSnapshot, type StoreFs, type SyncStore, type Tool } from './store'
+import { DriveStore, FolderStore, GitStore, nodeStoreFs, parseManifest, privateRefusal, unpackSnapshot, validRepo, validSha, type StoreFs, type SyncStore, type Tool } from './store'
 
 // ── 메모리 저장 위치 ─────────────────────────────────────────
 
@@ -367,7 +367,7 @@ test('공개 저장소이거나 공개 여부를 확인하지 못하면 GitHub �
     const r = await c.sync()
     assert.equal(r.status, 'refused')
   }
-  assert.ok(calls.every((c) => c.startsWith('gh repo view owner/repo')))
+  assert.ok(calls.every((c) => c.startsWith('gh repo view --json isPrivate,visibility -- owner/repo')))
   assert.equal(shared.files.size, 0)
 })
 
@@ -401,6 +401,8 @@ test('GitHub 저장 위치를 로컬 bare 저장소로: 각자 자기 칸에만 
   assert.equal(ra.status, 'ok', ra.message)
   assert.ok(lines(a.read('[2팀] 개발팀장', 'MEMORY.md')).includes('- 스튜디오'))
   assert.ok(!used.some((u) => u.includes('--force') || u.includes(' -f ')))
+  // 0.9.4: 저장소 주소 앞에 --를 넣어 인자로 읽히지 않게 함
+  assert.ok(used.some((u) => u.startsWith(`git clone --quiet -- ${bare} `)))
   const log = await sh('git', ['--git-dir', bare, 'log', '--format=%an %ae', 'main'])
   assert.ok(log.split('\n').filter(Boolean).every((l) => l === 'hossam-orcaboard sync@orcaboard.invalid'))
   const tree = await sh('git', ['--git-dir', bare, 'ls-tree', '-r', '--name-only', 'main'])
@@ -461,4 +463,46 @@ test('Google Drive(Orca 연결)는 바뀔 때마다 새 파일로 올리고 가�
   assert.equal(big.status, 'refused')
   assert.ok(big.message.includes('570KB'))
   assert.ok(hashBytes(good).length === 64)
+})
+
+// ── 0.9.4 인자·해시 검사 ─────────────────────────────────────
+
+test('0.9.4 저장소 이름: -로 시작하거나 ..이 들어가면 거부하고, 거부하면 gh·git을 부르지 않는다', async () => {
+  assert.ok(validRepo('owner/repo'))
+  assert.ok(validRepo('my-org/repo.name_2'))
+  for (const bad of ['-owner/repo', 'owner/-repo', '--upload-pack=x/y', 'owner/..', 'a/b/c', 'owner', '']) assert.ok(!validRepo(bad), bad)
+  const calls: string[] = []
+  const tool: Tool = async (cmd, args) => {
+    calls.push(`${cmd} ${args.join(' ')}`)
+    return '{"isPrivate":true,"visibility":"PRIVATE"}'
+  }
+  const store = new GitStore('-x/repo', '/clone', tool, memoryStoreFs().fs, async () => false)
+  await assert.rejects(() => store.open())
+  assert.deepEqual(calls, [])
+})
+
+test('0.9.4 해시 모양: 목록의 해시가 sha256 16진수 64자가 아니면 그 칸을 읽지 않고 덜 받은 것으로 둔다', async () => {
+  const good = 'a'.repeat(64)
+  assert.ok(validSha(good))
+  for (const bad of ['A'.repeat(64), 'a'.repeat(63), '../../etc/passwd', `${good}/x`, 42, null]) assert.ok(!validSha(bad))
+  const base = { format: 'orcaboard-sync', version: 1, computer: { id: 'pc-bbbb', name: 'pc' }, plugin: '0.9.4', at: 1, categories: { guides: true, memory: true, skills: true }, resolved: {}, seen: {}, clock: 1 }
+  const ok = { ...base, bots: { 개발팀장: { name: '개발팀장', files: { 'MEMORY.md': good } } }, office: {} }
+  assert.ok(parseManifest(toBytes(JSON.stringify(ok))))
+  const bads = [
+    { ...base, bots: { 개발팀장: { name: '개발팀장', files: { 'MEMORY.md': '../../../secret' } } }, office: {} },
+    { ...base, bots: {}, office: { 'guides.json': 'nothex' } },
+    { ...base, bots: {}, office: {}, resolved: { k: 'zz' } },
+    { ...base, bots: {}, office: {}, seen: { 'pc-aaaa': { k: ['../x', 1] } } }
+  ]
+  for (const m of bads) assert.equal(parseManifest(toBytes(JSON.stringify(m))), null)
+  // 폴더 저장 위치: 틀린 목록의 칸은 objects/를 읽지 않고 partial로, 죽지 않음
+  const shared = memoryStoreFs()
+  const reads: string[] = []
+  const fs: StoreFs = { ...shared.fs, read: async (p) => (reads.push(p), shared.fs.read(p)) }
+  await shared.fs.write('/shared/orcaboard-sync/computers/pc-bbbb/manifest.json', toBytes(JSON.stringify(bads[0])))
+  const store = new FolderStore('시험 폴더', '/shared', fs, async () => true)
+  const r = await store.remotes('mac-aaaa')
+  assert.deepEqual(r.ok, [])
+  assert.deepEqual(r.partial, ['pc-bbbb'])
+  assert.ok(!reads.some((p) => p.includes('/objects/')))
 })

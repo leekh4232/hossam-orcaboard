@@ -12,6 +12,7 @@ import { mkdir, open, readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { Busy } from './busy'
 import { findCli, type RunOrca } from './cli'
+import { DATA_DIR_NAME } from './office/datadir'
 import { findSelf, type ListedPlugin } from './tab'
 
 export const REPOSITORY = 'leekh4232/hossam-orcaboard'
@@ -197,13 +198,13 @@ export function appInfo(manifest: { name: string; version: string }, state: Upda
     case 'available':
       detail =
         state.install === 'folder'
-          ? `새 버전 ${v(state.latest)}이 있습니다. 폴더로 설치해 자동으로 받을 수 없습니다. 아래 명령으로 GitHub 설치로 바꾸면 다음부터 스스로 올립니다.`
+          ? `새 버전 ${v(state.latest)}이 있습니다. 폴더로 설치해 자동으로 받을 수 없습니다. 아래 명령으로 GitHub 설치로 바꾸면 「업데이트 확인」으로 올릴 수 있습니다.`
           : !auto
-            ? `새 버전 ${v(state.latest)}이 있습니다. 설정에서 자동 업데이트가 꺼져 있어 설치하지 않았습니다. 터미널에서 orca plugin update ${key}로 올릴 수 있습니다.`
+            ? `새 버전 ${v(state.latest)}이 있습니다. 자동 업데이트가 꺼져 있어(기본) 설치하지 않았습니다. 오른쪽 위 「업데이트 확인」을 누르거나 터미널에서 orca plugin update ${key}로 올릴 수 있습니다.`
             : `새 버전 ${v(state.latest)}이 있습니다. ${state.message}`
       break
     case 'manual':
-      detail = '폴더로 설치해 자동으로 받을 수 없습니다. 아래 명령으로 GitHub 설치로 바꾸면 스스로 올립니다.'
+      detail = '폴더로 설치해 자동으로 받을 수 없습니다. 아래 명령으로 GitHub 설치로 바꾸면 「업데이트 확인」으로 올릴 수 있습니다.'
       break
     case 'dev':
       detail = `개발판(dev load)은 자동 업데이트하지 않습니다.${latestNewer ? ` 최신 릴리스는 ${v(state.latest)}입니다.` : ''}`
@@ -251,7 +252,7 @@ export function appInfo(manifest: { name: string; version: string }, state: Upda
 export type UpdaterDeps = {
   manifest: { name: string; version: string }
   storage: { get(key: string): Promise<unknown>; set(key: string, value: never): Promise<unknown> }
-  /** 자동 업데이트 설정(기본 켜짐) */
+  /** 자동 업데이트 설정(0.9.4부터 기본 꺼짐, 읽지 못하면 꺼짐) */
   autoEnabled: () => Promise<boolean>
   now: () => number
   /** 최신 릴리스 버전. 릴리스가 없으면 null, 네트워크가 없으면 throw */
@@ -296,9 +297,9 @@ export function createUpdater(deps: UpdaterDeps): Updater {
   const load = async () => readState(await deps.storage.get(STATE_KEY))
   const save = async (state: UpdateState) => {
     await deps.storage.set(STATE_KEY, state as never)
-    deps.post(appInfo(manifest, state, await deps.autoEnabled().catch(() => true), deps.instance?.note() ?? null, deps.syncNote?.() ?? null))
+    deps.post(appInfo(manifest, state, await deps.autoEnabled().catch(() => false), deps.instance?.note() ?? null, deps.syncNote?.() ?? null))
   }
-  const info = async () => appInfo(manifest, await load(), await deps.autoEnabled().catch(() => true), deps.instance?.note() ?? null, deps.syncNote?.() ?? null)
+  const info = async () => appInfo(manifest, await load(), await deps.autoEnabled().catch(() => false), deps.instance?.note() ?? null, deps.syncNote?.() ?? null)
 
   /** 같은 알림은 한 번만 */
   const notifyOnce = async (state: UpdateState, key: string, title: string, body: string) => {
@@ -390,7 +391,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     state.latest = latest ? latest.replace(/^v/i, '') : null
     state.checkedAt = deps.now()
     const newer = state.latest !== null && compareVersions(state.latest, manifest.version) > 0
-    const auto = await deps.autoEnabled().catch(() => true)
+    const auto = await deps.autoEnabled().catch(() => false)
     if (!newer) {
       state.status = found.kind === 'folder' ? 'manual' : found.kind === 'dev' ? 'dev' : 'latest'
       state.message = ''
@@ -486,6 +487,16 @@ export function createUpdater(deps: UpdaterDeps): Updater {
       cancelFirst?.()
     }
   }
+}
+
+/** 0.9.4: 자동 업데이트는 기본 꺼짐. 설정 값이 true일 때만 켜짐(없음·그 밖의 값은 꺼짐) */
+export function autoUpdateOn(value: unknown): boolean {
+  return value === true
+}
+
+/** 0.9.4: 설치 기록(update-run.json)을 둘 곳. 공용 임시 폴더가 아니라 이 플러그인의 자료 폴더 안(맥·윈도우 같음) */
+export function updateRunDir(home: string, pathJoin: (...p: string[]) => string = join): string {
+  return pathJoin(home, '.orca', DATA_DIR_NAME, 'update')
 }
 
 /** GitHub의 최신 릴리스 태그. 주인 이름·이메일·컴퓨터 이름은 보내지 않는다 */

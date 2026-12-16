@@ -9,7 +9,7 @@ import type { Run } from '../cli'
 import type { RestoreStep } from '../protocol'
 import { emptyConfig, pairBots, type Conflict, type FileChange, type LocalBot, type Location, type LocationKind, type Review, type ReviewChoice, type SyncConfig, type SyncState } from './engine'
 import { readBotFiles, syncOnce, type SyncComputer, type SyncResult } from './runner'
-import { DriveStore, FolderStore, GitStore, validRepo, type StoreFs, type SyncStore, type Tool } from './store'
+import { DriveStore, FolderStore, GitStore, validRepo, validSha, type StoreFs, type SyncStore, type Tool } from './store'
 import { stripTag } from '../pairing'
 
 /** 5분마다 한 번, 파일이 바뀐 뒤 1분 잠잠하면 한 번 */
@@ -163,8 +163,10 @@ export function createSyncService(deps: SyncServiceDeps) {
         readLocal: localSide,
         apply: (changes) => deps.apply(changes, LOCATION_LABEL[c.location?.kind ?? 'folder']),
         objects: {
-          get: (sha) => deps.storeFs.read(join(objectsDir, sha)),
+          // 0.9.4: 해시 모양이 아니면 경로로 쓰지 않음
+          get: async (sha) => (validSha(sha) ? deps.storeFs.read(join(objectsDir, sha)) : null),
           put: async (sha, data) => {
+            if (!validSha(sha)) return
             if (!(await deps.storeFs.read(join(objectsDir, sha)))) await deps.storeFs.write(join(objectsDir, sha), data)
           }
         },
