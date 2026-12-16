@@ -256,7 +256,7 @@ test('네트워크가 없으면 자동 확인은 조용히 넘기고, 직접 누
 test('켤 때 버전이 바뀌었으면 알림 한 번을 남기고, 다시 켜도 되풀이하지 않음', async () => {
   const h = harness({ state: { ran: '0.8.9', pending: { from: '0.8.9', to: '0.9.0', at: 1 }, status: 'installed', latest: '0.9.0' } })
   await h.updater.start(false)
-  assert.deepEqual(h.calls.notify, ['hossam-orcaboard 업데이트'])
+  assert.deepEqual(h.calls.notify, ['Hossam OrcaBoard 업데이트'])
   assert.equal(h.state().pending, null)
   assert.equal(h.state().ran, '0.9.0')
   assert.equal(h.state().status, 'latest')
@@ -291,7 +291,7 @@ test('플러그인 key는 실행 중인 자기 설치의 것을 쓴다(local.·l
 })
 
 test('같은 컴퓨터의 다른 설치가 자동 작업을 맡으면 스스로 설치하지 않고 알림을 보인다', async () => {
-  const note = '이 컴퓨터에 hossam-orcaboard가 2개 켜져 있습니다'
+  const note = '이 컴퓨터에 Hossam OrcaBoard가 2개 켜져 있습니다'
   const h = harness({ instance: { active: () => false, note: () => note } })
   const info = await h.updater.check(false)
   assert.equal(spawned(h), 0)

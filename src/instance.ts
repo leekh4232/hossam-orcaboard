@@ -86,5 +86,5 @@ export function duplicateNote(me: string, active: boolean, others: Lease[]): str
   const keys = [me, ...others.map((o) => o.key)]
   const off = keys.find((k) => k.startsWith('local.')) ?? me
   const who = active ? '이 설치가' : '다른 설치가'
-  return `이 컴퓨터에 hossam-orcaboard가 ${keys.length}개 켜져 있습니다(${keys.join(', ')}). 자동 업데이트·자동 내보내기·동기화는 ${who} 맡습니다. 하나만 남기려면 터미널에서 orca plugin disable ${off}를 실행하세요.`
+  return `이 컴퓨터에 Hossam OrcaBoard가 ${keys.length}개 켜져 있습니다(${keys.join(', ')}). 자동 업데이트·자동 내보내기·동기화는 ${who} 맡습니다. 하나만 남기려면 터미널에서 orca plugin disable ${off}를 실행하세요.`
 }

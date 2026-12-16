@@ -354,7 +354,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
       await notifyOnce(
         state,
         `approval:${latest}`,
-        `hossam-orcaboard v${latest}: 승인 필요`,
+        `Hossam OrcaBoard v${latest}: 승인 필요`,
         `새 권한이 필요해 설치하지 않았습니다. 지금 버전(v${manifest.version})을 그대로 씁니다. 터미널에서 orca plugin update ${key}를 실행해 권한을 보고 직접 승인해 주세요.`
       )
     } else {
@@ -400,7 +400,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     }
     const target = state.latest as string
     const tell = (why: string) =>
-      notifyOnce(state, `available:${target}`, `hossam-orcaboard v${target}이 나왔습니다`, `지금 v${manifest.version}. ${why}`)
+      notifyOnce(state, `available:${target}`, `Hossam OrcaBoard v${target}이 나왔습니다`, `지금 v${manifest.version}. ${why}`)
     if (found.kind === 'dev') {
       state.status = 'dev'
     } else if (found.kind === 'folder') {
@@ -447,8 +447,8 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     const state = await load()
     const before = state.ran
     if (before && before !== manifest.version) {
-      const text = `hossam-orcaboard를 v${before}에서 v${manifest.version}으로 업데이트했습니다.`
-      await notifyOnce(state, `updated:${manifest.version}`, 'hossam-orcaboard 업데이트', text)
+      const text = `Hossam OrcaBoard를 v${before}에서 v${manifest.version}으로 업데이트했습니다.`
+      await notifyOnce(state, `updated:${manifest.version}`, 'Hossam OrcaBoard 업데이트', text)
       state.failures = {}
       state.approval = null
     }
