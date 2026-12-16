@@ -29,11 +29,23 @@ function unknown(name, detail) {
   return { name, percent: null, value: '-', word: '', detail, level: '' }
 }
 
+/**
+ * 0.9.3 남은 사용량이 적어 고리를 강조할 단계. 강조 조건은 이 함수 하나에만 둔다.
+ * 「사용량이 적은 경우 강조」를 「남은 사용량이 적은 경우」로 읽었다. 뜻이 반대였으면 이 함수만 고친다.
+ * 단계는 0.8까지의 고리 단계 그대로: 남은 20% 이하 low, 10% 이하 critical. 강조는 색이 아니라 굵기·테두리·글자 굵기로 한다(panel.css)
+ * @param {number | null} percent 남은 비율(0~100). 모르면 null
+ * @returns {'' | 'low' | 'critical'}
+ */
+export function emphasisOf(percent) {
+  if (percent === null) return ''
+  return percent <= 10 ? 'critical' : percent <= 20 ? 'low' : ''
+}
+
 /** @param {string} name @param {number} used @param {string} detail @returns {Meter} */
 function known(name, used, detail) {
   const left = Math.max(0, 100 - used)
   const percent = Math.floor(left)
-  const level = percent <= 10 ? 'critical' : percent <= 20 ? 'low' : ''
+  const level = emphasisOf(percent)
   const word = { '': '', low: '적게 남음', critical: '거의 없음' }[level]
   return { name, percent, value: left > 0 && left < 1 ? '<1%' : `${percent}%`, word, detail, level }
 }
@@ -160,14 +172,120 @@ export function ageText({ updatedAt, failed }, now) {
   return failed ? `새로 읽지 못함 · ${age}` : age
 }
 
+// ── 0.9.3 AI 종류와 계정별로 합친 사용량 칸 ──
+
+/** AI 종류별 색 계열(색상환 각도). 모르는 AI는 이름으로 정한다 */
+const AGENT_HUES = /** @type {Record<string, number>} */ ({ claude: 24, codex: 160, gemini: 215 })
+/** 같은 AI 안에서 계정을 나누는 색상 옮김과 밝기 단계. 계정 글자로 고르므로 순서·시각과 상관없이 늘 같다 */
+const HUE_SHIFTS = [0, 14, -14, 28, -28]
+const TONES = [0, 1, 2]
+
+/** 문자열의 고정 해시(FNV-1a) @param {string} text */
+function hash(text) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h
+}
+
+/**
+ * 칸의 색. AI 종류가 같으면 같은 계열이고 계정(모르면 받은 컴퓨터)에 따라 그 안에서 달라진다.
+ * 밝은 화면과 어두운 화면 값을 함께 준다
+ * @param {string} agent @param {string} who 계정, 모르면 받은 곳
+ * @returns {{ light: string, dark: string }}
+ */
+export function groupColor(agent, who) {
+  const base = AGENT_HUES[agent] ?? hash(agent) % 360
+  const h = hash(who)
+  const hue = (base + HUE_SHIFTS[h % HUE_SHIFTS.length] + 360) % 360
+  const tone = TONES[Math.floor(h / HUE_SHIFTS.length) % TONES.length]
+  return {
+    light: `hsl(${hue} 70% ${34 + tone * 8}%)`,
+    dark: `hsl(${hue} 75% ${58 + tone * 9}%)`
+  }
+}
+
+/**
+ * 화면에 그릴 칸 하나
+ * @typedef {{ key: string, name: string, account: string | null, from: string | null, usage: Usage, meters: Meter[], note: string, old: boolean, color: { light: string, dark: string } }} UsageCard
+ */
+
+const AGENT_ORDER = ['claude', 'codex', 'gemini']
+
+/**
+ * 이 컴퓨터와 연결된 컴퓨터의 사용량을 AI 종류 + 계정으로 합친다(0.9.3). 컴퓨터별로 나누지 않는다.
+ * - 같은 AI·계정은 어느 컴퓨터에서 받았든 한 칸이고, Orca가 값을 받은 시각이 가장 새로운 것을 쓴다(같으면 이 컴퓨터)
+ * - 계정을 모르는 값은 합치지 않고, 계정 자리에 받은 컴퓨터를 적는다
+ * - 다른 컴퓨터에서 받은 값이 낡았거나 그 컴퓨터가 끊겼으면 그 칸에만 언제 값인지 적는다
+ * - 받은 값이 없는 컴퓨터는 칸을 만들지 않고 missing으로 알린다
+ * @param {UsageReport | null} local @param {RemoteUsage[]} remotes @param {number} now
+ * @returns {{ cards: UsageCard[], missing: string[] }}
+ */
+export function mergeUsage(local, remotes, now) {
+  /** @type {{ usage: Usage, from: string | null, remote: RemoteUsage | null }[]} */
+  const all = (local?.ais ?? []).map((usage) => ({ usage, from: null, remote: null }))
+  const missing = []
+  for (const remote of remotes) {
+    if (!remote.report) {
+      missing.push(remote.computer)
+      continue
+    }
+    for (const usage of remote.report.ais) all.push({ usage, from: remote.computer, remote })
+  }
+  /** 값의 시각. Orca가 값을 받은 시각, 없으면 그 컴퓨터에서 받은 시각 @param {(typeof all)[number]} one */
+  const timeOf = ({ usage, remote }) => usage.updatedAt ?? remote?.at ?? -Infinity
+  /** @type {Map<string, (typeof all)[number]>} */
+  const best = new Map()
+  for (const one of all) {
+    const key = one.usage.account ? `${one.usage.agent}\u0000${one.usage.account}` : `${one.usage.agent}\u0001${one.from ?? ''}`
+    const before = best.get(key)
+    if (!before || timeOf(one) > timeOf(before)) best.set(key, one)
+  }
+  /** @type {UsageCard[]} */
+  const cards = []
+  for (const [key, { usage, from, remote }] of best) {
+    const list = meters(usage, now)
+    if (!list.length) continue
+    const old = remote !== null && remote.state !== 'ok'
+    const age = ageText(usage, now)
+    const note = old ? remoteNote(remote, now) : age
+    cards.push({
+      key,
+      name: aiName(usage.agent),
+      account: usage.account,
+      from: usage.account ? null : from ?? '이 컴퓨터',
+      usage,
+      meters: list,
+      note,
+      old: old || age !== '',
+      color: groupColor(usage.agent, usage.account ?? `@${from ?? ''}`)
+    })
+  }
+  const rank = (/** @type {string} */ agent) => {
+    const i = AGENT_ORDER.indexOf(agent)
+    return i < 0 ? AGENT_ORDER.length : i
+  }
+  cards.sort(
+    (a, b) =>
+      rank(a.usage.agent) - rank(b.usage.agent) ||
+      a.usage.agent.localeCompare(b.usage.agent) ||
+      // 계정을 아는 칸 먼저, 모르는 칸(받은 컴퓨터)은 뒤에
+      Number(a.account === null) - Number(b.account === null) ||
+      (a.account ?? a.from ?? '').localeCompare(b.account ?? b.from ?? '')
+  )
+  return { cards, missing }
+}
+
 /**
  * 다른 컴퓨터 사용량 칸의 머리 옆 글(0.9.2). 받은 값이 없거나 낡았으면 지어내지 않고 그렇다고 적는다
  * @param {RemoteUsage} remote @param {number} now @returns {string}
  */
 export function remoteNote({ state, at }, now) {
-  const got = at === null ? '' : `${duration((now - at) / MINUTE)} 전에 받은 값`
+  const got = at === null ? '' : `${duration((now - at) / MINUTE)} 전 값`
   if (state === 'ok') return got
-  if (state === 'stale') return `${got} · 지금 값은 모름`
-  if (state === 'offline') return at === null ? '연결 안 됨 · 사용량 모름' : `연결 안 됨 · ${got}`
-  return '받은 사용량 없음 · 그 컴퓨터의 작업 현황이 0.9.2보다 옛 버전이거나 아직 남기지 않음'
+  if (state === 'stale') return `${got} · 지금 값 모름`
+  if (state === 'offline') return at === null ? '연결 안 됨' : `연결 안 됨 · ${got}`
+  return '받은 사용량 없음'
 }

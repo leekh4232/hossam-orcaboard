@@ -210,17 +210,38 @@ body {
   gap: 10px 12px;
   list-style: none;
 }
+/* 0.9.3 칸(AI 종류 + 계정)마다 색이 다르다. 값은 usage.js의 groupColor가 칸에 --ai-light·--ai-dark로 넣는다 */
+#board-root .ai-usage {
+  --level: var(--ai-light, var(--left));
+}
+:root.dark #board-root .ai-usage {
+  --level: var(--ai-dark, var(--left));
+}
 #board-root .meters li {
-  --level: var(--left);
   display: flex;
   align-items: center;
   gap: 9px;
+  min-width: 0;
+  padding: 3px 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
 }
+/* 0.9.3 남은 양이 적으면 색이 아니라 모양으로 강조한다(조건은 usage.js의 emphasisOf 하나) */
 #board-root .meters .low {
-  --level: var(--low);
+  border: 1px dashed var(--orca-foreground);
 }
 #board-root .meters .critical {
-  --level: var(--critical);
+  border: 2px solid var(--orca-foreground);
+}
+#board-root .meters .low .ring circle.left {
+  stroke-width: 7;
+}
+#board-root .meters .critical .ring circle.left {
+  stroke-width: 9;
+}
+#board-root .meters :is(.low, .critical) .ring strong {
+  font-size: 14px;
+  font-weight: 800;
 }
 #board-root .ring {
   position: relative;
@@ -262,29 +283,50 @@ body {
   font-size: 12px;
   line-height: 1.35;
 }
+/* 0.9.3 칸 안의 글은 줄바꿈하지 않고 한 줄씩 줄임표로 줄인다(전체는 마우스를 올리면 보임) */
+#board-root .meters .text > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 #board-root .meters b {
-  margin-right: 6px;
   font-weight: 600;
 }
 #board-root .meters em {
-  display: inline-block;
   font-style: normal;
   font-weight: 600;
 }
+#board-root .meters .flag {
+  font-weight: 800;
+}
 #board-root .meters small {
-  display: block;
   font-size: 12px;
   color: var(--orca-muted-foreground);
   font-variant-numeric: tabular-nums;
 }
-#board-root .low :is(strong, em),
-#board-root .critical :is(strong, em, small) {
-  color: var(--level);
+#board-root .meters .critical small {
+  color: var(--orca-foreground);
+}
+/* 계정을 모르는 값은 계정 자리에 받은 컴퓨터를 작게 */
+#board-root .ai-usage h3 .from {
+  font-size: 11px;
+}
+#board-root .ai-usage h3 .note {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+#board-root .usage-missing {
+  margin: 6px 0 0;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* AI마다 한 묶음. 값이 없는 AI도 이름과 「확인 불가」를 보인다. */
 #board-root .ai-usage h3 {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: space-between;
   align-items: baseline;
   gap: 0 10px;

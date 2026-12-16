@@ -22,7 +22,7 @@ import {
   workerLines,
   workerSummary
 } from './format.js'
-import { ageText, aiLines, aiName, remoteNote, usageGroups } from './usage.js'
+import { aiLines, aiName, mergeUsage } from './usage.js'
 import { startAppBar } from './appbar.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
@@ -682,18 +682,24 @@ function ring({ percent, value }) {
 function drawMeter(meter) {
   // 고리 가운데의 숫자는 남은 비율이다. 쓴 비율로 매긴 「사용량 많음」과 헷갈리지 않게 「남은」을 붙인다.
   const left = meter.percent === null ? '확인 불가' : `남은 ${meter.value}`
-  return el(
+  // 0.9.3 남은 양이 적으면(usage.js의 emphasisOf) 색 대신 굵은 고리·테두리·경고 글로 강조한다
+  const flag = meter.level === 'critical' ? '⚠ 거의 없음' : meter.level === 'low' ? '⚠ 적게 남음' : ''
+  const node = el(
     'li',
     meter.level,
     ring(meter),
     el(
       'div',
-      '',
+      'text',
       el('b', '', `${meter.name} ${left}`),
+      flag ? el('strong', 'flag', flag) : null,
       meter.word ? el('em', '', meter.word) : null,
       el('small', '', meter.detail)
     )
   )
+  // 좁으면 줄바꿈 대신 줄임표로 줄이므로 마우스를 올리면 전체를 보인다
+  node.title = [`${meter.name} ${left}`, flag, meter.word, meter.detail].filter(Boolean).join(' · ')
+  return node
 }
 
 /** 0.9.0 AI 이름 옆 계정(사용량을 읽은 계정). 좁으면 줄임표, 마우스를 올리면 전체. 모르면 그리지 않는다 @param {string | null | undefined} account */
@@ -704,39 +710,36 @@ function accountChip(account) {
   return node
 }
 
-/** AI 묶음 하나 @param {ReturnType<typeof usageGroups>[number]} group @param {number} now @param {boolean} old 받은 값이 낡았는지 */
-function drawGroup({ name, usage: one, meters: list }, now, old) {
-  const age = ageText(one, now)
-  return el(
+/**
+ * 0.9.3 AI 종류 + 계정 칸 하나. 칸마다 색이 다르고(--ai-light, --ai-dark), 계정을 모르면 받은 컴퓨터를 계정 자리에 적는다
+ * @param {import('./usage.js').UsageCard} card
+ */
+function drawCard({ name, account, from, meters: list, note, old, color }) {
+  const who = account ? accountChip(account) : from ? el('span', 'account from', from) : null
+  if (who && from) who.title = `계정을 모르는 값: ${from}에서 받음`
+  const node = el(
     'div',
     'ai-usage',
-    el('h3', '', el('span', 'ai-title', el('span', 'ai-label', name), accountChip(one.account)), el('span', 'muted', age)),
-    el('ul', age || old ? 'meters old' : 'meters', ...list.map(drawMeter))
+    el('h3', '', el('span', 'ai-title', el('span', 'ai-label', name), who), note ? el('span', 'muted note', note) : null),
+    el('ul', old ? 'meters old' : 'meters', ...list.map(drawMeter))
   )
+  node.style.setProperty('--ai-light', color.light)
+  node.style.setProperty('--ai-dark', color.dark)
+  return node
 }
 
 /**
  * 값을 읽지 못한 AI와 기간은 그리지 않고, 읽은 것이 하나도 없으면 칸째 숨긴다.
- * 0.9.2: 이 컴퓨터 아래에 연결된 컴퓨터마다 받은 사용량을 같은 모양으로 그린다. 받은 시각을 적고, 받지 못했으면 그렇다고만 적는다
+ * 0.9.3: 컴퓨터별로 나누지 않고 이 컴퓨터와 연결된 컴퓨터의 값을 AI 종류 + 계정으로 합쳐 한 칸씩 그린다(usage.js의 mergeUsage)
  */
 function drawUsage() {
   const now = Date.now()
-  const groups = usage ? usageGroups(usage, now) : []
-  const remotes = remoteUsage.map((remote) => ({
-    remote,
-    // 낡은 값과 연결이 끊긴 뒤의 값도 받은 시각과 함께 보이되, 흐리게 그린다
-    groups: remote.report ? usageGroups(remote.report, now) : []
-  }))
-  usageBox.hidden = !groups.length && !remotes.length
+  const { cards, missing } = mergeUsage(usage, remoteUsage, now)
+  usageBox.hidden = !cards.length
   if (usageBox.hidden) return
-  usageBox.replaceChildren(
-    el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량'), el('span', 'muted', groups.length ? '이 컴퓨터' : '이 컴퓨터: 읽은 값 없음')),
-    ...groups.map((group) => drawGroup(group, now, false)),
-    ...remotes.flatMap(({ remote, groups: list }) => [
-      el('div', 'usage-head remote', el('h2', '', remote.computer), el('span', 'muted', remoteNote(remote, now))),
-      ...list.map((group) => drawGroup(group, now, remote.state !== 'ok'))
-    ])
-  )
+  const left = missing.length ? el('p', 'usage-missing muted', `사용량을 받지 못한 컴퓨터: ${missing.join(', ')}`) : null
+  if (left) left.title = '그 컴퓨터가 0.9.2보다 옛 버전이거나 끊겼거나 아직 남기지 않았습니다'
+  usageBox.replaceChildren(el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량')), ...cards.map(drawCard), ...(left ? [left] : []))
 }
 
 /** 작업 목록과 따로 읽는다. 실패한 까닭은 worker가 usage.failed로 알린다 */
