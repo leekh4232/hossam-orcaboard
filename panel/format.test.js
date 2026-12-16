@@ -174,6 +174,11 @@ test('이 화면에서 열 수 없는 질문은 어디에서 볼지 알린다', 
   assert.equal(answerText({ kind: 'item' }), null)
   assert.equal(answerText({ kind: 'computer', name: '윈도우' }), '윈도우에서 확인하세요')
   assert.match(answerText({ kind: 'none' }) ?? '', /봇의 항목에서 확인하세요/)
+  // 열 수 있어도 답이 간 것처럼 적지 않고, 열리지 않을 때 볼 곳을 남긴다
+  const remote = answerText({ kind: 'remote', name: '윈도우' }) ?? ''
+  assert.match(remote, /윈도우에서 확인하세요$/)
+  assert.match(remote, /답 단추/)
+  assert.ok(!/답했|보냈/.test(remote))
 })
 
 test('항목이 아닌 답 대기는 기다리는 수에만 넣고, 필터를 똑같이 적용한다', () => {

@@ -19,11 +19,15 @@ export type Labels = {
   projects: string[]
 }
 
-/** 대화를 열 곳. item은 항목을 맡은 봇의 대화, chat은 그 대화를 이 컴퓨터에서 연다. computer면 그 컴퓨터에서 봐야 한다 */
+/**
+ * 대화를 열 곳. item은 항목을 맡은 봇의 대화, chat은 그 대화를 이 컴퓨터에서 연다. computer면 그 컴퓨터에서 봐야 한다.
+ * remote는 다른 컴퓨터 봇의 답 대기 항목으로, 누르면 이 컴퓨터의 Orca에 그 항목을 연다(0.9.2). 열지 못하면 name에서 확인한다
+ */
 export type AnswerAt =
   | { kind: 'item' }
   | { kind: 'chat' }
   | { kind: 'computer'; name: string }
+  | { kind: 'remote'; name: string }
   | { kind: 'none' }
 
 export type OpenTask = {
@@ -147,6 +151,18 @@ export type Usage = {
 /** 이 컴퓨터에서 쓰는 AI들의 사용량. failed는 명령 자체가 실패했다는 뜻이다 */
 export type UsageReport = { failed: boolean; ais: Usage[] }
 
+/** 0.9.2 연결된 컴퓨터 하나의 사용량. 그 컴퓨터의 보드가 남긴 기록에서 읽는다(src/remoteusage.ts) */
+export type RemoteUsage = {
+  /** 보드가 쓰는 컴퓨터 이름(카드의 ai.computer와 같음) */
+  computer: string
+  /** ok: 받은 값 / stale: 남긴 지 45분이 넘음 / none: 그 컴퓨터가 남긴 값이 없음(0.9.1 이하이거나 아직) / offline: 기록을 읽지 못함 */
+  state: 'ok' | 'stale' | 'none' | 'offline'
+  /** 그 컴퓨터가 값을 남긴 시각. 받은 적이 없으면 null */
+  at: number | null
+  /** 마지막으로 받은 값. 받은 적이 없으면 null */
+  report: UsageReport | null
+}
+
 /** 작업을 실제로 하고 있는 AI 하나. Orca가 알려 준 값만 담고, 모르면 null이다 */
 export type Runner = {
   /** Orca가 부르는 AI 이름(claude, codex 등) */
@@ -246,6 +262,8 @@ declare module 'orca' {
     'avatar.read': { input: { id: string }; output: Avatar | null }
     /** 이 컴퓨터에서 쓰는 AI가 없으면 ais가 빈 목록 */
     'usage.read': { input: null; output: UsageReport }
+    /** 0.9.2 연결된 컴퓨터마다 그 컴퓨터가 남긴 사용량 */
+    'usage.remote': { input: null; output: RemoteUsage[] }
     /** 작업의 요약과 타임라인. 마지막으로 읽은 현황이 오래됐으면 현황부터 다시 읽는다 */
     'task.read': { input: { id: string }; output: TaskDetail }
     /** 대화 기록 파일을 훑으므로 대시보드를 열 때와 누를 때만 부른다 */
@@ -258,6 +276,8 @@ declare module 'orca' {
     'worker.open': { input: { id: string; worker: string }; output: null }
     /** 「채팅」 단추. 작업을 맡은 봇의 대화를 가운데 화면에 연다. 항목은 그 항목을 만든 대화, 모르면 봇의 홈 대화. 실패하면 까닭을 던진다 */
     'chat.open': { input: { id: string }; output: null }
+    /** 다른 컴퓨터 봇의 답 대기 항목을 이 컴퓨터의 Orca에 연다. 답을 보내지는 않는다 */
+    'answer.open': { input: { id: string }; output: null }
     /** 0.9.0 오른쪽 위 이름·버전(매니페스트 값)과 자동 업데이트 상태 */
     'app.info': { input: null; output: AppInfo }
     /** 0.9.0 상태를 누름: 지금 최신 릴리스를 확인하고, 새 버전이면 설치 규칙대로 설치함 */

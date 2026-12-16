@@ -51,3 +51,28 @@ export const runOrca: RunOrca = (args, signal) => {
     )
   })
 }
+
+/**
+ * 주소를 운영체제의 열기 명령으로 Orca에 넘긴다(0.7.0과 같은 방법, 0.9.2에서 원격 항목 열기에 다시 씀).
+ * 셸을 거치지 않는 실행 파일에 주소를 인자 하나로 넘긴다
+ */
+export function openCommand(url: string, platform: string): [file: string, args: string[]] {
+  if (platform === 'darwin') return ['/usr/bin/open', [url]]
+  if (platform === 'win32') {
+    const root = process.env.SystemRoot ?? 'C:\\Windows'
+    return [`${root}\\System32\\rundll32.exe`, ['url.dll,FileProtocolHandler', url]]
+  }
+  throw new Error('이 운영체제에서는 원격 항목을 바로 열 수 없습니다.')
+}
+
+export async function openUrl(url: string): Promise<void> {
+  const [file, args] = openCommand(url, process.platform)
+  // 이 값이 남아 있으면 주소를 받아 켜지는 Orca가 앱이 아니라 Node로 실행된다.
+  const env = { ...process.env }
+  delete env.ELECTRON_RUN_AS_NODE
+  await new Promise<void>((resolve, reject) => {
+    execFile(file, args, { env, timeout: 15_000, windowsHide: true }, (error, _stdout, stderr) =>
+      error ? reject(new Error(stderr.trim() || error.message)) : resolve()
+    )
+  })
+}

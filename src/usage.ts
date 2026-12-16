@@ -1,6 +1,7 @@
 // AI별 남은 사용량. Orca가 이미 받아 둔 값만 읽고, 자격 증명이나 각 회사의 API는 쓰지 않는다.
 // 명령 출력과 오류 글에는 계정 정보가 섞일 수 있어 여기서 고른 숫자와, 0.9.0부터 그 숫자를 읽은 계정의 이메일만 화면으로 보낸다.
-// 이메일은 화면에만 보이고 저장소·기록·백업·org.json에는 남기지 않는다.
+// 이메일은 화면에만 보이고 저장소·백업·org.json에는 남기지 않는다. 0.9.2부터 연결된 컴퓨터의 화면에 같은 값을 보이려고
+// 플러그인 기록 한 줄(src/remoteusage.ts, Orca 메모리에만 있고 연결된 컴퓨터의 Orca만 읽음)로만 보낸다.
 import type { RunOrca } from './cli'
 import type { Usage, UsageLimit, UsageReport, UsageWindow } from './protocol'
 

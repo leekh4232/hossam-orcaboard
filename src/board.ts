@@ -59,6 +59,9 @@ export type Talking = Map<string, { botId: string; chatId: string | null }>
 /** 마지막으로 읽은, 이 컴퓨터의 Orca에서 열 수 있는 워커. 열쇠는 「작업 id 워커 id」(openingKey) */
 export type Opening = Map<string, { workspace: string | null; terminal: string | null }>
 
+/** 마지막으로 읽은, 다른 컴퓨터 봇의 답 대기 항목. 누르면 이 컴퓨터의 Orca에 그 항목을 연다 */
+export type Remote = Map<string, { botId: string; number: number }>
+
 export const openingKey = (task: string, worker: string) => `${task} ${worker}`
 
 /**
@@ -213,13 +216,36 @@ function botLabel(name: string, computer: string | null): string {
   return computer && computer !== name ? `${name}(${computer})` : name
 }
 
+// 주소에 넣을 값이므로 모양을 확인한다.
+const safeItem = (botId: unknown, number: unknown) =>
+  typeof botId === 'string' && UUID.test(botId) && Number.isSafeInteger(number) && (number as number) > 0
+
 function answerAt(item: Item, computer: string | null): AnswerAt {
-  // 다른 컴퓨터의 봇은 이 컴퓨터의 Orca에서 열 방법을 찾지 못했다.
+  // 다른 컴퓨터 봇의 대화는 이 컴퓨터의 Orca에서 열 방법이 없다.
   if (computer) return { kind: 'computer', name: computer }
-  // 주소에 넣을 값이므로 모양을 확인한다.
-  const { number, owner } = item
-  const safe = UUID.test(owner.botId ?? '') && Number.isSafeInteger(number) && number > 0
-  return safe ? { kind: 'item' } : { kind: 'none' }
+  return safeItem(item.owner.botId, item.number) ? { kind: 'item' } : { kind: 'none' }
+}
+
+/** 답을 기다리는 항목을 열 곳. 다른 컴퓨터 봇의 항목은 이 컴퓨터의 Orca에 주소로 연다(0.9.2) */
+function askAt(item: Item, computer: string | null): AnswerAt {
+  if (computer && safeItem(item.owner.botId, item.number)) return { kind: 'remote', name: computer }
+  return answerAt(item, computer)
+}
+
+/** 다른 컴퓨터 봇의 항목을 여는 주소. 봇 id와 항목 번호만 넣는다 */
+export function remoteItemUrl(botId: string, number: number): string {
+  if (!safeItem(botId, number)) throw new Error('항목 주소를 만들 수 없습니다.')
+  return `orca://bot/${botId}?botItem=${number}`
+}
+
+/**
+ * 다른 컴퓨터 봇의 답 대기 항목을 이 컴퓨터의 Orca에 연다. 답은 주인이 Orca의 답 단추로 한다.
+ * @param openUrl 운영체제의 열기 명령으로 주소를 넘기는 함수
+ */
+export async function openRemoteItem(openUrl: (url: string) => Promise<void>, remote: Remote, id: unknown, missing: string) {
+  const target = typeof id === 'string' ? remote.get(id) : undefined
+  if (!target) throw new Error(missing)
+  await openUrl(remoteItemUrl(target.botId, target.number))
 }
 
 /**
@@ -259,7 +285,7 @@ function openTask(
     question: item.status === 'needs_you' ? questionOf(item, events) : null,
     askedAt: asked.at,
     answeredAt: asked.answeredAt,
-    answerAt: item.status === 'needs_you' ? answerAt(item, computer) : null,
+    answerAt: item.status === 'needs_you' ? askAt(item, computer) : null,
     chatAt: answerAt(item, computer),
     ai,
     workers,
@@ -290,12 +316,14 @@ export async function openChat(runOrca: RunOrca, talking: Talking, id: unknown, 
 /**
  * @param talking 카드를 누르면 열 봇의 대화
  * @param opening 카드의 워커 줄을 누르면 열 작업 공간과 터미널
+ * @param remote 답 대기 카드를 누르면 이 컴퓨터의 Orca에 열 다른 컴퓨터 봇의 항목
  */
 export function createBoardReader(
   runOrca: RunOrca,
   known: Known = { tasks: new Map(), owners: new Map(), away: new Map() },
   talking: Talking = new Map(),
-  opening: Opening = new Map()
+  opening: Opening = new Map(),
+  remote: Remote = new Map()
 ) {
   // 카드의 워커 줄. 대시보드와 같은 방법으로 읽고, 끝난 워커는 다시 묻지 않는다.
   const readRuns = createWorkerReader(runOrca)
@@ -443,6 +471,7 @@ export function createBoardReader(
     const done = new Map<string, DoneTask>()
     const talkable: Talking = new Map()
     const openable: Opening = new Map()
+    const askable: Remote = new Map()
     const tasks: Known['tasks'] = new Map()
     const owners: Owners = new Map()
     const doneBy = new Map<string, DoneTask[]>()
@@ -606,6 +635,10 @@ export function createBoardReader(
             if (task.chatAt.kind === 'item' && owner.botId) {
               talkable.set(item.uid, { botId: owner.botId, chatId: item.chat?.id ?? null })
             }
+            // 다른 컴퓨터 봇의 답 대기 카드를 누르면 이 컴퓨터의 Orca에 그 항목을 연다.
+            if (task.answerAt?.kind === 'remote' && owner.botId) {
+              askable.set(item.uid, { botId: owner.botId, number: item.number })
+            }
           }
         }
       }
@@ -670,6 +703,8 @@ export function createBoardReader(
     for (const [id, target] of talkable) talking.set(id, target)
     opening.clear()
     for (const [id, target] of openable) opening.set(id, target)
+    remote.clear()
+    for (const [id, target] of askable) remote.set(id, target)
     known.tasks = tasks
     known.owners = owners
     known.away = new Map()

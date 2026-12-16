@@ -60,19 +60,23 @@ export function etaText(task, now) {
 /** 여기서 열 수 없을 때 대신 보일 안내 @param {import('../src/protocol').AnswerAt | null} at */
 export function answerText(at) {
   if (at?.kind === 'computer') return `${at.name}에서 확인하세요`
+  // 0.9.2: 누르면 이 컴퓨터의 Orca에 그 항목을 연다. 연 것만으로 답이 가지는 않는다
+  if (at?.kind === 'remote') return `누르면 이 컴퓨터의 Orca에 항목을 엽니다. 답은 Orca의 답 단추로 합니다. 열리지 않으면 ${at.name}에서 확인하세요`
   if (at?.kind === 'none') return '여기서 열 수 없습니다. 봇의 항목에서 확인하세요'
   return null
 }
 
 /**
  * 작업 상자를 눌렀을 때 할 일(0.8.2). 상자를 누르면 이 컴퓨터의 작업이면 맡은 봇의 대화를 연다(옛 「채팅」 단추).
- * 단추를 누른 것은 상자까지 전해져도 그 단추의 일만 한다. 「대시보드」는 타임라인을 연다
+ * 단추를 누른 것은 상자까지 전해져도 그 단추의 일만 한다. 「대시보드」는 타임라인을 연다.
+ * 다른 컴퓨터 봇의 답 대기 카드는 이 컴퓨터의 Orca에 그 항목을 연다(answer, 0.9.2)
  * @param {string | undefined} button 누른 단추의 data-action. 단추 밖을 눌렀으면 undefined
  * @param {import('../src/protocol').AnswerAt | null} at 열 곳
- * @returns {'timeline' | 'chat' | null}
+ * @returns {'timeline' | 'chat' | 'answer' | null}
  */
 export function cardPress(button, at) {
   if (button === 'timeline') return 'timeline'
+  if (at?.kind === 'remote') return 'answer'
   if (at?.kind !== 'item' && at?.kind !== 'chat') return null
   return 'chat'
 }

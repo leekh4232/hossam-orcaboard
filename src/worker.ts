@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { createAvatarReader } from './avatars'
-import { createBoardReader, openChat, openWorker, type Known, type Opening, type Talking } from './board'
-import { findAssets, runOrca } from './cli'
+import { computerName, createBoardReader, openChat, openRemoteItem, openWorker, type Known, type Opening, type Remote, type Talking } from './board'
+import { findAssets, openUrl, runOrca } from './cli'
 import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { createFinder } from './find'
 import { startDashboard, type Api, type Dashboard } from './server'
@@ -20,8 +20,9 @@ import { busy } from './busy'
 import { createInstance, duplicateNote, LEASE_MS, type LeaseFs } from './instance'
 import { DATA_DIR_NAME } from './office/datadir'
 import { allowOwnLogs, runOrca as guardedRun } from './office/cli'
-import { createPublisher, createRemoteAvatars, localCards } from './remoteavatars'
-import type { Avatar } from './protocol'
+import { createPublisher, createRemoteAvatars, localCards, REMOTE_OK_MS, REMOTE_RETRY_MS } from './remoteavatars'
+import { createLogCache, createRemoteUsage, createUsagePublisher } from './remoteusage'
+import type { Avatar, RemoteUsage } from './protocol'
 import { appInfo, createUpdater, emptyState, fetchLatestRelease, installedKey, readInstall, spawnUpdate, type Updater } from './update'
 
 // 대시보드 서버가 내보낼 파일이 있는 플러그인 폴더(src의 위)
@@ -41,6 +42,8 @@ const BOTS_DIR = join(homedir(), '.orca', 'bots')
 const CHANGE_MS = 20_000
 /** 자기 기록을 읽어 밀려났거나 비었으면 다시 남기는 간격 */
 const PUBLISH_MS = 10 * 60_000
+/** 0.9.2 자기 사용량을 읽어 남길지 보는 간격 */
+const USAGE_CHECK_MS = 60_000
 const PROJECTS = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')
 
 /** 매니페스트의 이름과 버전. 화면 코드에는 버전 숫자를 따로 적지 않는다(0.9.0) */
@@ -94,7 +97,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   // 0.9.1 원격 봇 그림: 자기 봇의 그림 값을 기록 한 줄로 남기고, 다른 컴퓨터가 남긴 줄을 읽는다(src/remoteavatars.ts)
   const ownKey = installedKey(ROOT)
   allowOwnLogs(ownKey)
-  const remote = ownKey ? remoteReader(ownKey) : async () => null
+  // 0.9.2 원격 사용량도 같은 기록에서 읽는다. 서버마다 기록은 한 번만 읽어 그림과 사용량이 함께 쓴다(src/remoteusage.ts)
+  const logs = ownKey ? createLogCache((environment) => guardedRun(['plugin', 'logs', ownKey, '--environment', environment], { purpose: 'avatar' }), () => Date.now(), REMOTE_OK_MS, REMOTE_RETRY_MS) : null
+  const remote = logs ? remoteReader(logs) : async () => null
+  const remoteUsage = logs ? usageReader(logs) : async () => []
   startPublishing(orca, ownKey)
   activateAll(
     orca,
@@ -106,39 +112,73 @@ export default function activate(orca: OrcaWorkerApi): void {
         { plugin: MANIFEST.version, notice: onSyncNotice, remoteAvatar: remote }
       ),
     updater,
-    remote
+    remote,
+    remoteUsage
   )
 }
 
-function remoteReader(key: string) {
-  return createRemoteAvatars({
-    bots: async () => ((await guardedRun(['bot', 'list'])) as { bots?: { id: string; server?: { name: string; on: string } | null }[] }).bots ?? [],
-    logs: (environment) => guardedRun(['plugin', 'logs', key, '--environment', environment], { purpose: 'avatar' }),
-    assetsDir: findAssets(),
+type BotRows = { id: string; server?: { name: string; on: string } | null }[]
+const botRows = async () => ((await guardedRun(['bot', 'list'])) as { bots?: BotRows }).bots ?? []
+
+function remoteReader(logs: (environment: string) => Promise<unknown>) {
+  return createRemoteAvatars({ bots: botRows, logs, assetsDir: findAssets(), now: () => Date.now() })
+}
+
+/** 연결된 서버마다 그 컴퓨터가 남긴 사용량. bot list는 1분 동안 다시 읽지 않는다 */
+function usageReader(logs: (environment: string) => Promise<unknown>) {
+  let servers: { at: number; list: Promise<{ name: string; on: string }[]> } | null = null
+  return createRemoteUsage({
+    servers: () => {
+      if (!servers || Date.now() - servers.at > 60_000) {
+        const list = botRows().then((rows) => {
+          const seen = new Map<string, { name: string; on: string }>()
+          for (const { server } of rows) if (server?.on && !seen.has(server.on)) seen.set(server.on, { name: server.name, on: server.on })
+          return [...seen.values()]
+        })
+        servers = { at: Date.now(), list }
+        list.catch(() => {
+          if (servers?.list === list) servers = null
+        })
+      }
+      return servers.list
+    },
+    logs,
+    computerName,
     now: () => Date.now()
   })
 }
 
-/** 20초마다 바뀐 봇을 남기고, 켜고 20초 뒤와 10분마다는 자기 기록도 읽어 밀려났거나 Orca가 다시 켜져 비었으면 다시 남긴다 */
+/**
+ * 20초마다 바뀐 봇을 남기고, 켜고 20초 뒤와 10분마다는 자기 기록도 읽어 밀려났거나 Orca가 다시 켜져 비었으면 다시 남긴다.
+ * 0.9.2 사용량은 1분마다 읽어 바뀌었으면 남기되 10분에 한 번을 넘기지 않고, 바뀌지 않아도 30분마다 한 번 남긴다(src/remoteusage.ts)
+ */
 function startPublishing(orca: OrcaWorkerApi, key: string | null) {
   const shrunk = new Map<string, string | null>()
-  const publisher = createPublisher({
-    cards: () => localCards(BOTS_DIR, undefined, shrunk),
-    ownLines: async () => {
+  // 자기 기록은 한 번에 한 번만 읽어 그림과 사용량이 함께 쓴다
+  let own: Promise<string[]> | null = null
+  const ownLines = () =>
+    (own ??= (async () => {
       if (!key) throw new Error('설치 key 없음')
       const result = (await guardedRun(['plugin', 'logs', key], { purpose: 'avatar' })) as { lines?: { line?: unknown }[] }
       return (result.lines ?? []).map((entry) => String(entry?.line ?? ''))
-    },
-    log: (line) => orca.log(line)
-  })
+    })())
+  const publisher = createPublisher({ cards: () => localCards(BOTS_DIR, undefined, shrunk), ownLines, log: (line) => orca.log(line) })
+  const readUsage = createUsageReader(runOrca)
+  const usage = createUsagePublisher({ read: () => readUsage(), ownLines, log: (line) => orca.log(line), now: () => Date.now() })
   let fullAt = -Infinity
+  let usageAt = -Infinity
   let running = false
   const tick = async () => {
     if (running) return
     running = true
+    own = null
     const full = Date.now() - fullAt >= PUBLISH_MS
     if (full) fullAt = Date.now()
     await publisher.publish(full).catch((error) => orca.log(`봇 그림 기록 실패: ${error}`))
+    if (full || Date.now() - usageAt >= USAGE_CHECK_MS) {
+      usageAt = Date.now()
+      await usage.publish(full).catch((error) => orca.log(`사용량 기록 실패: ${error}`))
+    }
     running = false
   }
   ;(setInterval(() => void tick(), CHANGE_MS) as unknown as { unref?: () => void }).unref?.()
@@ -166,12 +206,14 @@ export function activateAll(
   orca: OrcaWorkerApi,
   office: (orca: OrcaWorkerApi) => void,
   updater: Pick<Updater, 'info' | 'check'> = quietUpdater,
-  remote: (id: string) => Promise<Avatar | null> = async () => null
+  remote: (id: string) => Promise<Avatar | null> = async () => null,
+  remoteUsage: () => Promise<RemoteUsage[]> = async () => []
 ): void {
   const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
   const talking: Talking = new Map()
   const opening: Opening = new Map()
-  const readBoard = createBoardReader(runOrca, known, talking, opening)
+  const remoteItems: Remote = new Map()
+  const readBoard = createBoardReader(runOrca, known, talking, opening, remoteItems)
 
   const openBoard = async () => {
     await runOrca(['plugin', 'open', await findPluginKey(runOrca), '--panel', 'board'])
@@ -182,6 +224,8 @@ export function activateAll(
   // 느리거나 실패해도 작업 목록을 막지 않도록 따로 읽는다.
   const readUsage = createUsageReader(runOrca)
   orca.panels.handle('usage.read', (_input, { signal }) => readUsage(signal))
+  // 0.9.2 연결된 컴퓨터마다 그 컴퓨터가 남긴 사용량. 이 컴퓨터의 값으로 대신하지 않는다
+  orca.panels.handle('usage.remote', () => remoteUsage())
 
   // 0.9.0 오른쪽 위 이름·버전과 업데이트 상태. 누르면 지금 확인한다
   orca.panels.handle('app.info', () => updater.info())
@@ -202,6 +246,13 @@ export function activateAll(
     return null
   }
   orca.panels.handle('chat.open', async ({ id }) => chatOpen(id))
+
+  // 다른 컴퓨터 봇의 답 대기 카드를 누름(0.9.2). 운영체제의 열기 명령으로 orca:// 주소를 넘겨
+  // 이 컴퓨터의 Orca에 그 항목을 연다. 답은 주인이 Orca의 답 단추로 하며, 여기서는 아무것도 보내지 않는다.
+  orca.panels.handle('answer.open', async ({ id }) => {
+    await openRemoteItem(openUrl, remoteItems, id, '지금 답을 기다리는 다른 컴퓨터의 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+    return null
+  })
 
   // 워커 줄을 누름. 플러그인 API(workspace:write)로 그 워커의 작업 공간이나 터미널을 띄운다.
   // 작업 공간이 바뀌면 오른쪽 사이드바도 그 작업 공간의 것으로 바뀌므로, 채팅처럼 패널을 다시 연다(0.8.2).

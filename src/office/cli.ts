@@ -62,7 +62,7 @@ export const GUARDED_COMMANDS: Record<string, { purposes: Purpose[]; flags: stri
   'worktree set': { purposes: ['cleanup'], flags: ['--worktree', '--workspace-status'] },
   // 0.5.0 「Orca에서 열기」(옛 「상세 설정」): 봇 대화 목록을 읽고 Home 대화 탭을 앞에 띄움(Orca에 봇 설정만 여는 주소가 없어 봇 화면을 엶)
   'bot chats': { purposes: ['open-bot'], flags: ['--bot', '--focus'] },
-  // 0.9.1 원격 봇 그림: 이 플러그인 자신의 기록만 읽음(다른 플러그인 key는 막음, 아래 ownPluginKey)
+  // 0.9.1 원격 봇 그림, 0.9.2 원격 사용량: 이 플러그인 자신의 기록만 읽음(다른 플러그인 key는 막음, 아래 ownPluginKey). 용도 이름은 avatar 그대로임
   'plugin logs': { purposes: ['avatar'], flags: ['--environment'] }
 }
 

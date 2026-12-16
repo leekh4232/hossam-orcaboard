@@ -7,6 +7,7 @@ import { clock, duration, startOfDay } from './format.js'
 /** @typedef {import('../src/protocol').UsageLimit} UsageLimit */
 /** @typedef {import('../src/protocol').UsageReport} UsageReport */
 /** @typedef {import('../src/protocol').Ai} Ai */
+/** @typedef {import('../src/protocol').RemoteUsage} RemoteUsage */
 /**
  * 고리 하나. percent는 남은 비율이고, 모르면 null이다.
  * @typedef {{ name: string, percent: number | null, value: string, word: string, detail: string, level: '' | 'low' | 'critical' }} Meter
@@ -124,14 +125,18 @@ const EFFORTS = /** @type {Record<string, string>} */ ({
 /**
  * 작업 카드 아래에 적을 AI 정보. 한 줄에 AI 하나, 다음 줄은 그 AI의 단기 사용량이다.
  * 알 수 없는 값은 자리 채움 글 없이 뺀다(0.8.2). 일하는 워커가 없거나 아는 값이 없으면 빈 목록.
- * 다른 컴퓨터의 작업에는 이 컴퓨터의 사용량을 붙이지 않는다.
- * @param {Ai} ai @param {UsageReport | null} report @param {number} now @returns {string[]}
+ * 다른 컴퓨터의 작업에는 이 컴퓨터의 사용량을 붙이지 않는다. 그 컴퓨터에서 받은 지금 값이 있으면 그것을 붙인다(0.9.2).
+ * @param {Ai} ai @param {UsageReport | null} report @param {number} now
+ * @param {Map<string, RemoteUsage>} [remotes] 컴퓨터 이름별로 받은 사용량
+ * @returns {string[]}
  */
-export function aiLines({ computer, runners }, report, now) {
+export function aiLines({ computer, runners }, report, now, remotes) {
+  const remote = computer ? remotes?.get(computer) : undefined
+  const source = computer ? (remote?.state === 'ok' ? remote.report : null) : report
   return runners.flatMap(({ agent, model, effort, configured }) => {
     const parts = [agent ? `[${aiName(agent)}]` : '', [model, effort ? (EFFORTS[effort] ?? effort) : null].filter(Boolean).join(' / ')].filter(Boolean)
     if (!parts.length) return []
-    const usage = computer ? null : usageLine(agent, report, now)
+    const usage = usageLine(agent, source, now)
     return [`${parts.join(' ')}${configured ? ' (설정값)' : ''}`, ...(usage ? [usage] : [])]
   })
 }
@@ -153,4 +158,16 @@ export function ageText({ updatedAt, failed }, now) {
   if (!failed && now - updatedAt <= FRESH) return ''
   const age = `${duration((now - updatedAt) / MINUTE)} 전 값`
   return failed ? `새로 읽지 못함 · ${age}` : age
+}
+
+/**
+ * 다른 컴퓨터 사용량 칸의 머리 옆 글(0.9.2). 받은 값이 없거나 낡았으면 지어내지 않고 그렇다고 적는다
+ * @param {RemoteUsage} remote @param {number} now @returns {string}
+ */
+export function remoteNote({ state, at }, now) {
+  const got = at === null ? '' : `${duration((now - at) / MINUTE)} 전에 받은 값`
+  if (state === 'ok') return got
+  if (state === 'stale') return `${got} · 지금 값은 모름`
+  if (state === 'offline') return at === null ? '연결 안 됨 · 사용량 모름' : `연결 안 됨 · ${got}`
+  return '받은 사용량 없음 · 그 컴퓨터의 작업 현황이 0.9.2보다 옛 버전이거나 아직 남기지 않음'
 }

@@ -1,5 +1,6 @@
 import { assert, test } from 'orca/testing'
-import { chatWorkTitle, createBoardReader, openChat, openWorker, runnerOf, weekStart, writtenAfter, writtenProjects, type Opening, type Talking } from './board'
+import { chatWorkTitle, createBoardReader, openChat, openRemoteItem, openWorker, runnerOf, weekStart, writtenAfter, writtenProjects, type Opening, type Remote, type Talking } from './board'
+import { openCommand } from './cli'
 
 const NOW = new Date(2026, 11, 16, 15, 0).getTime() // 수요일
 const MIN = 60_000
@@ -455,16 +456,56 @@ test('답을 기다리는 일마다 어디에서 답할지 알린다', async () 
       asked(3, { number: '3&b=1' }),
       item(4, 'in_progress', { chat: { id: 'chat-4', kind: 'home' } })
     ],
-    remote: () => ({ items: [asked(5)], events: [] })
+    remote: () => ({
+      items: [asked(5), asked(6, { owner: { name: '비서', botId: '../x?a=1' } }), item(7, 'in_progress', { owner: { name: '비서', botId: BOT } })],
+      events: []
+    })
   })
-  const { open } = await createBoardReader(run)(NOW)
+  const askable: Remote = new Map()
+  const { open } = await createBoardReader(run, undefined, undefined, undefined, askable)(NOW)
   assert.deepEqual(Object.fromEntries(open.map(({ id, answerAt }) => [id, answerAt])), {
     u1: { kind: 'item' },
     u2: { kind: 'none' },
     u3: { kind: 'none' },
     u4: null,
-    u5: { kind: 'computer', name: '윈도우' }
+    // 0.9.2: 다른 컴퓨터 봇의 답 대기 항목은 이 컴퓨터의 Orca에 연다. 주소에 넣을 수 없는 값이면 그 컴퓨터에서 본다
+    u5: { kind: 'remote', name: '윈도우' },
+    u6: { kind: 'computer', name: '윈도우' },
+    u7: null
   })
+  // 대화는 여전히 그 컴퓨터에서 본다
+  assert.deepEqual(open.find(({ id }) => id === 'u5')?.chatAt, { kind: 'computer', name: '윈도우' })
+  assert.deepEqual([...askable], [['u5', { botId: BOT, number: 5 }]])
+})
+
+test('다른 컴퓨터 봇의 항목은 봇 id와 번호만 넣은 주소로 열고, 답은 보내지 않는다', async () => {
+  const items: Remote = new Map([['u5', { botId: BOT, number: 5 }]])
+  const urls: string[] = []
+  const openUrl = async (url: string) => void urls.push(url)
+  await openRemoteItem(openUrl, items, 'u5', '없음')
+  assert.deepEqual(urls, [`orca://bot/${BOT}?botItem=5`])
+  // 마지막으로 읽은 답 대기 항목이 아니면 열지 않는다
+  await assert.rejects(openRemoteItem(openUrl, items, 'u1', '없음'), /없음/)
+  await assert.rejects(openRemoteItem(openUrl, items, 7, '없음'), /없음/)
+  // 지도에 이상한 값이 들어와도 주소를 만들지 않는다
+  const bad: Remote = new Map([
+    ['a', { botId: '../x?a=1', number: 5 }],
+    ['b', { botId: BOT, number: 0 }],
+    ['c', { botId: BOT, number: 1.5 }]
+  ])
+  for (const id of bad.keys()) await assert.rejects(openRemoteItem(openUrl, bad, id, '없음'), /주소를 만들 수 없습니다/)
+  assert.equal(urls.length, 1)
+  // 여는 데 실패하면 그 까닭을 넘긴다. 화면은 「<컴퓨터>에서 확인하세요」를 그대로 둔다
+  await assert.rejects(openRemoteItem(async () => { throw new Error('열기 실패') }, items, 'u5', '없음'), /열기 실패/)
+})
+
+test('주소 열기는 셸 없이 운영체제의 열기 명령에 주소를 인자 하나로 넘긴다', () => {
+  const url = `orca://bot/${BOT}?botItem=5`
+  assert.deepEqual(openCommand(url, 'darwin'), ['/usr/bin/open', [url]])
+  const [file, args] = openCommand(url, 'win32')
+  assert.match(file, /System32\\rundll32\.exe$/)
+  assert.deepEqual(args, ['url.dll,FileProtocolHandler', url])
+  assert.throws(() => openCommand(url, 'linux'))
 })
 
 test('마지막으로 읽은 이 컴퓨터의 작업만 맡은 봇의 대화를 연다', async () => {

@@ -1,6 +1,6 @@
 // @ts-check
 import { assert, test } from 'orca/testing'
-import { ageText, aiLines, grade, meters, usageGroups } from './usage.js'
+import { ageText, aiLines, grade, meters, remoteNote, usageGroups } from './usage.js'
 /** @typedef {import('../src/protocol').Usage} Usage */
 /** @typedef {import('../src/protocol').UsageLimit} UsageLimit */
 /** @typedef {import('../src/protocol').Runner} Runner */
@@ -155,4 +155,30 @@ test('읽은 값이 하나도 없는 AI는 묶음째 뺀다', () => {
   assert.deepEqual(usageGroups(report([CLAUDE, copilot, empty]), NOW).map(({ name }) => name), ['Claude'])
   // 아무 자료도 없으면 묶음도 없다.
   assert.deepEqual(usageGroups({ failed: true, ais: [] }, NOW), [])
+})
+
+// 0.9.2 다른 컴퓨터에서 받은 사용량
+/** @param {'ok' | 'stale' | 'none' | 'offline'} state @param {number | null} at @param {Usage[]} [ais] */
+const remoteOf = (state, at, ais = [CLAUDE]) => ({ computer: '윈도우', state, at, report: at === null ? null : { failed: state !== 'ok', ais } })
+
+test('다른 컴퓨터 작업에는 그 컴퓨터에서 받은 지금 값만 붙이고 이 컴퓨터 값은 붙이지 않는다', () => {
+  const card = ai([runner({})], '윈도우')
+  const line = '5시간 남은 5% · 사용량 많음(95% 사용) · 계정 기준'
+  assert.deepEqual(aiLines(card, report([CODEX]), NOW, new Map([['윈도우', remoteOf('ok', NOW)]])), ['[Claude] claude-opus-5-5 / 중간', line])
+  // 낡았거나 끊긴 값, 받은 적 없는 컴퓨터, 다른 컴퓨터의 값: 사용량 줄을 뺀다
+  for (const state of /** @type {const} */ (['stale', 'offline'])) {
+    assert.equal(aiLines(card, report([CLAUDE]), NOW, new Map([['윈도우', remoteOf(state, NOW - 60 * 60_000)]])).length, 1)
+  }
+  assert.equal(aiLines(card, report([CLAUDE]), NOW, new Map([['윈도우', remoteOf('none', null)]])).length, 1)
+  assert.equal(aiLines(card, report([CLAUDE]), NOW, new Map([['맥', remoteOf('ok', NOW)]])).length, 1)
+  // 이 컴퓨터 작업은 그대로 이 컴퓨터 값을 쓴다
+  assert.deepEqual(aiLines(ai([runner({})]), report([CLAUDE]), NOW, new Map([['윈도우', remoteOf('ok', NOW, [CODEX])]])), ['[Claude] claude-opus-5-5 / 중간', line])
+})
+
+test('다른 컴퓨터 사용량 칸은 받은 시각을 적고, 받지 못했으면 지어내지 않는다', () => {
+  assert.equal(remoteNote(remoteOf('ok', NOW - 3 * 60_000), NOW), '3분 전에 받은 값')
+  assert.equal(remoteNote(remoteOf('stale', NOW - 50 * 60_000), NOW), '50분 전에 받은 값 · 지금 값은 모름')
+  assert.equal(remoteNote(remoteOf('offline', NOW - 20 * 60_000), NOW), '연결 안 됨 · 20분 전에 받은 값')
+  assert.equal(remoteNote(remoteOf('offline', null), NOW), '연결 안 됨 · 사용량 모름')
+  assert.match(remoteNote(remoteOf('none', null), NOW), /받은 사용량 없음 · .*옛 버전/)
 })

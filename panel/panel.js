@@ -22,7 +22,7 @@ import {
   workerLines,
   workerSummary
 } from './format.js'
-import { ageText, aiLines, aiName, usageGroups } from './usage.js'
+import { ageText, aiLines, aiName, remoteNote, usageGroups } from './usage.js'
 import { startAppBar } from './appbar.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
@@ -77,7 +77,8 @@ let wholeWeek = false
 /**
  * 대시보드(브라우저 탭), 맡은 봇의 대화(「채팅」 단추), 항목 카드나 항목 없는 대화(상자) 열기,
  * 워커 줄의 워커 열기(worker)와 그 워커를 강조한 대시보드(timeline에 worker를 붙임), 「남은 작업」 옆의 흐름 보기(flow)
- * @typedef {'timeline' | 'chat' | 'worker' | 'flow'} Action
+ * 다른 컴퓨터 봇의 답 대기 항목을 이 컴퓨터의 Orca에 열기(answer, 0.9.2)
+ * @typedef {'timeline' | 'chat' | 'worker' | 'flow' | 'answer'} Action
  */
 /** 열었을 때 보일 글. 이미 보고 있던 화면이면 달라지는 것이 없어 글로 알린다 @param {string} id @param {Action} action */
 const openedText = (id, action) =>
@@ -87,7 +88,9 @@ const openedText = (id, action) =>
       ? '흐름 보기를 열었습니다'
       : action === 'worker'
       ? '워커의 작업 공간을 열었습니다'
-      : '대화를 열었습니다'
+      : action === 'answer'
+        ? 'Orca에 항목을 열었습니다. 답은 거기서 답 단추로 합니다'
+        : '대화를 열었습니다'
 /** 여는 중인 작업. worker는 워커 줄에서 누른 워커 @type {{ id: string, action: Action, worker?: string } | null} */
 let opening = null
 /** 워커 줄을 펼친 작업. 새로 읽어 다시 그려도 펼친 채로 둔다 @type {Set<string>} */
@@ -178,7 +181,7 @@ function etaFact(task, now) {
 
 /** 작업을 하고 있는 AI와 그 AI의 남은 사용량. 아는 것이 없으면 그리지 않는다 @param {Ai} ai @param {number} now */
 function drawAi(ai, now) {
-  const lines = aiLines(ai, usage, now)
+  const lines = aiLines(ai, usage, now, remoteByName)
   return lines.length ? el('ul', 'ai', ...lines.map((line) => el('li', '', line))) : null
 }
 
@@ -262,7 +265,7 @@ function taskBox(task, title, at, className, side, dashboard, ...body) {
   const { id } = task
   const asking = className.split(' ').includes('asking')
   const press = cardPress(undefined, at)
-  const label = asking && id.startsWith('chat:') ? '답할 대화 열기' : '채팅 열기'
+  const label = press === 'answer' ? 'Orca에 항목 열기' : asking && id.startsWith('chat:') ? '답할 대화 열기' : '채팅 열기'
   const elsewhere = answerText(at)
   const box = el(
     'article',
@@ -333,7 +336,7 @@ function titleButton(id, title, action, label) {
   button.className = 'title-button'
   button.textContent = title
   // 워커 줄의 이름처럼 누르면 Orca에서 대화를 연다는 표시
-  if (action === 'chat') button.append(el('span', 'go', '↗'))
+  if (action === 'chat' || action === 'answer') button.append(el('span', 'go', '↗'))
   return button
 }
 
@@ -648,6 +651,10 @@ function draw() {
 /** 아직 읽지 않았으면 null. 새로고침 한 번에 한 번만 읽고, 카드도 이 값을 쓴다 @type {UsageReport | null} */
 let usage = null
 let readingUsage = false
+/** 0.9.2 다른 컴퓨터에서 받은 사용량. 읽지 못하면 앞서 읽은 값을 둔다 @type {import('../src/protocol').RemoteUsage[]} */
+let remoteUsage = []
+/** 카드의 AI 줄이 쓰는 컴퓨터 이름별 사용량 @type {Map<string, import('../src/protocol').RemoteUsage>} */
+let remoteByName = new Map()
 
 const SVG = 'http://www.w3.org/2000/svg'
 
@@ -697,23 +704,38 @@ function accountChip(account) {
   return node
 }
 
-/** 값을 읽지 못한 AI와 기간은 그리지 않고, 읽은 것이 하나도 없으면 칸째 숨긴다 */
+/** AI 묶음 하나 @param {ReturnType<typeof usageGroups>[number]} group @param {number} now @param {boolean} old 받은 값이 낡았는지 */
+function drawGroup({ name, usage: one, meters: list }, now, old) {
+  const age = ageText(one, now)
+  return el(
+    'div',
+    'ai-usage',
+    el('h3', '', el('span', 'ai-title', el('span', 'ai-label', name), accountChip(one.account)), el('span', 'muted', age)),
+    el('ul', age || old ? 'meters old' : 'meters', ...list.map(drawMeter))
+  )
+}
+
+/**
+ * 값을 읽지 못한 AI와 기간은 그리지 않고, 읽은 것이 하나도 없으면 칸째 숨긴다.
+ * 0.9.2: 이 컴퓨터 아래에 연결된 컴퓨터마다 받은 사용량을 같은 모양으로 그린다. 받은 시각을 적고, 받지 못했으면 그렇다고만 적는다
+ */
 function drawUsage() {
   const now = Date.now()
   const groups = usage ? usageGroups(usage, now) : []
-  usageBox.hidden = !groups.length
-  if (!groups.length) return
+  const remotes = remoteUsage.map((remote) => ({
+    remote,
+    // 낡은 값과 연결이 끊긴 뒤의 값도 받은 시각과 함께 보이되, 흐리게 그린다
+    groups: remote.report ? usageGroups(remote.report, now) : []
+  }))
+  usageBox.hidden = !groups.length && !remotes.length
+  if (usageBox.hidden) return
   usageBox.replaceChildren(
-    el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량'), el('span', 'muted', '이 컴퓨터')),
-    ...groups.map(({ name, usage: one, meters: list }) => {
-      const age = ageText(one, now)
-      return el(
-        'div',
-        'ai-usage',
-        el('h3', '', el('span', 'ai-title', el('span', 'ai-label', name), accountChip(one.account)), el('span', 'muted', age)),
-        el('ul', age ? 'meters old' : 'meters', ...list.map(drawMeter))
-      )
-    })
+    el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량'), el('span', 'muted', groups.length ? '이 컴퓨터' : '이 컴퓨터: 읽은 값 없음')),
+    ...groups.map((group) => drawGroup(group, now, false)),
+    ...remotes.flatMap(({ remote, groups: list }) => [
+      el('div', 'usage-head remote', el('h2', '', remote.computer), el('span', 'muted', remoteNote(remote, now))),
+      ...list.map((group) => drawGroup(group, now, remote.state !== 'ok'))
+    ])
   )
 }
 
@@ -725,6 +747,12 @@ async function refreshUsage() {
     usage = await orca.plugin.request('usage.read', null)
   } catch {
     if (usage) usage = { ...usage, failed: true }
+  }
+  try {
+    remoteUsage = await orca.plugin.request('usage.remote', null)
+    remoteByName = new Map(remoteUsage.map((remote) => [remote.computer, remote]))
+  } catch {
+    // 읽지 못하면 앞서 받은 값을 그대로 둔다. 받은 시각이 함께 보이므로 지금 값처럼 보이지 않는다
   }
   readingUsage = false
   drawUsage()
@@ -815,6 +843,7 @@ async function open(id, action, text, worker) {
     if (action === 'flow') await orca.plugin.request('flow.open', null)
     else if (action === 'timeline') await orca.plugin.request('task.open', worker ? { id, worker } : { id })
     else if (action === 'worker' && worker) await orca.plugin.request('worker.open', { id, worker })
+    else if (action === 'answer') await orca.plugin.request('answer.open', { id })
     else await orca.plugin.request('chat.open', { id })
     // 이미 보고 있던 화면이면 달라지는 것이 없으므로 눌린 것을 글로 알린다.
     result = { id, text, failed: false }
