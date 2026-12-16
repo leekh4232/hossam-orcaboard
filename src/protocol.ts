@@ -13,7 +13,7 @@ export type StepState = 'done' | 'now' | 'left'
 export type Labels = {
   /** 봇 이름. 다른 컴퓨터의 봇이면 「쭈비서(윈도우)」, 두 이름이 같으면 「윈도우」 */
   bot: string
-  /** 그림을 찾을 봇. 이 컴퓨터의 봇이 아니면 null */
+  /** 그림을 찾을 봇 id. 다른 컴퓨터의 봇도 넣는다(0.9.2). 모르면 null */
   botId: string | null
   /** 알 수 없으면 빈 목록 */
   projects: string[]

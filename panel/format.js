@@ -413,3 +413,44 @@ export function workerLines(worker, now, aiName) {
   const meta = [worker.agent && aiName(worker.agent), worker.model, worker.workspace].filter(Boolean).join(' · ')
   return { tone, state: time ? `${label} · ${time}` : label, meta }
 }
+
+/** 봇 그림을 다시 묻는 간격(0.9.2). 원격 봇의 그림을 바꾸면 2분 안에 보이게 */
+export const AVATAR_EVERY_MS = 30_000
+
+/**
+ * 화면 네 곳(작업 현황·대시보드·흐름 보기·조직 탭)이 함께 쓰는 봇 그림 저장소(0.9.2).
+ * 처음 보는 봇과 물은 지 30초가 지난 봇만 묻고, 묻기에 실패하면 보이던 그림을 그대로 둔다.
+ * 워커가 null을 주면(그림을 없앴거나 사진을 줄이지 못함) 이름 첫 글자로 돌아간다.
+ * @template T
+ * @param {(id: string) => Promise<T | null>} ask
+ * @param {() => number} now
+ */
+export function avatarStore(ask, now = () => Date.now()) {
+  /** @type {Map<string, T | null>} */
+  const values = new Map()
+  /** @type {Map<string, number>} */
+  const asked = new Map()
+  return {
+    /** @param {string | null | undefined} id */
+    get: (id) => (id ? (values.get(id) ?? null) : null),
+    /** 물은 적 있는 봇 id */
+    known: () => [...asked.keys()],
+    /** @param {(string | null | undefined)[]} ids @returns {Promise<boolean>} 값이 달라진 봇이 있으면 true(다시 그릴 때) */
+    async load(ids) {
+      const at = now()
+      // 주기 타이머가 조금 일찍 돌아도 넘기지 않게 1초 여유
+      const due = [...new Set(ids)].filter((id) => typeof id === 'string' && id && at - (asked.get(id) ?? -Infinity) >= AVATAR_EVERY_MS - 1000)
+      for (const id of due) asked.set(/** @type {string} */ (id), at)
+      const changed = await Promise.all(
+        due.map(async (id) => {
+          const key = /** @type {string} */ (id)
+          const found = await ask(key).then((value) => value ?? null, () => undefined)
+          if (found === undefined || JSON.stringify(found) === JSON.stringify(values.get(key) ?? null)) return false
+          values.set(key, found)
+          return true
+        })
+      )
+      return changed.includes(true)
+    }
+  }
+}

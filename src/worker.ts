@@ -37,7 +37,9 @@ const FILES: Files = {
   read: (path) => readFile(path, 'utf8')
 }
 const BOTS_DIR = join(homedir(), '.orca', 'bots')
-/** 원격 봇 그림을 남기는 간격. 같은 줄이 기록에 남아 있으면 다시 남기지 않는다 */
+/** 이 컴퓨터 봇의 그림이 바뀌었는지 보는 간격(0.9.2). bot.json과 사진의 수정 시각·크기만 보고, 바뀐 봇만 바로 남긴다 */
+const CHANGE_MS = 20_000
+/** 자기 기록을 읽어 밀려났거나 비었으면 다시 남기는 간격 */
 const PUBLISH_MS = 10 * 60_000
 const PROJECTS = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')
 
@@ -117,7 +119,7 @@ function remoteReader(key: string) {
   })
 }
 
-/** 켜고 20초 뒤와 10분마다. 기록이 밀려났거나 Orca가 다시 켜져 비었으면 다시 남긴다 */
+/** 20초마다 바뀐 봇을 남기고, 켜고 20초 뒤와 10분마다는 자기 기록도 읽어 밀려났거나 Orca가 다시 켜져 비었으면 다시 남긴다 */
 function startPublishing(orca: OrcaWorkerApi, key: string | null) {
   const shrunk = new Map<string, string | null>()
   const publisher = createPublisher({
@@ -129,9 +131,17 @@ function startPublishing(orca: OrcaWorkerApi, key: string | null) {
     },
     log: (line) => orca.log(line)
   })
-  const tick = () => void publisher.publish().catch((error) => orca.log(`봇 그림 기록 실패: ${error}`))
-  ;(setTimeout(tick, 20_000) as unknown as { unref?: () => void }).unref?.()
-  ;(setInterval(tick, PUBLISH_MS) as unknown as { unref?: () => void }).unref?.()
+  let fullAt = -Infinity
+  let running = false
+  const tick = async () => {
+    if (running) return
+    running = true
+    const full = Date.now() - fullAt >= PUBLISH_MS
+    if (full) fullAt = Date.now()
+    await publisher.publish(full).catch((error) => orca.log(`봇 그림 기록 실패: ${error}`))
+    running = false
+  }
+  ;(setInterval(() => void tick(), CHANGE_MS) as unknown as { unref?: () => void }).unref?.()
 }
 
 const LEASE_FS: LeaseFs = {

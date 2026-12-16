@@ -1,14 +1,16 @@
 // 봇의 캐릭터 그림. 그림은 Orca의 저작물이라 저장소에 넣지 않고, 설치된 Orca 안의 파일을 실행 중에 읽는다.
 // Orca가 바뀌어 찾지 못하면 null이고, 화면은 이름 첫 글자를 대신 보인다.
-import { readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Avatar } from './protocol'
 
 export type Files = {
   list: (dir: string) => Promise<string[]>
   read: (path: string) => Promise<Uint8Array>
+  /** 사진이 바뀌었는지 수정 시각·크기로 먼저 본다(0.9.2). 없으면 그때마다 읽는다 */
+  stat?: (path: string) => Promise<{ mtimeMs: number; size: number }>
 }
-export const DISK: Files = { list: (dir) => readdir(dir), read: (path) => readFile(path) }
+export const DISK: Files = { list: (dir) => readdir(dir), read: (path) => readFile(path), stat: (path) => stat(path) }
 
 const PNG = [0x89, 0x50, 0x4e, 0x47]
 
@@ -74,7 +76,9 @@ export function createAvatarReader(botsDir: string, assetsDir: string | null, fi
     try {
       const bot = await find(id)
       if (!bot) return null
-      const key = JSON.stringify(bot)
+      // 올린 사진은 값이 같아도 파일이 바뀔 수 있어 수정 시각·크기도 본다(0.9.2)
+      const photo = bot.avatar.startsWith('upload:') && files.stat ? await files.stat(join(botsDir, bot.folder, 'avatar.png')).catch(() => null) : null
+      const key = JSON.stringify([bot, photo?.mtimeMs, photo?.size])
       const avatar = cache.get(key) ?? (await draw(bot.folder, bot.avatar, bot.color))
       if (avatar) cache.set(key, avatar)
       return avatar

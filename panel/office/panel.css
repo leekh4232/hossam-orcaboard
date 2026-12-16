@@ -108,7 +108,47 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   margin-bottom: 10px;
+}
+/* 0.9.2 조직 탭: 「정렬」과 「봇 추가」를 한 줄에. 좁으면 제목 쪽이 줄고 단추 글은 꺾이지 않음 */
+#office-root .head > h2 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#office-root .head-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+#office-root .head-actions button {
+  white-space: nowrap;
+}
+#office-root .sort {
+  position: relative;
+}
+#office-root .sort .dd-list {
+  left: auto;
+  right: 0;
+  min-width: max-content;
+}
+#office-root .card .badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+#office-root .badge.state-working {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+#office-root .badge.state-asking {
+  border-color: var(--warn-line);
+}
+#office-root .badge.state-unknown {
+  color: var(--orca-muted-foreground);
 }
 nav#tabs {
   display: flex;

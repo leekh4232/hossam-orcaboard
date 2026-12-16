@@ -281,3 +281,91 @@ export function workerCount(workers, limit) {
   if (!(limit > 0)) return { text: `${workers}개`, warn: false }
   return { text: `${workers}개 / 기준 ${limit}개`, warn: workers > limit }
 }
+
+// ── 조직 탭 봇 카드 정렬(0.9.2). 화면 순서만 바꾸고 봇의 이름·설정은 건드리지 않는다 ──
+
+/** 정렬 기준. short는 단추에 보일 짧은 이름 */
+export const ORG_SORTS = [
+  { value: 'given', label: '기존 순서', short: '기존 순서' },
+  { value: 'team', label: '팀순', short: '팀순' },
+  { value: 'name', label: '이름순', short: '이름순' },
+  { value: 'role', label: '직책순', short: '직책순' },
+  { value: 'status', label: '작업 상태순', short: '상태순' }
+]
+
+/** 작업 상태. 이 순서로 놓는다 */
+export const BOT_STATES = [
+  { value: 'working', label: '작업 중' },
+  { value: 'asking', label: '답 대기' },
+  { value: 'waiting', label: '선행 대기' },
+  { value: 'planned', label: '시작 전' },
+  { value: 'idle', label: '쉬는 중' },
+  { value: 'paused', label: '멈춤' },
+  { value: 'unknown', label: '상태 모름' }
+]
+
+/** 저장된 값이 모르는 것이면 기존 순서 */
+export const orgSortOf = (value) => (ORG_SORTS.some((s) => s.value === value) ? value : 'given')
+
+const TEAM = /^\[(\d+)팀\]/
+/** 이름 앞 말머리([1팀], [본부] 등)를 뺀 이름 */
+export const bareName = (name) => String(name).replace(/^\[[^\]]*\]\s*/, '')
+const ROLE_RANK = { 비서실장: 0, 팀장: 1 }
+
+/**
+ * 작업 현황 자료(board.read)에서 봇 id마다 작업 상태. 자료가 없으면 모두 「상태 모름」
+ * - 한 봇에 일이 여럿이면 작업 중 > 답 대기 > 선행 대기 > 시작 전
+ * - 일이 없으면 쉬는 중(멈춘 봇은 멈춤). 그 컴퓨터가 연결되지 않았거나 대화를 다 읽지 못했으면 상태 모름
+ * @param {{ open: { status: string, labels: { botId: string | null } }[], waitingChats: { labels: { botId: string | null } }[], workingChats: { labels: { botId: string | null } }[], offline: { name: string }[], chatsUnread: string[] } | null} board
+ * @param {{ id: string, paused: boolean, computer?: string | null }[]} bots
+ * @returns {Map<string, string>}
+ */
+export function botStates(board, bots) {
+  const states = new Map()
+  if (!board) {
+    for (const b of bots) states.set(b.id, 'unknown')
+    return states
+  }
+  const rank = (value) => BOT_STATES.findIndex((s) => s.value === value)
+  const found = new Map()
+  const mark = (id, value) => {
+    if (id && (!found.has(id) || rank(value) < rank(found.get(id)))) found.set(id, value)
+  }
+  const BY_STATUS = { in_progress: 'working', needs_you: 'asking', waiting: 'waiting', planned: 'planned' }
+  for (const task of board.open ?? []) mark(task.labels?.botId, BY_STATUS[task.status] ?? 'planned')
+  for (const chat of board.workingChats ?? []) mark(chat.labels?.botId, 'working')
+  for (const chat of board.waitingChats ?? []) mark(chat.labels?.botId, 'asking')
+  const offline = new Set((board.offline ?? []).map((o) => o.name))
+  const unread = new Set(board.chatsUnread ?? [])
+  for (const b of bots) {
+    if (found.has(b.id)) states.set(b.id, found.get(b.id))
+    else if ((b.computer && offline.has(b.computer)) || unread.has(b.computer ?? '이 컴퓨터')) states.set(b.id, 'unknown')
+    else states.set(b.id, b.paused ? 'paused' : 'idle')
+  }
+  return states
+}
+
+/**
+ * 정렬한 새 목록. 순위가 같으면 말머리 뺀 이름, 전체 이름, id 순이라 누를 때마다 흔들리지 않는다
+ * @template {{ id: string, name: string, role: string }} T
+ * @param {T[]} bots @param {string} sort @param {Map<string, string>} states
+ * @returns {T[]}
+ */
+export function sortBots(bots, sort, states = new Map()) {
+  if (orgSortOf(sort) === 'given') return [...bots]
+  const team = (b) => {
+    const m = TEAM.exec(b.name)
+    return m ? Number(m[1]) : Infinity
+  }
+  const key = {
+    team,
+    name: () => 0,
+    role: (b) => ROLE_RANK[b.role] ?? 2,
+    status: (b) => {
+      const at = BOT_STATES.findIndex((s) => s.value === (states.get(b.id) ?? 'unknown'))
+      return at < 0 ? BOT_STATES.length : at
+    }
+  }[sort]
+  const byName = (a, b) => bareName(a.name).localeCompare(bareName(b.name), 'ko') || a.name.localeCompare(b.name, 'ko') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  return [...bots].sort((a, b) => key(a) - key(b) || byName(a, b))
+}

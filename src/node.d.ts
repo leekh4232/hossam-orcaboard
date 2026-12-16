@@ -42,7 +42,7 @@ declare module 'node:fs/promises' {
     path: string,
     options: { withFileTypes: true }
   ): Promise<{ name: string; isDirectory(): boolean; isFile(): boolean; isSymbolicLink(): boolean }[]>
-  export function stat(path: string): Promise<{ mtimeMs: number; isDirectory(): boolean }>
+  export function stat(path: string): Promise<{ mtimeMs: number; size: number; isDirectory(): boolean }>
   export function access(path: string): Promise<void>
   export function writeFile(path: string, data: string): Promise<void>
   export function writeFile(path: string, data: string, encoding: 'utf8'): Promise<void>

@@ -101,6 +101,9 @@ type Chat = { id: string; title: string | null; lastAsked?: string | null; home?
 
 const COMPUTERS: Record<string, string> = { windows: '윈도우', mac: '맥' }
 
+/** 연결된 컴퓨터의 화면 이름. 보드의 offline·chatsUnread와 같은 이름이다(조직 탭 상태순 정렬에서 씀, 0.9.2) */
+export const computerName = (server: string) => COMPUTERS[server] ?? server
+
 /**
  * 다른 봇·워커의 메일로 깨어난 대화는 마지막 요청이 Orca 안내와 메일 머리글로 시작한다.
  * 안내를 건너뛰고 머리글이면 Subject를, 없으면 본문 첫 줄을 고른다.
@@ -540,7 +543,8 @@ export function createBoardReader(
       const worked = dispatches(item).flatMap((ref) => projectOf.get(ref) ?? [])
       return {
         bot: botLabel(name ?? item.owner.name ?? '봇', computer),
-        botId: (!computer && item.assignee?.kind !== 'owner' && botId) || null,
+        // 0.9.2 다른 컴퓨터의 봇도 id를 넘겨 그 컴퓨터가 남긴 그림을 찾는다(그림을 찾는 데만 씀)
+        botId: (item.assignee?.kind !== 'owner' && botId) || null,
         projects: written.length ? written : [...new Set(worked)]
       }
     }
@@ -652,7 +656,7 @@ export function createBoardReader(
         if (working && (busyChats.has(chat.id) || busyBots.has(bot.id))) continue
         const id = `chat:${chat.id}`
         if (!computer) talkable.set(id, { botId: bot.id, chatId: chat.id })
-        const labels = { bot: botLabel(bot.name, computer), botId: computer ? null : bot.id, projects: [] }
+        const labels = { bot: botLabel(bot.name, computer), botId: bot.id, projects: [] }
         const answerAt: AnswerAt = computer ? { kind: 'computer', name: computer } : { kind: 'chat' }
         // 대화는 Orca가 AI 이름만 알려 준다. 모델과 추론 강도는 모른다.
         const runners = agent ? [{ agent, model: null, effort: null, configured: false }] : []

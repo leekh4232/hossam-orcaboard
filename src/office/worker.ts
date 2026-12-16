@@ -779,7 +779,8 @@ export function activateWith(deps: Deps) {
       const home = await deps.soul.home(botId)
       if (!home) return (await deps.remoteAvatar?.(botId)) ?? null
       const json = await fs.read(join(home, 'bot.json'))
-      const key = `${home}|${json ? hashBytes(json) : ''}`
+      // 올린 사진은 bot.json이 같아도 파일이 바뀔 수 있어 크기도 본다(0.9.2)
+      const key = `${home}|${json ? hashBytes(json) : ''}|${await fs.size(join(home, 'avatar.png')).catch(() => null)}`
       if (!avatarCache.has(key)) avatarCache.set(key, await readAvatar(fs, home, deps.assetsDir))
       return avatarCache.get(key) ?? null
     })

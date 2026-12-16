@@ -2,7 +2,7 @@
 // @ts-check
 import { connect, request } from './api.js'
 import { startAppBar } from '../panel/appbar.js'
-import { clock, colorOf, duration, etaText, startOfDay } from '../panel/format.js'
+import { avatarStore, AVATAR_EVERY_MS, clock, colorOf, duration, etaText, startOfDay } from '../panel/format.js'
 import {
   costParts,
   dollars,
@@ -65,24 +65,20 @@ function place(node, from, to = from) {
   return node
 }
 
-/** 봇 id마다 한 번 물은 그림. 아직 답이 없거나 찾지 못했으면 null @type {Map<string, Avatar | null>} */
-const avatars = new Map()
-/** 찾지 못한 그림을 물은 시각. 원격 봇은 그 컴퓨터가 꺼졌을 수 있어 5분 뒤 다시 묻는다(0.9.1) @type {Map<string, number>} */
-const avatarAsked = new Map()
-const AVATAR_RETRY_MS = 5 * 60_000
+/** 봇 id마다 물은 그림. 30초마다 다시 물어 바뀌면 다시 그린다(0.9.2) */
+const avatars = avatarStore((id) => /** @type {Promise<Avatar | null>} */ (request('avatar.read', { id })))
+/** @param {(string | null)[]} ids */
+const loadAvatars = (ids) => void avatars.load(ids).then((changed) => changed && draw())
+
+// 한 번 보인 봇은 화면이 보이는 동안 30초마다 다시 묻는다(작업이 끝나 읽기를 멈춘 뒤에도)
+setInterval(() => {
+  if (!document.hidden) loadAvatars(avatars.known())
+}, AVATAR_EVERY_MS)
 
 /** 이름이 바로 옆에 있어 화면 읽기에는 숨긴다 @param {import('../src/protocol').Labels} labels */
 function drawAvatar({ bot, botId }) {
-  const now = Date.now()
-  if (botId && (!avatars.has(botId) || (avatars.get(botId) === null && now - (avatarAsked.get(botId) ?? 0) > AVATAR_RETRY_MS))) {
-    avatars.set(botId, null)
-    avatarAsked.set(botId, now)
-    request('avatar.read', { id: botId }).then((found) => {
-      avatars.set(botId, found)
-      if (found) draw()
-    }, () => undefined)
-  }
-  const avatar = botId && avatars.get(botId)
+  if (botId && !avatars.known().includes(botId)) loadAvatars([botId])
+  const avatar = avatars.get(botId)
   const node = el('span', 'avatar')
   node.setAttribute('aria-hidden', 'true')
   if (!avatar) node.append([...bot][0] ?? '')

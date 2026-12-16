@@ -556,7 +556,7 @@ test('항목이 아닌 답 대기도 봇의 대화면 id로 찾아 보인다', a
     {
       id: 'chat:w1',
       title: '설치',
-      labels: { bot: '비서(윈도우)', botId: null, projects: [] },
+      labels: { bot: '비서(윈도우)', botId: 'b2', projects: [] },
       answerAt: { kind: 'computer', name: '윈도우' }
     }
   ])
@@ -627,7 +627,7 @@ test('항목 없이 일하는 봇의 대화는 대화 작업으로 넣고, 마�
     {
       id: 'chat:w1',
       title: '설치',
-      labels: { bot: '비서(윈도우)', botId: null, projects: [] },
+      labels: { bot: '비서(윈도우)', botId: 'b2', projects: [] },
       answerAt: { kind: 'computer', name: '윈도우' },
       ai: { computer: '윈도우', runners: [{ agent: 'claude', model: null, effort: null, configured: false }], unread: false }
     }
@@ -661,7 +661,7 @@ test('진행 중 항목과 이어진 대화는 대화 작업으로 한 번 더 �
   assert.deepEqual(await shown([item(1, 'planned', { chat: { id: 'c1', kind: 'home' } })]), ['chat:c1', 'chat:c3'])
 })
 
-test('그림을 찾을 봇은 이름이 아니라 id로 알리고, 주인과 다른 컴퓨터의 봇은 빼 둔다', async () => {
+test('그림을 찾을 봇은 이름이 아니라 id로 알리고, 주인은 빼며 다른 컴퓨터의 봇도 id를 넘긴다(0.9.2)', async () => {
   const owner = { name: '팀장', botId: 'b1' }
   const botIds = async (assignee: unknown, options = {}) => {
     const { run } = fakeOrca({ open: [item(1, 'in_progress', { owner, assignee })], ...options })
@@ -672,9 +672,10 @@ test('그림을 찾을 봇은 이름이 아니라 id로 알리고, 주인과 다
   assert.deepEqual(await botIds({ kind: 'owner' }), [null])
   const away = {
     roster: { bots: [remote], unreachable: [] },
-    remote: () => ({ items: [item(5, 'in_progress')], events: [] })
+    // 다른 컴퓨터 봇이 맡은 항목. 그 봇의 id(b2)를 그대로 넘긴다
+    remote: () => ({ items: [item(5, 'in_progress', { assignee: { kind: 'bot', botId: 'b2', name: '비서' } })], events: [] })
   }
-  assert.deepEqual(await botIds(null, away), [null])
+  assert.deepEqual(await botIds(null, away), ['b2'])
 })
 
 test('남은 항목마다 맡은 봇의 대화를 알리고, 이 컴퓨터의 것만 열 수 있게 둔다', async () => {

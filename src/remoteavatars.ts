@@ -3,7 +3,8 @@
 // 플러그인 기록(orca.log) 한 줄로 남기고, 다른 컴퓨터의 보드가 `orca plugin logs <자기 key> --environment <서버>`로 읽는다.
 // - 한 줄에는 봇 id, 그림 값(mascot:… · 이모지 · 올린 사진이면 upload), 바탕색, 줄인 사진만 담는다. 이름·경로·하는 일은 담지 않는다
 // - Orca는 플러그인마다 최근 200줄을 메모리에만 두고(Orca를 다시 켜면 비움) 한 줄은 8192자까지 받는다.
-//   그래서 켤 때와 10분마다 자기 기록을 읽어 보고, 같은 줄이 없을 때만 다시 남긴다(바뀐 것이 없으면 쌓지 않음)
+//   그래서 켤 때와 10분마다 자기 기록을 읽어 보고, 봇 id마다 마지막 줄과 다를 때만 다시 남긴다(바뀐 것이 없으면 쌓지 않음)
+// - 0.9.2 그 사이에는 20초마다 bot.json과 사진의 수정 시각·크기만 보고, 바뀐 봇을 바로 남긴다. 읽는 쪽은 45초 동안만 캐시한다
 // - 원격에서 온 값은 믿지 않는다. 형식·길이·그림 머리글을 검사하고, 걸리면 그 봇은 이름 첫 글자로 보인다
 import { join } from 'node:path'
 import { DISK, drawMascot, type Files } from './avatars'
@@ -92,9 +93,11 @@ export function cardsOf(lines: unknown): Map<string, Card> {
 
 // ── 남기는 쪽 ─────────────────────────────────────────────
 
-/** 이 컴퓨터 봇들의 그림 값. 사진은 줄여서 담고, 줄이지 못하면 값만(받는 쪽은 첫 글자) */
-export async function localCards(botsDir: string, files: Pick<Files, 'list' | 'read'> = DISK, shrunk = new Map<string, string | null>()): Promise<Card[]> {
+/** 이 컴퓨터 봇들의 그림 값. 사진은 줄여서 담고, 줄이지 못하면 값만(받는 쪽은 첫 글자)
+ * @param shrunk 줄인 사진. 사진의 수정 시각·크기가 그대로면 avatar.png를 다시 읽지 않는다(0.9.2) */
+export async function localCards(botsDir: string, files: Pick<Files, 'list' | 'read' | 'stat'> = DISK, shrunk = new Map<string, string | null>()): Promise<Card[]> {
   const cards: Card[] = []
+  const used = new Set<string>()
   for (const folder of await files.list(botsDir).catch(() => [] as string[])) {
     try {
       const bot = JSON.parse(new TextDecoder().decode(await files.read(join(botsDir, folder, 'bot.json')))) as Record<string, unknown>
@@ -102,10 +105,22 @@ export async function localCards(botsDir: string, files: Pick<Files, 'list' | 'r
       const raw = typeof bot.avatar === 'string' ? bot.avatar : ''
       const color = typeof bot.avatarColor === 'string' && COLOR.test(bot.avatarColor.toLowerCase()) ? bot.avatarColor.toLowerCase() : ''
       if (raw.startsWith('upload:')) {
-        const file = await files.read(join(botsDir, folder, 'avatar.png')).catch(() => null)
-        // 같은 사진은 다시 줄이지 않는다(값이 바뀌면 사진도 바뀐 것)
-        const key = `${bot.id}|${raw}|${file?.length ?? 0}`
-        if (!shrunk.has(key)) shrunk.set(key, file ? smallPng(file, MAX_IMAGE) : null)
+        const path = join(botsDir, folder, 'avatar.png')
+        let file: Uint8Array | null | undefined
+        let key: string
+        if (files.stat) {
+          const info = await files.stat(path).catch(() => null)
+          key = `${bot.id}|${raw}|${info ? `${info.mtimeMs}|${info.size}` : '-'}`
+          if (!info) file = null
+        } else {
+          file = await files.read(path).catch(() => null)
+          key = `${bot.id}|${raw}|${file?.length ?? 0}`
+        }
+        if (!shrunk.has(key)) {
+          if (file === undefined) file = await files.read(path).catch(() => null)
+          shrunk.set(key, file ? smallPng(file, MAX_IMAGE) : null)
+        }
+        used.add(key)
         const image = shrunk.get(key)
         cards.push(image ? { id: bot.id, avatar: 'upload', color, image } : { id: bot.id, avatar: '', color })
         continue
@@ -114,33 +129,45 @@ export async function localCards(botsDir: string, files: Pick<Files, 'list' | 'r
       cards.push({ id: bot.id, avatar, color })
     } catch {}
   }
+  for (const key of [...shrunk.keys()]) if (!used.has(key)) shrunk.delete(key)
   return cards
 }
 
-export type Publisher = { publish: () => Promise<number> }
+export type Publisher = { publish: (full: boolean) => Promise<number> }
 
 /**
  * @param ownLines 자기 플러그인 기록의 줄들. 읽지 못하면 throw
  * @param log orca.log
  */
 export function createPublisher(deps: { cards: () => Promise<Card[]>; ownLines: () => Promise<string[]>; log: (line: string) => void }): Publisher {
-  const sent = new Set<string>()
+  /** 봇 id마다 자기 기록의 마지막 줄. 읽는 쪽도 봇 id마다 마지막 줄을 쓴다 */
+  const last = new Map<string, string>()
   return {
-    /** 남긴 줄 수 */
-    async publish() {
-      const lines = (await deps.cards()).map(lineOf).filter((line) => line.length <= MAX_LINE)
-      let present: Set<string>
-      try {
-        present = new Set(await deps.ownLines())
-      } catch {
-        // 자기 기록을 읽지 못하면 이번 실행에서 남긴 적 없는 줄만 남긴다
-        present = sent
+    /**
+     * 남긴 줄 수
+     * @param full 자기 기록을 읽어 마지막 줄을 다시 맞춘다(켤 때와 10분마다). 기록이 밀려났거나 Orca가 다시 켜져 비었으면 다시 남기게 된다.
+     *   false면 기록을 읽지 않고 이번 실행에서 아는 마지막 줄과만 견준다
+     */
+    async publish(full) {
+      const cards = await deps.cards()
+      if (full) {
+        try {
+          const own = await deps.ownLines()
+          last.clear()
+          for (const line of own) {
+            const card = parseLine(line)
+            if (card) last.set(card.id, line)
+          }
+        } catch {
+          // 자기 기록을 읽지 못하면 이번 실행에서 남긴 줄을 그대로 믿는다
+        }
       }
       let count = 0
-      for (const line of lines) {
-        if (present.has(line)) continue
+      for (const card of cards) {
+        const line = lineOf(card)
+        if (line.length > MAX_LINE || last.get(card.id) === line) continue
         deps.log(line)
-        sent.add(line)
+        last.set(card.id, line)
         count++
       }
       return count
@@ -153,9 +180,9 @@ export function createPublisher(deps: { cards: () => Promise<Card[]>; ownLines: 
 type Run = (args: string[]) => Promise<unknown>
 type BotRow = { id: string; server?: { name: string; on: string } | null }
 
-/** 원격 기록을 다시 읽는 간격 */
-export const REMOTE_OK_MS = 10 * 60_000
-export const REMOTE_RETRY_MS = 3 * 60_000
+/** 원격 기록을 다시 읽는 간격. 화면이 물을 때만 읽고, 서버마다 이 시간에 한 번을 넘지 않는다(0.9.2에 10분·3분에서 줄임) */
+export const REMOTE_OK_MS = 45_000
+export const REMOTE_RETRY_MS = 60_000
 const BOTS_MS = 60_000
 
 export function createRemoteAvatars(deps: {
@@ -169,6 +196,8 @@ export function createRemoteAvatars(deps: {
 }) {
   let bots: { at: number; rows: Promise<Map<string, string | null>> } | null = null
   const servers = new Map<string, { at: number; ok: boolean; cards: Promise<Map<string, Card>> }>()
+  /** 서버마다 마지막으로 읽어 낸 값. 잠깐 읽지 못하거나 줄이 밀려났을 때 보이던 그림을 지우지 않는다(0.9.2) */
+  const kept = new Map<string, Map<string, Card>>()
   const drawn = new Map<string, Promise<Avatar | null>>()
 
   const serverOf = async (id: string) => {
@@ -188,14 +217,16 @@ export function createRemoteAvatars(deps: {
     const entry = { at: deps.now(), ok: true, cards: Promise.resolve(new Map<string, Card>()) }
     entry.cards = deps.logs(environment).then(
       (result) => {
-        const cards = cardsOf((result as { lines?: unknown } | null)?.lines)
+        const found = cardsOf((result as { lines?: unknown } | null)?.lines)
         // 0.9.0 이하이거나 아직 남기지 않았으면 비어 있다. 곧 다시 읽는다
-        if (cards.size === 0) entry.ok = false
+        if (found.size === 0) entry.ok = false
+        const cards = new Map([...(kept.get(environment) ?? []), ...found])
+        kept.set(environment, cards)
         return cards
       },
       () => {
         entry.ok = false
-        return new Map<string, Card>()
+        return kept.get(environment) ?? new Map<string, Card>()
       }
     )
     servers.set(environment, entry)

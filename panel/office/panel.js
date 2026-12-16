@@ -10,6 +10,11 @@ import {
   editOf,
   memoryLines,
   restoreDraft,
+  botStates,
+  BOT_STATES,
+  ORG_SORTS,
+  orgSortOf,
+  sortBots,
   splitSoul,
   patchBots,
   effortChoices,
@@ -35,6 +40,7 @@ import {
   TABS,
   toggle
 } from './view.js'
+import { avatarStore, AVATAR_EVERY_MS } from '../format.js'
 
 /** 일하는 워커 계기판. 기준이 0이면 수만 보이고 넘침 표시를 하지 않는다 @param {number} workers @param {number} limit */
 function workerMeter(workers, limit) {
@@ -67,8 +73,12 @@ const state = {
   /** 자료 폴더와 알림(data.info, 0.8.9) */
   dataInfo: null,
   backup: null,
-  avatars: new Map(),
   detail: null,
+  /** 조직 탭 봇 카드의 정렬 기준(0.9.2). 플러그인 저장소 orgSort에 둠 */
+  orgSort: 'given',
+  /** 작업 상태순 정렬에 쓰는 작업 현황 자료와 받은 시각. 작업 현황 탭이 읽은 것을 함께 쓴다 */
+  board: null,
+  boardAt: 0,
   edit: { model: '', effort: '', guide: 'none', soul: '', forget: [], add: '' },
   /** 저장하지 않은 편집을 되살렸거나 버린 까닭(봇 상세 위에 한 줄) */
   draftNote: '',
@@ -152,7 +162,7 @@ const botIdOf = (name) => state.org?.bots.find((b) => b.name === name)?.id ?? nu
 /** 아바타: 그림이 오면 그림, 이모지면 글자, 없으면 이름 첫 글자. id가 있으면 id로 찾는다 */
 function avatar(name, size, id = botIdOf(name)) {
   const node = el('span', { class: `avatar ${size}`, 'aria-hidden': 'true' })
-  const got = state.avatars.get(id ?? name)
+  const got = avatars.get(id ?? name)
   if (got && 'image' in got) {
     const img = el('img', { alt: '', src: got.image })
     img.addEventListener('error', () => node.replaceChildren(initial(name)))
@@ -161,26 +171,22 @@ function avatar(name, size, id = botIdOf(name)) {
   return node
 }
 
-/** 찾지 못한 그림을 물은 시각. 원격 봇은 그 컴퓨터가 꺼졌을 수 있어 5분 뒤 다시 묻는다(0.9.1) */
-const avatarAsked = new Map()
-const AVATAR_RETRY_MS = 5 * 60_000
+/** 봇 id마다 물은 그림. 30초마다 다시 물어 바뀌면 다시 그린다(0.9.2). 묻는 이름은 그때의 조직 목록에서 찾는다 */
+const avatars = avatarStore((id) => orca.plugin.request('office.avatar.read', { bot: state.org?.bots.find((b) => b.id === id)?.name ?? '', id }))
 
-/** 처음 보는 봇의 그림만 묻는다. 오면 다시 그린다 @param {{ id: string, name: string }[]} bots */
+/** 처음 보는 봇과 물은 지 30초가 지난 봇의 그림을 묻는다 @param {{ id: string, name: string }[]} bots */
 async function loadAvatars(bots) {
-  const now = Date.now()
-  const fresh = bots.filter(
-    (b) => !state.avatars.has(b.id) || (state.avatars.get(b.id) === null && now - (avatarAsked.get(b.id) ?? 0) > AVATAR_RETRY_MS)
-  )
-  if (fresh.length === 0) return
-  for (const b of fresh) {
-    state.avatars.set(b.id, null)
-    avatarAsked.set(b.id, now)
-  }
-  await Promise.all(
-    fresh.map(async (b) => state.avatars.set(b.id, await orca.plugin.request('office.avatar.read', { bot: b.name, id: b.id }).catch(() => null)))
-  )
-  draw()
+  // 봇 상세·추가 화면은 입력 중일 수 있어 다시 그리지 않는다. 바뀐 그림은 다음에 그릴 때 보인다
+  if ((await avatars.load(bots.map((b) => b.id))) && state.view === 'list') draw()
 }
+
+// 조직 탭 목록을 보는 동안 30초마다. 다른 탭·화면이거나 패널이 가려졌으면 묻지 않는다
+setInterval(() => {
+  if (state.tab === 'org' && state.view === 'list' && state.org && !document.hidden) {
+    void loadAvatars(state.org.bots)
+    if (state.orgSort === 'status') void loadBoard()
+  }
+}, AVATAR_EVERY_MS)
 
 function table(columns, rows, opts = {}) {
   const head = el(
@@ -255,6 +261,7 @@ const loaders = {
   org: async () => {
     await Promise.all([load('org', () => orca.plugin.request('org.read')), state.models ? null : load('models', () => orca.plugin.request('models.read', { refresh: false }, LONG))])
     if (state.org) void loadAvatars(state.org.bots)
+    if (state.orgSort === 'status') void loadBoard()
   },
   projects: () => load('projects', () => orca.plugin.request('projects.read', undefined, MID)),
   workers: () => Promise.all([load('usage', () => orca.plugin.request('office.usage.read')), load('cleanup', () => orca.plugin.request('cleanup.read', undefined, MID))]),
@@ -304,23 +311,81 @@ function openTab(id) {
 
 // ── 조직 ─────────────────────────────────────────────────
 
+const stateText = (value) => BOT_STATES.find((s) => s.value === value)?.label ?? '상태 모름'
+
+/** 「정렬」 단추와 기준 목록. 단추에 지금 기준이 보인다(0.9.2) */
+function sortMenu() {
+  const open = state.menu === 'orgSort'
+  const picked = ORG_SORTS.find((s) => s.value === state.orgSort) ?? ORG_SORTS[0]
+  return el(
+    'div',
+    { class: 'sort' },
+    el(
+      'button',
+      { type: 'button', 'aria-haspopup': 'listbox', 'aria-expanded': String(open), title: '봇 카드 정렬', onClick: (ev) => { ev.stopPropagation(); state.menu = open ? null : 'orgSort'; draw() } },
+      `정렬: ${picked.short} ▾`
+    ),
+    open
+      ? el(
+          'ul',
+          { class: 'dd-list', role: 'listbox', 'aria-label': '봇 카드 정렬' },
+          ORG_SORTS.map((s) =>
+            el(
+              'li',
+              { role: 'option', 'aria-selected': String(s.value === state.orgSort), class: s.value === state.orgSort ? 'on' : undefined, onClick: (ev) => { ev.stopPropagation(); state.menu = null; pickSort(s.value) } },
+              el('span', { class: 'tick' }, s.value === state.orgSort ? '✓' : ''),
+              s.label
+            )
+          )
+        )
+      : null
+  )
+}
+
+/** 기준을 고르면 저장하고 다시 그림. 봇의 이름·설정은 바꾸지 않는다 */
+function pickSort(value) {
+  state.orgSort = orgSortOf(value)
+  orca.storage.set('orgSort', state.orgSort).catch(() => undefined)
+  draw()
+  if (state.orgSort === 'status') void loadBoard()
+}
+
+/** 작업 상태순일 때만 작업 현황을 읽는다. 1분 안에 받은 것이 있으면 그것을 씀. 읽지 못하면 앞의 것을 두고, 없으면 모두 「상태 모름」 */
+let boardLoading = false
+async function loadBoard() {
+  if (boardLoading || Date.now() - state.boardAt < 60_000) return
+  boardLoading = true
+  try {
+    state.board = await orca.plugin.request('board.read', null, MID)
+    state.boardAt = Date.now()
+  } catch {}
+  boardLoading = false
+  if (state.tab === 'org' && state.view === 'list') draw()
+}
+// 작업 현황 탭(../panel.js)이 읽은 자료도 받는다
+window.addEventListener('board:read', (ev) => {
+  state.board = /** @type {CustomEvent} */ (ev).detail
+  state.boardAt = Date.now()
+})
+
 function orgList() {
   const org = state.org
   if (!org) return el('p', { class: 'muted' }, '읽는 중')
+  const states = botStates(state.board, org.bots)
   return el(
     'div',
     {},
-    el('div', { class: 'head' }, el('h2', {}, `봇 ${org.bots.length}개`), button('봇 추가', () => go('add'))),
+    el('div', { class: 'head' }, el('h2', {}, `봇 ${org.bots.length}개`), el('div', { class: 'head-actions' }, sortMenu(), button('봇 추가', () => go('add')))),
     el(
       'div',
       { class: 'cards' },
-      org.bots.map((b) =>
+      sortBots(org.bots, state.orgSort, states).map((b) =>
         el(
           'button',
           { type: 'button', class: 'card', onClick: () => openBot(b.name), 'aria-label': `${b.name} 설정` },
           avatar(b.name, 'lg', b.id),
           el('span', { class: 'name' }, b.paused ? `${b.name} (멈춤)` : b.name),
-          el('span', { class: 'badge' }, roleText(b.role)),
+          el('span', { class: 'badges' }, el('span', { class: 'badge' }, roleText(b.role)), state.orgSort === 'status' ? el('span', { class: `badge state-${states.get(b.id)}` }, stateText(states.get(b.id))) : null),
           b.purpose ? el('span', { class: 'purpose' }, b.purpose) : null,
           el('span', { class: 'small muted' }, modelLine(b))
         )
@@ -1467,6 +1532,8 @@ orca.storage
   })
   .catch(() => undefined)
   .finally(async () => {
+    // 조직 탭 정렬 기준(0.9.2). 처음 그리기 전에 읽어 순서가 한 번 바뀌어 보이지 않게
+    state.orgSort = orgSortOf(await orca.storage.get('orgSort').catch(() => null))
     draw()
     void loaders[state.tab]()
     // 저장하지 않은 봇 상세 편집이 있으면 그 봇을 다시 엶

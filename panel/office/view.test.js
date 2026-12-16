@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { afterSave, agoText, changedLabels, draftOf, editOf, memoryLines, restoreDraft, splitSoul, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, orNull, projectGuard, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle, workerCount } from './view.js'
+import { bareName, botStates, orgSortOf, sortBots, afterSave, agoText, changedLabels, draftOf, editOf, memoryLines, restoreDraft, splitSoul, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, orNull, projectGuard, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle, workerCount } from './view.js'
 
 const CATALOG = {
   agents: {
@@ -117,4 +117,61 @@ test('일하는 워커 계기판: 기준 0이면 수만, 넘으면 warn', () => 
   assert.deepEqual(workerCount(9, 0), { text: '9개', warn: false })
   assert.deepEqual(workerCount(5, 4), { text: '5개 / 기준 4개', warn: true })
   assert.deepEqual(workerCount(4, 4), { text: '4개 / 기준 4개', warn: false })
+})
+
+// 조직 탭 정렬(0.9.2). 이 컴퓨터 봇과 연결된 컴퓨터(윈도우) 봇이 섞여 있음
+const SORT_BOTS = [
+  { id: 'r1', name: '[3팀] 기획', role: '그 밖', paused: false, computer: '윈도우' },
+  { id: 'l1', name: '비서실장', role: '비서실장', paused: false, computer: null },
+  { id: 'l2', name: '[1팀] 팀장', role: '팀장', paused: false, computer: null },
+  { id: 'r2', name: '[2팀] 디자인', role: '그 밖', paused: false, computer: '윈도우' },
+  { id: 'l3', name: '[1팀] 개발', role: '그 밖', paused: true, computer: null },
+  { id: 'l4', name: '[10팀] 가나', role: '그 밖', paused: false, computer: null },
+  { id: 'm1', name: '[2팀] 다라', role: '팀장', paused: false, computer: '맥' }
+]
+const names = (list) => list.map((b) => b.name)
+
+test('정렬: 기존 순서는 그대로, 팀순은 말머리 숫자순이고 말머리 없는 봇은 맨 뒤', () => {
+  assert.deepEqual(names(sortBots(SORT_BOTS, 'given')), names(SORT_BOTS))
+  assert.deepEqual(names(sortBots(SORT_BOTS, 'team')), ['[1팀] 개발', '[1팀] 팀장', '[2팀] 다라', '[2팀] 디자인', '[3팀] 기획', '[10팀] 가나', '비서실장'])
+  // 원래 목록은 바꾸지 않는다
+  assert.equal(SORT_BOTS[0].id, 'r1')
+  assert.equal(orgSortOf('없는 값'), 'given')
+  assert.equal(orgSortOf('status'), 'status')
+})
+
+test('정렬: 이름순은 말머리를 뺀 가나다순, 직책순은 비서실장·팀장·그 밖', () => {
+  assert.equal(bareName('[1팀] 개발'), '개발')
+  assert.deepEqual(names(sortBots(SORT_BOTS, 'name')), ['[10팀] 가나', '[1팀] 개발', '[3팀] 기획', '[2팀] 다라', '[2팀] 디자인', '비서실장', '[1팀] 팀장'])
+  assert.deepEqual(names(sortBots(SORT_BOTS, 'role')), ['비서실장', '[2팀] 다라', '[1팀] 팀장', '[10팀] 가나', '[1팀] 개발', '[3팀] 기획', '[2팀] 디자인'])
+  // 누를 때마다 같은 순서
+  assert.deepEqual(names(sortBots([...SORT_BOTS].reverse(), 'role')), names(sortBots(SORT_BOTS, 'role')))
+})
+
+test('정렬: 작업 상태순은 작업 중·답 대기·선행 대기·시작 전·쉬는 중·멈춤·상태 모름', () => {
+  const board = {
+    open: [
+      { status: 'planned', labels: { botId: 'l2' } },
+      { status: 'in_progress', labels: { botId: 'l2' } },
+      { status: 'waiting', labels: { botId: 'r2' } },
+      { status: 'needs_you', labels: { botId: null } }
+    ],
+    waitingChats: [{ labels: { botId: 'l4' } }],
+    workingChats: [{ labels: { botId: 'r1' } }],
+    // 맥은 연결되지 않아 읽지 못함
+    offline: [{ name: '맥' }],
+    chatsUnread: []
+  }
+  const states = botStates(board, SORT_BOTS)
+  assert.deepEqual(Object.fromEntries(states), { r1: 'working', l1: 'idle', l2: 'working', r2: 'waiting', l3: 'paused', l4: 'asking', m1: 'unknown' })
+  assert.deepEqual(names(sortBots(SORT_BOTS, 'status', states)), ['[3팀] 기획', '[1팀] 팀장', '[10팀] 가나', '[2팀] 디자인', '비서실장', '[1팀] 개발', '[2팀] 다라'])
+  // 대화를 다 읽지 못한 컴퓨터의 일 없는 봇도 상태 모름. 일이 보인 봇은 그 상태
+  const partial = botStates({ ...board, offline: [], chatsUnread: ['윈도우'] }, SORT_BOTS)
+  assert.equal(partial.get('r1'), 'working')
+  assert.equal(partial.get('m1'), 'idle')
+  // 작업 현황을 아직 읽지 못했으면 모두 상태 모름이고, 카드는 하나도 빠지지 않는다
+  const none = botStates(null, SORT_BOTS)
+  assert.ok([...none.values()].every((v) => v === 'unknown'))
+  assert.equal(sortBots(SORT_BOTS, 'status', none).length, SORT_BOTS.length)
+  assert.equal(sortBots(SORT_BOTS, 'status', new Map()).length, SORT_BOTS.length)
 })

@@ -1,4 +1,5 @@
 // 조직 현황 계산. 읽기만 한다.
+import { computerName } from '../board'
 import type { Automation, Bot, Org, Role } from './protocol'
 import type { Launch } from './orcastate'
 
@@ -105,7 +106,8 @@ export function buildOrg(
       model: record?.model ?? null,
       effort: record?.effort ?? null,
       paused: raw.paused === true,
-      purpose: raw.specialty ?? ''
+      purpose: raw.specialty ?? '',
+      computer: raw.server ? computerName(raw.server.name) : null
     }
   })
   const names = new Map(rawBots.map((raw) => [raw.id, raw.name]))

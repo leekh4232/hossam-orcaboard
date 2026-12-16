@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { encodePng } from './pngsmall'
-import { cardsOf, createPublisher, createRemoteAvatars, drawCard, lineOf, localCards, MAX_IMAGE, parseLine, REMOTE_RETRY_MS, TAG, type Card } from './remoteavatars'
+import { cardsOf, createPublisher, createRemoteAvatars, drawCard, lineOf, localCards, MAX_IMAGE, parseLine, REMOTE_OK_MS, REMOTE_RETRY_MS, TAG, type Card } from './remoteavatars'
 
 const SVG = '<svg><rect fill="var(--avatar-bg,#b3dbf4)"/><g opacity="var(--avatar-rim,0)"/></svg>'
 const text = (value: string) => new TextEncoder().encode(value)
@@ -138,37 +138,90 @@ test('원격이 꺼졌거나 0.9.0 이하이면 첫 글자로 두고 간격을 �
   assert.equal(calls.length, 3)
 })
 
-test('남기는 쪽은 기록에 같은 줄이 없을 때만 남긴다', async () => {
+test('남기는 쪽은 봇 id마다 자기 기록의 마지막 줄과 다를 때만 남긴다', async () => {
   let cards: Card[] = [
     { id: 'a', avatar: 'mascot:F1', color: '' },
     { id: 'b', avatar: '🦊', color: '' }
   ]
   const logged: string[] = []
   let kept: string[] | null = []
+  let reads = 0
   const publisher = createPublisher({
     cards: async () => cards,
     ownLines: async () => {
+      reads++
       if (kept === null) throw new Error('읽지 못함')
       return kept
     },
     log: (line) => logged.push(line)
   })
-  assert.equal(await publisher.publish(), 2)
+  assert.equal(await publisher.publish(true), 2)
   kept = [...logged, '다른 기록']
-  // 바뀐 것이 없으면 쌓지 않는다
-  assert.equal(await publisher.publish(), 0)
-  // 기록이 밀려났거나 Orca가 다시 켜져 비었으면 다시 남긴다
-  kept = [logged[1]]
-  assert.equal(await publisher.publish(), 1)
-  assert.equal(logged[2], logged[0])
-  // 바뀐 봇만 새로 남긴다
+  // 바뀐 것이 없으면 쌓지 않는다. 짧은 확인(full=false)은 자기 기록을 읽지 않는다
+  assert.equal(await publisher.publish(false), 0)
+  assert.equal(await publisher.publish(true), 0)
+  assert.equal(reads, 2)
+  // 캐릭터 → 올린 사진: 다음 짧은 확인에서 바로 남긴다
+  const photoA: Card = { id: 'a', avatar: 'upload', color: '', image: PNG_B64 }
+  cards = [photoA, cards[1]]
+  assert.equal(await publisher.publish(false), 1)
+  assert.equal(logged.at(-1), lineOf(photoA))
+  // 사진 → 다른 사진
+  const photoB: Card = { id: 'a', avatar: 'upload', color: '', image: WEBP_B64 }
+  cards = [photoB, cards[1]]
+  assert.equal(await publisher.publish(false), 1)
+  assert.equal(logged.at(-1), lineOf(photoB))
+  // A → B → A로 되돌리면 기록 어딘가에 A가 있어도 마지막 줄(B)과 다르므로 다시 남긴다
+  cards = [photoA, cards[1]]
+  assert.equal(await publisher.publish(false), 1)
+  assert.equal(logged.at(-1), lineOf(photoA))
   kept = [...logged]
-  cards = [{ id: 'a', avatar: 'mascot:L2', color: '#f4c4cf' }, cards[1]]
-  assert.equal(await publisher.publish(), 1)
+  assert.equal(await publisher.publish(true), 0)
+  // 그림을 없앰
+  cards = [{ id: 'a', avatar: '', color: '' }, cards[1]]
+  assert.equal(await publisher.publish(false), 1)
+  assert.equal(parseLine(logged.at(-1))?.avatar, '')
+  // 기록이 밀려났거나 Orca가 다시 켜져 비었으면 10분 확인(full)에서 다시 남긴다
+  kept = [lineOf(cards[1])]
+  assert.equal(await publisher.publish(false), 0)
+  assert.equal(await publisher.publish(true), 1)
   assert.equal(logged.at(-1), lineOf(cards[0]))
-  // 자기 기록을 읽지 못하면 이번 실행에서 남긴 줄은 다시 남기지 않는다
+  // 자기 기록을 읽지 못하면 이번 실행에서 남긴 줄을 믿고 다시 남기지 않는다
   kept = null
-  assert.equal(await publisher.publish(), 0)
+  assert.equal(await publisher.publish(true), 0)
+})
+
+test('읽는 쪽은 캐시 시간이 지나면 새 값을 가져오고, 잠깐 읽지 못하면 보이던 그림을 둔다', async () => {
+  let lines: unknown = { lines: [{ line: lineOf({ id: 'remote-2', avatar: 'mascot:F1', color: '' }) }] }
+  let fail = false
+  const { read, calls, later } = remoteSetup(async () => {
+    if (fail) throw new Error('잠깐 끊김')
+    return lines
+  })
+  assert.ok(svgOf(await read('remote-2')).startsWith('<svg'))
+  // 원격에서 캐릭터 → 사진. 캐시 시간 안에는 원격 명령을 다시 실행하지 않는다
+  lines = { lines: [{ line: lineOf({ id: 'remote-2', avatar: 'mascot:F1', color: '' }) }, { line: lineOf({ id: 'remote-2', avatar: 'upload', color: '', image: PNG_B64 }) }] }
+  later(REMOTE_OK_MS - 1)
+  assert.ok(svgOf(await read('remote-2')).startsWith('<svg'))
+  assert.equal(calls.length, 1)
+  later(2)
+  assert.deepEqual(await read('remote-2'), { image: `data:image/png;base64,${PNG_B64}` })
+  assert.equal(calls.length, 2)
+  // 잠깐 읽지 못함: 보이던 사진을 그대로 둔다
+  fail = true
+  later(REMOTE_OK_MS + 1)
+  assert.deepEqual(await read('remote-2'), { image: `data:image/png;base64,${PNG_B64}` })
+  assert.equal(calls.length, 3)
+  // 다시 읽히고 그림을 없앴으면 첫 글자(null)
+  fail = false
+  lines = { lines: [{ line: lineOf({ id: 'remote-2', avatar: '', color: '' }) }] }
+  later(REMOTE_RETRY_MS + 1)
+  assert.equal(await read('remote-2'), null)
+  assert.equal(calls.length, 4)
+  // 같은 서버의 봇 둘을 물어도 캐시 시간에 한 번만 읽는다
+  later(REMOTE_OK_MS + 1)
+  await Promise.all([read('remote-1'), read('remote-2'), read('remote-2')])
+  assert.equal(calls.length, 5)
 })
 
 function photo(side: number) {
@@ -211,4 +264,43 @@ test('이 컴퓨터 봇의 값을 읽어 줄로 만들고, 사진은 줄여 담�
     assert.ok(line.length <= 8000)
     assert.ok(!line.includes('비밀 이름') && !line.includes('하는 일') && !line.includes('/bots'))
   }
+})
+
+test('짧은 확인은 사진의 수정 시각·크기가 그대로면 avatar.png를 다시 읽지 않는다', async () => {
+  const bot = (value: Record<string, unknown>) => text(JSON.stringify({ name: '이름', ...value }))
+  const store: Record<string, Uint8Array> = {
+    '/bots/one/bot.json': bot({ id: 'a', avatar: 'upload:1' }),
+    '/bots/one/avatar.png': photo(64)
+  }
+  let mtime = 1
+  const reads: string[] = []
+  const base = fakeFiles(store)
+  const files = {
+    list: base.list,
+    read: async (path: string) => {
+      reads.push(path)
+      return base.read(path)
+    },
+    stat: async (path: string) => {
+      if (!store[path]) throw new Error('없음')
+      return { mtimeMs: mtime, size: store[path].length }
+    }
+  }
+  const shrunk = new Map<string, string | null>()
+  const first = (await localCards('/bots', files, shrunk))[0]
+  assert.equal(first.avatar, 'upload')
+  const photoReads = () => reads.filter((p) => p.endsWith('avatar.png')).length
+  assert.equal(photoReads(), 1)
+  await localCards('/bots', files, shrunk)
+  assert.equal(photoReads(), 1)
+  // 같은 값(upload:1)으로 사진만 바꿈: 수정 시각이 달라 다시 읽고 새 사진을 담는다
+  store['/bots/one/avatar.png'] = photo(80)
+  mtime = 2
+  const second = (await localCards('/bots', files, shrunk))[0]
+  assert.equal(photoReads(), 2)
+  assert.notEqual(second.image, first.image)
+  assert.equal(shrunk.size, 1)
+  // 사진 파일이 없어지면 그림 없이(받는 쪽은 첫 글자)
+  delete store['/bots/one/avatar.png']
+  assert.deepEqual((await localCards('/bots', files, shrunk))[0], { id: 'a', avatar: '', color: '' })
 })

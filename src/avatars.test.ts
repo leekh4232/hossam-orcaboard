@@ -29,6 +29,10 @@ function setup(more: Record<string, Uint8Array> = {}, assets: string | null = '/
       reads.push(path)
       if (!files[path]) throw new Error('없음')
       return files[path]
+    },
+    stat: async (path) => {
+      if (!files[path]) throw new Error('없음')
+      return { mtimeMs: files[path].length, size: files[path].length }
     }
   })
   return { read, reads, files }
@@ -83,4 +87,16 @@ test('그림은 한 번만 읽고, 바뀐 캐릭터는 새로 읽는다', async 
   files['/bots/bot/bot.json'] = bot({ id: 'a', avatar: 'mascot:N1' })
   assert.ok(svgOf(await read('a')).includes('id="n1"'))
   assert.equal(pictures().length, 2)
+})
+
+test('이 컴퓨터 봇의 사진을 같은 값으로 바꿔 올려도 새 사진을 읽는다(0.9.2)', async () => {
+  const { read, files } = setup({ '/bots/bot/bot.json': bot({ id: 'a', avatar: 'upload:1' }), '/bots/bot/avatar.png': PNG })
+  const first = await read('a')
+  files['/bots/bot/avatar.png'] = new Uint8Array([...PNG, 3, 4])
+  const second = await read('a')
+  assert.ok(first && second && 'image' in first && 'image' in second)
+  assert.notEqual(second.image, first.image)
+  // 그림을 없애면 null(첫 글자)
+  files['/bots/bot/bot.json'] = bot({ id: 'a', avatar: '' })
+  assert.equal(await read('a'), null)
 })

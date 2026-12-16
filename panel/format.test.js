@@ -1,6 +1,8 @@
 // @ts-check
 import { assert, test } from 'orca/testing'
 import {
+  avatarStore,
+  AVATAR_EVERY_MS,
   answerText,
   askedText,
   cardPress,
@@ -383,4 +385,47 @@ test('지금 하는 일은 하는 단계, 없으면 남은 첫 단계다', () =>
   assert.deepEqual(nowText(of(['가', 'done'], ['나', 'left'], ['다', 'left'])), ['다음', '나'])
   assert.equal(nowText(of(['가', 'done'])), null)
   assert.equal(nowText([]), null)
+})
+
+test('화면의 봇 그림은 30초마다 다시 묻고, 값이 달라졌을 때만 다시 그리며, 잠깐 실패하면 보이던 그림을 둔다', async () => {
+  let now = 1_000_000
+  /** @type {Record<string, unknown>} */
+  const answers = { a: { image: 'data:image/svg+xml;base64,QQ==' }, b: null }
+  let fail = false
+  /** @type {string[]} */
+  const asked = []
+  const store = avatarStore(async (id) => {
+    asked.push(id)
+    if (fail) throw new Error('워커가 내려가는 중')
+    return /** @type {any} */ (answers[id])
+  }, () => now)
+  // 처음: a는 그림이 와서 다시 그림, b는 없음(첫 글자)
+  assert.equal(await store.load(['a', 'b', 'a', null]), true)
+  assert.deepEqual(store.get('a'), answers.a)
+  assert.equal(store.get('b'), null)
+  assert.equal(store.get(null), null)
+  // 30초 안에는 다시 묻지 않는다
+  now += 10_000
+  assert.equal(await store.load(['a', 'b']), false)
+  assert.equal(asked.length, 2)
+  // 30초 뒤 같은 값이면 다시 그리지 않는다
+  now += AVATAR_EVERY_MS
+  assert.equal(await store.load(['a', 'b']), false)
+  assert.equal(asked.length, 4)
+  // 원격에서 캐릭터 → 사진으로 바꿈: 새 값으로 다시 그린다
+  answers.a = { image: 'data:image/png;base64,iVBORw==' }
+  now += AVATAR_EVERY_MS
+  assert.equal(await store.load(store.known()), true)
+  assert.deepEqual(store.get('a'), answers.a)
+  // 잠깐 묻지 못함: 보이던 그림을 그대로 둔다
+  fail = true
+  now += AVATAR_EVERY_MS
+  assert.equal(await store.load(store.known()), false)
+  assert.deepEqual(store.get('a'), answers.a)
+  // 그림을 없앴거나 사진을 줄이지 못함(워커가 null): 이름 첫 글자로
+  fail = false
+  answers.a = null
+  now += AVATAR_EVERY_MS
+  assert.equal(await store.load(store.known()), true)
+  assert.equal(store.get('a'), null)
 })

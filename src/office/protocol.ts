@@ -17,6 +17,8 @@ export type Bot = {
   paused: boolean
   /** 하는 일(bot list의 specialty = SOUL.md 첫 문단) */
   purpose: string
+  /** 연결된 컴퓨터의 봇이면 그 컴퓨터의 화면 이름(작업 현황과 같은 이름). 이 컴퓨터 봇은 null(0.9.2) */
+  computer: string | null
 }
 
 export type Automation = {

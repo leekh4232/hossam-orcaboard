@@ -2,6 +2,8 @@
 import {
   answerText,
   askedText,
+  avatarStore,
+  AVATAR_EVERY_MS,
   cardPress,
   choices,
   clock,
@@ -121,15 +123,12 @@ function bar(steps) {
   return node
 }
 
-/** 봇 id마다 한 번 물은 그림. 아직 답이 없거나 찾지 못했으면 null @type {Map<string, Avatar | null>} */
-const avatars = new Map()
-/** 찾지 못한 그림을 물은 시각. 원격 봇은 그 컴퓨터가 꺼졌을 수 있어 5분 뒤 다시 묻는다(0.9.1) @type {Map<string, number>} */
-const avatarAsked = new Map()
-const AVATAR_RETRY_MS = 5 * 60_000
+/** 봇 id마다 물은 그림. 30초마다 다시 물어 바뀌면 다시 그린다(0.9.2) */
+const avatars = avatarStore((id) => /** @type {Promise<Avatar | null>} */ (orca.plugin.request('avatar.read', { id })))
 
 /** 이름이 바로 옆에 있어 화면 읽기에는 숨긴다 @param {Labels} labels */
 function drawAvatar({ bot, botId }) {
-  const avatar = botId && avatars.get(botId)
+  const avatar = avatars.get(botId)
   const node = el('span', 'avatar')
   node.setAttribute('aria-hidden', 'true')
   if (!avatar) node.append([...bot][0] ?? '')
@@ -144,26 +143,18 @@ function drawAvatar({ bot, botId }) {
   return node
 }
 
-/** 처음 보는 봇의 그림만 묻는다. 작업 목록을 기다리게 하지 않고, 오면 다시 그린다 @param {Board} data */
+/** 처음 보는 봇과 물은 지 30초가 지난 봇의 그림을 묻는다. 작업 목록을 기다리게 하지 않고, 값이 달라졌을 때만 다시 그린다 @param {Board} data */
 async function loadAvatars(data) {
   const ids = [...data.open, ...data.waitingChats, ...data.workingChats, ...data.done].map(
     ({ labels }) => labels.botId
   )
-  const now = Date.now()
-  const fresh = [...new Set(ids)].filter(
-    (id) => id !== null && (!avatars.has(id) || (avatars.get(id) === null && now - (avatarAsked.get(id) ?? 0) > AVATAR_RETRY_MS))
-  )
-  if (!fresh.length) return
-  await Promise.all(
-    fresh.map(async (id) => {
-      if (id === null) return
-      avatars.set(id, null)
-      avatarAsked.set(id, now)
-      avatars.set(id, await orca.plugin.request('avatar.read', { id }).catch(() => null))
-    })
-  )
-  draw()
+  if (await avatars.load(ids)) draw()
 }
+
+// 자동 새로고침을 꺼도 바뀐 그림은 보이게. 사무실 관리 탭을 보거나 패널이 가려졌으면 묻지 않는다
+setInterval(() => {
+  if (board && !boardRoot.hidden && !document.hidden) void loadAvatars(board)
+}, AVATAR_EVERY_MS)
 
 /** @param {Labels} labels */
 function drawLabels(labels) {
@@ -787,6 +778,8 @@ async function refresh() {
   refreshButton.setAttribute('aria-disabled', 'true')
   try {
     board = await limited(orca.plugin.request('board.read', null))
+    // 조직 탭의 작업 상태순 정렬도 이 자료를 쓴다(office/panel.js, 0.9.2)
+    window.dispatchEvent(new CustomEvent('board:read', { detail: board }))
     readAt.textContent = `${clock(board.readAt)} 갱신`
     problem.hidden = true
     draw()
