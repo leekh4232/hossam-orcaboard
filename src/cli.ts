@@ -27,7 +27,11 @@ export function findAssets(): string | null {
 
 export const runOrca: RunOrca = (args, signal) => {
   const cli = findCli()
-  const [file, prefix] = cli ? [process.execPath, [cli]] : ['orca', []]
+  return cli ? runWith(process.execPath, [cli], args, signal) : runWith('orca', [], args, signal)
+}
+
+/** 실행 파일과 앞 인자를 정해 CLI를 실행한다. 인자는 셸을 거치지 않고 그대로 넘어간다(시험은 가짜 CLI로 이것을 확인) */
+export function runWith(file: string, prefix: string[], args: string[], signal?: AbortSignal): Promise<unknown> {
   return new Promise((resolve, reject) => {
     execFile(
       file,

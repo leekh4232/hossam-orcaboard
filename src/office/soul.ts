@@ -198,6 +198,10 @@ export type GuideNumbers = { warn5h: number; warnWeekly: number; workerLimit: nu
 type Section = GuideSection
 
 /** 사용자 파일이 없을 때 쓰는 일반 예시 문안. 사람마다 다른 실제 지침은 guides.json에 둔다 */
+/** 「[항목 #N에 이어서]」로 시작하는 주인 글을 받는 법(0.9.8). 표시 모양은 src/followup.ts의 followUpText와 같아야 한다 */
+export const FOLLOW_UP_LINE =
+  '`[항목 #N에 이어서]`로 시작하는 주인 글은 새 항목을 만들지 않고 항목 N에 이어서 함. 단계는 그 항목에 더하고, 끝난 항목이면 다시 열지 말고 먼저 주인에게 물음'
+
 export const EXAMPLE_SECTIONS: GuideSection[] = [
   {
     title: '보고',
@@ -218,6 +222,12 @@ export const EXAMPLE_SECTIONS: GuideSection[] = [
     title: '주인에게 묻는 방법',
     chief: ['채팅에서 답을 받으면 다른 일보다 먼저 항목 상태를 진행 중으로 되돌리고 답 내용을 기록에 남김'],
     lead: ['채팅에서 답을 받으면 다른 일보다 먼저 항목 상태를 진행 중으로 되돌리고 답 내용을 기록에 남김']
+  },
+  {
+    // 0.9.8 작업 현황 카드의 「이어서 지시」가 글 앞에 붙이는 표시와 짝. 채팅 선택 창의 답은 위 절의 줄이 이미 다룬다
+    title: '이어서 지시',
+    chief: [FOLLOW_UP_LINE],
+    lead: [FOLLOW_UP_LINE]
   }
 ]
 

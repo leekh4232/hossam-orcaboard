@@ -8,6 +8,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { createAnswered } from './answered'
 import { createAvatarReader } from './avatars'
 import { computerName, createBoardReader, openChat, openRemoteItem, openWorker, type Known, type Opening, type Remote, type Talking } from './board'
+import { sendFollowUp, type Follow } from './followup'
 import { findAssets, openUrl, runOrca } from './cli'
 import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { createFinder } from './find'
@@ -215,7 +216,8 @@ export function activateAll(
   const talking: Talking = new Map()
   const opening: Opening = new Map()
   const remoteItems: Remote = new Map()
-  const readBoard = createBoardReader(runOrca, known, talking, opening, remoteItems)
+  const follow: Follow = new Map()
+  const readBoard = createBoardReader(runOrca, known, talking, opening, remoteItems, follow)
 
   const openBoard = async () => {
     await runOrca(['plugin', 'open', await findPluginKey(runOrca), '--panel', 'board'])
@@ -257,6 +259,15 @@ export function activateAll(
     return null
   }
   orca.panels.handle('chat.open', async ({ id }) => chatOpen(id))
+
+  // 「이어서 지시」(0.9.8). 카드에 쓴 글을 그 항목의 대화에 보내고, 카드 누르기와 같은 방법으로 그 대화를 연다.
+  // 보내기 전까지는 아무것도 열지 않아 사이드바가 작업 현황에 머문다.
+  orca.panels.handle('followup.send', async ({ id, text }) =>
+    sendFollowUp(runOrca, follow, id, text, async () => {
+      await openChat(runOrca, talking, id, '대화를 찾지 못했습니다. 새로고침한 뒤 카드를 눌러 여세요.')
+      await openBoard()
+    })
+  )
 
   // 다른 컴퓨터 봇의 답 대기 카드를 누름(0.9.2). 운영체제의 열기 명령으로 orca:// 주소를 넘겨
   // 이 컴퓨터의 Orca에 그 항목을 연다. 답은 주인이 Orca의 답 단추로 하며, 여기서는 아무것도 보내지 않는다.

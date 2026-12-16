@@ -107,6 +107,13 @@ let marking = null
  * @type {Map<string, { on: boolean, at: number }>}
  */
 const pendingMarks = new Map()
+/**
+ * 「이어서 지시」 입력 칸을 펼친 카드(0.9.8). 다시 그려도 같은 입력 칸을 다시 붙여 쓰던 글과 커서가 남는다
+ * @type {Map<string, HTMLTextAreaElement>}
+ */
+const followForms = new Map()
+/** 이어서 지시를 보내는 중인 작업 id. 보내는 동안 단추를 잠가 같은 글이 두 번 가지 않게 한다 @type {string | null} */
+let sending = null
 
 /**
  * 항목 제목과 질문은 글자로만 넣는다(innerHTML을 쓰지 않음).
@@ -288,9 +295,11 @@ function taskBox(task, title, at, className, side, dashboard, ...body) {
       'labels',
       ...drawLabels(task.labels),
       dashboard ? markButton(task, title) : null,
+      dashboard ? followButton(task, title) : null,
       dashboard ? dashboardButton(id, title) : null
     ),
     ...body,
+    dashboard ? followForm(task, title) : null,
     elsewhere ? el('p', 'elsewhere', elsewhere) : null,
     drawOpened(id)
   )
@@ -353,6 +362,95 @@ function dashboardButton(id, title) {
   const button = openButton(id, title, 'timeline', '대시보드')
   button.classList.add('dashboard')
   return button
+}
+
+/**
+ * 「이어서 지시」 단추(0.9.8). 누르면 카드 아래에 입력 칸만 펼치고 아무것도 열지 않는다(사이드바는 작업 현황에 머묾).
+ * 워커가 이 컴퓨터의 진행 중·계획 항목 가운데 항목을 만든 대화를 아는 것에만 followUp을 켠다
+ * @param {{ id: string, followUp?: boolean }} task @param {string} title
+ */
+function followButton(task, title) {
+  if (!task.followUp) return null
+  const shown = followForms.has(task.id)
+  const button = el('button', 'open-button follow', '이어서 지시')
+  button.setAttribute('type', 'button')
+  button.setAttribute('aria-label', `이어서 지시: ${title}`)
+  button.setAttribute('aria-expanded', String(shown))
+  button.title = '이 작업에 이어지는 지시를 써서 이 항목의 대화로 보냅니다. 새 항목을 만들지 않게 항목 번호 표시를 앞에 붙입니다'
+  button.dataset.task = task.id
+  button.dataset.action = 'follow'
+  button.addEventListener('click', (event) => {
+    event.stopPropagation()
+    if (!shown) {
+      const area = document.createElement('textarea')
+      area.className = 'follow-text'
+      area.rows = 3
+      area.dataset.task = task.id
+      area.dataset.action = 'follow-text'
+      followForms.set(task.id, area)
+      draw()
+    }
+    followForms.get(task.id)?.focus()
+  })
+  return button
+}
+
+/** 펼친 입력 칸과 「보내기」·「취소」 @param {{ id: string, followUp?: boolean }} task @param {string} title */
+function followForm(task, title) {
+  const area = followForms.get(task.id)
+  if (!area || !task.followUp) return null
+  const busy = sending === task.id
+  area.setAttribute('aria-label', `이어서 지시할 글: ${title}`)
+  area.placeholder = '이 작업에 이어서 할 일을 씁니다'
+  area.readOnly = busy
+  const send = el('button', 'follow-send', busy ? '보내는 중' : '보내기')
+  send.setAttribute('type', 'button')
+  send.dataset.task = task.id
+  send.dataset.action = 'follow-send'
+  const empty = () => !area.value.trim()
+  send.toggleAttribute('disabled', busy || empty())
+  area.oninput = () => send.toggleAttribute('disabled', sending === task.id || empty())
+  send.addEventListener('click', () => void sendFollow(task.id))
+  const cancel = el('button', 'follow-cancel', '취소')
+  cancel.setAttribute('type', 'button')
+  cancel.dataset.task = task.id
+  cancel.dataset.action = 'follow-cancel'
+  cancel.toggleAttribute('disabled', busy)
+  cancel.addEventListener('click', () => {
+    followForms.delete(task.id)
+    draw()
+  })
+  const form = el(
+    'div',
+    'follow-form',
+    area,
+    el('div', 'follow-actions', send, cancel, el('span', 'muted', '앞에 항목 번호 표시를 붙여 이 항목의 대화로 보냅니다'))
+  )
+  // 입력 칸 안을 눌러도 카드 누르기(대화 열기)로 전해지지 않게 한다.
+  form.addEventListener('click', (event) => event.stopPropagation())
+  return form
+}
+
+/** @param {string} id */
+async function sendFollow(id) {
+  const area = followForms.get(id)
+  if (!area || sending || !area.value.trim()) return
+  sending = id
+  opened = null
+  draw()
+  /** @type {Opened} */
+  let result
+  try {
+    const sent = await orca.plugin.request('followup.send', { id, text: area.value })
+    followForms.delete(id)
+    const how = sent.queued ? '보냈습니다. 대화가 하던 일을 마칠 때까지 차례를 기다립니다.' : '보냈습니다.'
+    result = { id, text: sent.opened ? how : `${how} 대화는 열지 못했습니다. (${sent.note})`, failed: !sent.opened }
+  } catch (error) {
+    result = { id, text: `${/** @type {Error} */ (error).message} 쓴 글은 그대로 있습니다.`, failed: true }
+  }
+  opened = result
+  sending = null
+  draw()
 }
 
 /** 「답했음」으로 내린 카드의 상태 글(0.9.6) */
@@ -434,7 +532,15 @@ const openingTimeline = (id) => opening?.id === id && opening.action === 'timeli
 function redraw(list, children) {
   const focused = document.activeElement
   const held = focused instanceof HTMLElement && list.contains(focused) ? { ...focused.dataset } : {}
+  // 「이어서 지시」 입력 칸은 같은 칸을 다시 붙이므로 초점과 커서만 되돌린다(0.9.8).
+  const typing = focused instanceof HTMLTextAreaElement && held.task ? focused : null
+  const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null
   list.replaceChildren(...children)
+  if (typing && caret && list.contains(typing)) {
+    typing.focus({ preventScroll: true })
+    typing.setSelectionRange(caret[0], caret[1])
+    return
+  }
   if (!held.task) return
   list.querySelectorAll('button').forEach((button) => {
     if (button.dataset.task === held.task && button.dataset.action === held.action && button.dataset.worker === held.worker) {

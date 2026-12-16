@@ -52,6 +52,8 @@ export type OpenTask = {
   askKey: string | null
   /** 주인이 이 컴퓨터에서 「답했음」을 눌러 「남은 작업」으로 내린 답 대기 작업(0.9.6). Orca 항목 상태는 그대로 needs_you다 */
   answered: boolean
+  /** 「이어서 지시」 단추를 보임(0.9.8). 이 컴퓨터의 진행 중·계획 항목 가운데 항목을 만든 대화를 아는 것 */
+  followUp: boolean
   /** 카드를 누르면 맡은 봇의 대화를 열 곳 */
   chatAt: AnswerAt
   ai: Ai
@@ -264,6 +266,8 @@ declare module 'orca' {
     'board.read': { input: null; output: Board }
     /** 0.9.6 답 대기 카드에 「답했음」 표시를 달거나(on) 푼다. 이 컴퓨터의 플러그인 저장소에만 적고 항목은 바꾸지 않는다 */
     'answered.set': { input: { id: string; on: boolean }; output: null }
+    /** 「이어서 지시」(0.9.8). 글 앞에 [항목 #N에 이어서]를 붙여 그 항목의 대화에 보내고 그 대화를 연다 */
+    'followup.send': { input: { id: string; text: string }; output: import('./followup').FollowUpResult }
     /** 봇마다 한 번만 묻는다. 그림을 찾지 못하면 null */
     'avatar.read': { input: { id: string }; output: Avatar | null }
     /** 이 컴퓨터에서 쓰는 AI가 없으면 ais가 빈 목록 */

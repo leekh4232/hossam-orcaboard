@@ -1,5 +1,6 @@
 // 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 봇의 대화를 여는 openChat만 예외다.
 import type { RunOrca } from './cli'
+import type { Follow } from './followup'
 import type { Ai, AnswerAt, Board, CardWorker, DoneTask, Labels, OpenTask, Runner, WaitingChat, WorkingChat } from './protocol'
 import { createWorkerReader, type DispatchLink, type Owners, type WorkerRun } from './detail'
 import { estimate, firstLine, minutesIn, parseSteps, WORKING, type ItemEvent } from './steps'
@@ -250,6 +251,16 @@ function answerAt(item: Item, computer: string | null): AnswerAt {
   return safeItem(item.owner.botId, item.number) ? { kind: 'item' } : { kind: 'none' }
 }
 
+/**
+ * 「이어서 지시」 단추를 보일 항목(0.9.8). 이 컴퓨터 봇의 진행 중·계획 항목이고, 항목을 만든 대화 id와 항목 번호가
+ * Orca가 준 모양 그대로일 때만. 다른 컴퓨터 항목과 답 대기·기다림 항목은 뺀다
+ */
+function canFollowUp(item: Item, computer: string | null): boolean {
+  if (computer || (item.status !== 'in_progress' && item.status !== 'planned')) return false
+  const chatId = item.chat?.id
+  return typeof chatId === 'string' && UUID.test(chatId) && safeItem(item.owner.botId, item.number)
+}
+
 /** 답을 기다리는 항목을 열 곳. 다른 컴퓨터 봇의 항목은 이 컴퓨터의 Orca에 주소로 연다(0.9.2) */
 function askAt(item: Item, computer: string | null): AnswerAt {
   if (computer && safeItem(item.owner.botId, item.number)) return { kind: 'remote', name: computer }
@@ -313,6 +324,7 @@ function openTask(
     answerAt: asking ? askAt(item, computer) : null,
     askKey: asking ? askKeyOf(events, item.question?.eventId ?? null) : null,
     answered: false,
+    followUp: canFollowUp(item, computer),
     chatAt: answerAt(item, computer),
     ai,
     workers,
@@ -350,7 +362,8 @@ export function createBoardReader(
   known: Known = { tasks: new Map(), owners: new Map(), away: new Map() },
   talking: Talking = new Map(),
   opening: Opening = new Map(),
-  remote: Remote = new Map()
+  remote: Remote = new Map(),
+  follow: Follow = new Map()
 ) {
   // 카드의 워커 줄. 대시보드와 같은 방법으로 읽고, 끝난 워커는 다시 묻지 않는다.
   const readRuns = createWorkerReader(runOrca)
@@ -499,6 +512,7 @@ export function createBoardReader(
     const talkable: Talking = new Map()
     const openable: Opening = new Map()
     const askable: Remote = new Map()
+    const followable: Follow = new Map()
     const tasks: Known['tasks'] = new Map()
     const owners: Owners = new Map()
     const doneBy = new Map<string, DoneTask[]>()
@@ -662,6 +676,9 @@ export function createBoardReader(
             if (task.chatAt.kind === 'item' && owner.botId) {
               talkable.set(item.uid, { botId: owner.botId, chatId: item.chat?.id ?? null })
             }
+            // 「이어서 지시」(0.9.8): 이 컴퓨터의 진행 중·계획 항목 가운데 항목을 만든 대화를 아는 것만
+            const chatId = item.chat?.id
+            if (task.followUp && owner.botId && chatId) followable.set(item.uid, { botId: owner.botId, chatId, number: item.number })
             // 다른 컴퓨터 봇의 답 대기 카드를 누르면 이 컴퓨터의 Orca에 그 항목을 연다.
             if (task.answerAt?.kind === 'remote' && owner.botId) {
               askable.set(item.uid, { botId: owner.botId, number: item.number })
@@ -732,6 +749,8 @@ export function createBoardReader(
     for (const [id, target] of openable) opening.set(id, target)
     remote.clear()
     for (const [id, target] of askable) remote.set(id, target)
+    follow.clear()
+    for (const [id, target] of followable) follow.set(id, target)
     known.tasks = tasks
     known.owners = owners
     known.away = new Map()

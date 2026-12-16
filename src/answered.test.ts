@@ -20,6 +20,7 @@ function task(id: string, status: OpenTask['status'], askKey: string | null): Op
     answerAt: null,
     askKey,
     answered: false,
+    followUp: false,
     chatAt: { kind: 'item' },
     ai: { computer: null, runners: [], unread: false },
     workers: [],

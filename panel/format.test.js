@@ -49,6 +49,7 @@ const task = (more) => ({
   answerAt: null,
   askKey: null,
   answered: false,
+  followUp: false,
   chatAt: { kind: 'item' },
   ai: { computer: null, runners: [], unread: false },
   workers: [],

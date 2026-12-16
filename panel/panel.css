@@ -434,6 +434,44 @@ body {
 #board-root .labels .mark + .dashboard {
   margin-left: 0;
 }
+/* 0.9.8 「이어서 지시」. 「대시보드」 왼쪽에 같은 크기로 두고, 누르면 카드 아래에 입력 칸을 펼친다 */
+#board-root .labels .follow {
+  margin-left: auto;
+  padding: 1px 8px;
+  font-size: 12px;
+  border-color: var(--orca-border);
+  color: var(--orca-foreground);
+}
+#board-root .labels .follow + .dashboard {
+  margin-left: 0;
+}
+#board-root .follow-form {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+#board-root .follow-text {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 4.5em;
+  padding: 6px 8px;
+  border: 1px solid var(--orca-border);
+  border-radius: 6px;
+  font: inherit;
+  color: var(--orca-foreground);
+  background: var(--orca-background);
+  resize: vertical;
+}
+#board-root .follow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 12px;
+}
+#board-root .follow-actions .muted {
+  flex: 1 1 12em;
+}
 #board-root .task:not(.asking) .open-button.mark {
   border-color: var(--orca-border);
   color: var(--orca-foreground);

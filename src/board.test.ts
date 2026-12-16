@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { chatWorkTitle, createBoardReader, openChat, openRemoteItem, openWorker, runnerOf, weekStart, writtenAfter, writtenProjects, type Opening, type Remote, type Talking } from './board'
 import { openCommand } from './cli'
+import type { Follow } from './followup'
 
 const NOW = new Date(2026, 11, 16, 15, 0).getTime() // 수요일
 const MIN = 60_000
@@ -941,4 +942,25 @@ test('다른 컴퓨터 작업의 워커는 보이기만 하고 열지 않는다'
   assert.equal(open[0].workers[0].title, '원격 일')
   assert.equal(open[0].workers[0].openable, false)
   assert.equal(opening.size, 0)
+})
+
+test('「이어서 지시」는 이 컴퓨터의 진행 중·계획 항목 가운데 대화 id를 아는 것에만 보인다(0.9.8)', async () => {
+  const BOT = '11111111-2222-3333-4444-555555555555'
+  const CHAT = '0568f206-83b5-443f-86fc-723f5d436c71'
+  const mine = { owner: { name: '팀장', botId: BOT }, chat: { id: CHAT } }
+  const { run } = fakeOrca({
+    open: [
+      item(1, 'in_progress', mine),
+      item(2, 'planned', mine),
+      item(3, 'needs_you', { ...mine, question: { eventId: 'e2', text: '물음' } }),
+      item(4, 'waiting', { ...mine, wait: { text: 'CI', at: NOW } }),
+      item(5, 'in_progress', { owner: { name: '팀장', botId: BOT } }),
+      item(6, 'in_progress', { ...mine, chat: { id: 'chat:이상한 값' } })
+    ]
+  })
+  const follow: Follow = new Map()
+  const { open } = await createBoardReader(run, undefined, undefined, undefined, undefined, follow)(NOW)
+  assert.deepEqual(open.filter((task) => task.followUp).map(({ id }) => id).sort(), ['u1', 'u2'])
+  assert.deepEqual(follow.get('u1'), { botId: BOT, chatId: CHAT, number: 1 })
+  assert.deepEqual([...follow.keys()].sort(), ['u1', 'u2'])
 })

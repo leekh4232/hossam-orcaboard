@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { applyBlock, compactDiff, diffLines, END, EXAMPLE_SECTIONS, findBlock, guideRoleOf, guideText, NOTICE, OLD_END, OLD_NOTICES, OLD_START, outside, refreshNotice, removeBlock, renameMarkers, soulBlock, soulRefusal, START } from './soul'
+import { applyBlock, compactDiff, diffLines, END, EXAMPLE_SECTIONS, FOLLOW_UP_LINE, findBlock, guideRoleOf, guideText, NOTICE, OLD_END, OLD_NOTICES, OLD_START, outside, refreshNotice, removeBlock, renameMarkers, soulBlock, soulRefusal, START } from './soul'
 
 const N = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }
 
@@ -72,6 +72,15 @@ test('예시 문안에 채팅으로 답을 받으면 항목 상태를 되돌리�
   const n = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }
   assert.match(guideText('팀장', n), new RegExp(`### 주인에게 묻는 방법\n\n- ${line}`))
   assert.match(guideText('비서실장', n), new RegExp(`- ${line}`))
+})
+
+test('예시 문안에 「이어서 지시」 표시를 받으면 새 항목을 만들지 않는 줄이 두 역할 모두 있음(0.9.8)', () => {
+  const follow = EXAMPLE_SECTIONS.find((s) => s.title === '이어서 지시')
+  assert.deepEqual([follow?.chief, follow?.lead], [[FOLLOW_UP_LINE], [FOLLOW_UP_LINE]])
+  // 카드가 붙이는 표시와 같은 모양
+  assert.ok(FOLLOW_UP_LINE.startsWith('`[항목 #N에 이어서]`'))
+  const n = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }
+  for (const role of ['팀장', '비서실장'] as const) assert.ok(guideText(role, n).includes(`### 이어서 지시\n\n- ${FOLLOW_UP_LINE}`))
 })
 
 test('CRLF 파일은 CRLF로 더함, 빈 파일도 됨', () => {
