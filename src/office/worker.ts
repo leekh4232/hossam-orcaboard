@@ -83,7 +83,8 @@ import type {
   ProjectRow,
   Projects,
   SoulPlan,
-  Usage
+  Usage,
+  Avatar
 } from './protocol'
 import {
   applyBlock,
@@ -166,6 +167,8 @@ export type Deps = {
   syncIo?: { storeFs: StoreFs; tool: Tool; tmpDir: string; exists: (path: string) => Promise<boolean>; plugin: string }
   /** 0.9.0 동기화 문제 한 줄이 바뀌면 알림(작업 현황 위 줄) */
   syncNotice?: (notice: () => string | null) => void
+  /** 0.9.1 다른 컴퓨터 봇의 그림(그 컴퓨터가 남긴 기록에서). 없으면 첫 글자 */
+  remoteAvatar?: (botId: string) => Promise<Avatar | null>
 }
 
 /** 0.9.0 중간에 끊기면 안 되는 요청(백업·복원·봇 저장·설정 쓰기 등). 진행 중이면 자동 업데이트가 끝날 때까지 미룸 */
@@ -767,12 +770,14 @@ export function activateWith(deps: Deps) {
       }
     })
 
-    // 봇 이름 → 홈의 bot.json → 그림. 같은 내용이면 다시 읽지 않음
+    // 봇 id(없으면 이름) → 홈의 bot.json → 그림. 같은 내용이면 다시 읽지 않음
+    // 0.9.1 이 컴퓨터에 홈이 없는 봇(원격)은 그 컴퓨터가 남긴 기록에서 찾는다. id로 찾아 이름이 같은 봇과 섞이지 않는다
     const avatarCache = new Map<string, Awaited<ReturnType<typeof readAvatar>>>()
-    orca.panels.handle('office.avatar.read', async ({ bot: name }) => {
-      const bot = (await readBots()).find((b) => b.name === name)
-      const home = bot ? await deps.soul.home(bot.id) : null
-      if (!home) return null
+    orca.panels.handle('office.avatar.read', async ({ bot: name, id }) => {
+      const botId = typeof id === 'string' && id ? id : (await readBots()).find((b) => b.name === name)?.id
+      if (!botId) return null
+      const home = await deps.soul.home(botId)
+      if (!home) return (await deps.remoteAvatar?.(botId)) ?? null
       const json = await fs.read(join(home, 'bot.json'))
       const key = `${home}|${json ? hashBytes(json) : ''}`
       if (!avatarCache.has(key)) avatarCache.set(key, await readAvatar(fs, home, deps.assetsDir))
@@ -1844,7 +1849,7 @@ export function activateOffice(
   orca: OrcaWorkerApi,
   updateTools?: (tools: UpdateTools) => void,
   leader?: () => boolean,
-  sync?: { plugin: string; notice: (notice: () => string | null) => void }
+  sync?: { plugin: string; notice: (notice: () => string | null) => void; remoteAvatar?: (botId: string) => Promise<Avatar | null> }
 ): void {
   // 자료 폴더는 처음 부를 때 한 번 정함(옛 폴더 옮기기 포함). 기록·사본·org.json·guides.json은 모두 그 뒤에 씀
   let settled: Promise<DataDir> | null = null
@@ -1893,7 +1898,8 @@ export function activateOffice(
     updateTools,
     leader,
     syncIo: sync ? { storeFs: nodeStoreFs, tool: nodeTool, tmpDir: tmpdir(), exists: async (p) => (await nodeDirFs.kind(p)) !== null, plugin: sync.plugin } : undefined,
-    syncNotice: sync?.notice
+    syncNotice: sync?.notice,
+    remoteAvatar: sync?.remoteAvatar
   })(orca)
 }
 

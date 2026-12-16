@@ -8,7 +8,7 @@ export type Files = {
   list: (dir: string) => Promise<string[]>
   read: (path: string) => Promise<Uint8Array>
 }
-const DISK: Files = { list: (dir) => readdir(dir), read: (path) => readFile(path) }
+export const DISK: Files = { list: (dir) => readdir(dir), read: (path) => readFile(path) }
 
 const PNG = [0x89, 0x50, 0x4e, 0x47]
 
@@ -23,6 +23,21 @@ function isDark(color: string): boolean {
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
   })
   return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.18
+}
+
+/** 캐릭터 그림(mascot:<이름>)을 이 컴퓨터의 Orca 그림으로 그린다. 원격 봇 그림에도 쓴다(0.9.1) */
+export async function drawMascot(files: Pick<Files, 'list' | 'read'>, assetsDir: string, mascot: string, color: string): Promise<Avatar | null> {
+  // 파일 이름은 「N1-<빌드마다 다른 값>.svg」다.
+  const names = await files.list(assetsDir)
+  const name = names.find((file) => file.startsWith(`${mascot}-`) && file.endsWith('.svg'))
+  if (!name) return null
+  let svg = new TextDecoder().decode(await files.read(join(assetsDir, name)))
+  if (!svg.startsWith('<svg')) return null
+  if (/^#[0-9a-f]{6}$/.test(color)) {
+    svg = svg.replace(/var\(--avatar-bg,[^)]*\)/g, color)
+    if (isDark(color)) svg = svg.replace(/var\(--avatar-rim,[^)]*\)/g, '1')
+  }
+  return dataUrl('image/svg+xml', new TextEncoder().encode(svg))
 }
 
 /** @param assetsDir 설치된 Orca의 그림 폴더. 찾지 못했으면 null */
@@ -46,19 +61,7 @@ export function createAvatarReader(botsDir: string, assetsDir: string | null, fi
 
   async function draw(folder: string, avatar: string, color: string): Promise<Avatar | null> {
     const mascot = /^mascot:([A-Z][0-9]+)$/.exec(avatar)?.[1]
-    if (mascot && assetsDir) {
-      // 파일 이름은 「N1-<빌드마다 다른 값>.svg」다.
-      const names = await files.list(assetsDir)
-      const name = names.find((file) => file.startsWith(`${mascot}-`) && file.endsWith('.svg'))
-      if (!name) return null
-      let svg = new TextDecoder().decode(await files.read(join(assetsDir, name)))
-      if (!svg.startsWith('<svg')) return null
-      if (/^#[0-9a-f]{6}$/.test(color)) {
-        svg = svg.replace(/var\(--avatar-bg,[^)]*\)/g, color)
-        if (isDark(color)) svg = svg.replace(/var\(--avatar-rim,[^)]*\)/g, '1')
-      }
-      return dataUrl('image/svg+xml', new TextEncoder().encode(svg))
-    }
+    if (mascot && assetsDir) return drawMascot(files, assetsDir, mascot, color)
     if (avatar.startsWith('upload:')) {
       const image = await files.read(join(botsDir, folder, 'avatar.png'))
       return PNG.every((byte, at) => image[at] === byte) ? dataUrl('image/png', image) : null

@@ -146,10 +146,13 @@ function field(label, control) {
   return el('label', { class: 'field' }, el('span', {}, label), control)
 }
 
-/** 아바타: 그림이 오면 그림, 이모지면 글자, 없으면 이름 첫 글자 */
-function avatar(name, size) {
+/** 봇 이름의 id(조직 목록). 그림은 id로 찾는다(0.9.1) */
+const botIdOf = (name) => state.org?.bots.find((b) => b.name === name)?.id ?? null
+
+/** 아바타: 그림이 오면 그림, 이모지면 글자, 없으면 이름 첫 글자. id가 있으면 id로 찾는다 */
+function avatar(name, size, id = botIdOf(name)) {
   const node = el('span', { class: `avatar ${size}`, 'aria-hidden': 'true' })
-  const got = state.avatars.get(name)
+  const got = state.avatars.get(id ?? name)
   if (got && 'image' in got) {
     const img = el('img', { alt: '', src: got.image })
     img.addEventListener('error', () => node.replaceChildren(initial(name)))
@@ -158,12 +161,24 @@ function avatar(name, size) {
   return node
 }
 
-/** 처음 보는 봇의 그림만 묻는다. 오면 다시 그린다 */
-async function loadAvatars(names) {
-  const fresh = names.filter((n) => !state.avatars.has(n))
+/** 찾지 못한 그림을 물은 시각. 원격 봇은 그 컴퓨터가 꺼졌을 수 있어 5분 뒤 다시 묻는다(0.9.1) */
+const avatarAsked = new Map()
+const AVATAR_RETRY_MS = 5 * 60_000
+
+/** 처음 보는 봇의 그림만 묻는다. 오면 다시 그린다 @param {{ id: string, name: string }[]} bots */
+async function loadAvatars(bots) {
+  const now = Date.now()
+  const fresh = bots.filter(
+    (b) => !state.avatars.has(b.id) || (state.avatars.get(b.id) === null && now - (avatarAsked.get(b.id) ?? 0) > AVATAR_RETRY_MS)
+  )
   if (fresh.length === 0) return
-  for (const n of fresh) state.avatars.set(n, null)
-  await Promise.all(fresh.map(async (n) => state.avatars.set(n, await orca.plugin.request('office.avatar.read', { bot: n }).catch(() => null))))
+  for (const b of fresh) {
+    state.avatars.set(b.id, null)
+    avatarAsked.set(b.id, now)
+  }
+  await Promise.all(
+    fresh.map(async (b) => state.avatars.set(b.id, await orca.plugin.request('office.avatar.read', { bot: b.name, id: b.id }).catch(() => null)))
+  )
   draw()
 }
 
@@ -239,7 +254,7 @@ const loaders = {
   board: async () => window.dispatchEvent(new Event('board:shown')),
   org: async () => {
     await Promise.all([load('org', () => orca.plugin.request('org.read')), state.models ? null : load('models', () => orca.plugin.request('models.read', { refresh: false }, LONG))])
-    if (state.org) void loadAvatars(state.org.bots.map((b) => b.name))
+    if (state.org) void loadAvatars(state.org.bots)
   },
   projects: () => load('projects', () => orca.plugin.request('projects.read', undefined, MID)),
   workers: () => Promise.all([load('usage', () => orca.plugin.request('office.usage.read')), load('cleanup', () => orca.plugin.request('cleanup.read', undefined, MID))]),
@@ -303,7 +318,7 @@ function orgList() {
         el(
           'button',
           { type: 'button', class: 'card', onClick: () => openBot(b.name), 'aria-label': `${b.name} 설정` },
-          avatar(b.name, 'lg'),
+          avatar(b.name, 'lg', b.id),
           el('span', { class: 'name' }, b.paused ? `${b.name} (멈춤)` : b.name),
           el('span', { class: 'badge' }, roleText(b.role)),
           b.purpose ? el('span', { class: 'purpose' }, b.purpose) : null,
@@ -550,7 +565,7 @@ function botView() {
     el(
       'div',
       { class: 'profile' },
-      avatar(d.name, 'xl'),
+      avatar(d.name, 'xl', d.id),
       el(
         'div',
         { style: 'flex:1;min-width:0' },

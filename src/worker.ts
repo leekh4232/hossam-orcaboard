@@ -19,6 +19,9 @@ import { afterImport, carryOverInstall, importOfficeData } from './office/import
 import { busy } from './busy'
 import { createInstance, duplicateNote, LEASE_MS, type LeaseFs } from './instance'
 import { DATA_DIR_NAME } from './office/datadir'
+import { allowOwnLogs, runOrca as guardedRun } from './office/cli'
+import { createPublisher, createRemoteAvatars, localCards } from './remoteavatars'
+import type { Avatar } from './protocol'
 import { appInfo, createUpdater, emptyState, fetchLatestRelease, installedKey, readInstall, spawnUpdate, type Updater } from './update'
 
 // 대시보드 서버가 내보낼 파일이 있는 플러그인 폴더(src의 위)
@@ -33,6 +36,9 @@ const FILES: Files = {
   modified: async (path) => (await stat(path)).mtimeMs,
   read: (path) => readFile(path, 'utf8')
 }
+const BOTS_DIR = join(homedir(), '.orca', 'bots')
+/** 원격 봇 그림을 남기는 간격. 같은 줄이 기록에 남아 있으면 다시 남기지 않는다 */
+const PUBLISH_MS = 10 * 60_000
 const PROJECTS = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')
 
 /** 매니페스트의 이름과 버전. 화면 코드에는 버전 숫자를 따로 적지 않는다(0.9.0) */
@@ -83,6 +89,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     lastNote = now
     void updater.info().then((info) => orca.panels.post('app.info', info)).catch(() => undefined)
   }
+  // 0.9.1 원격 봇 그림: 자기 봇의 그림 값을 기록 한 줄로 남기고, 다른 컴퓨터가 남긴 줄을 읽는다(src/remoteavatars.ts)
+  const ownKey = installedKey(ROOT)
+  allowOwnLogs(ownKey)
+  const remote = ownKey ? remoteReader(ownKey) : async () => null
+  startPublishing(orca, ownKey)
   activateAll(
     orca,
     () =>
@@ -90,10 +101,37 @@ export default function activate(orca: OrcaWorkerApi): void {
         api,
         (tools) => void instanceReady.then(() => updater.start(tools, true)),
         () => instance.active(),
-        { plugin: MANIFEST.version, notice: onSyncNotice }
+        { plugin: MANIFEST.version, notice: onSyncNotice, remoteAvatar: remote }
       ),
-    updater
+    updater,
+    remote
   )
+}
+
+function remoteReader(key: string) {
+  return createRemoteAvatars({
+    bots: async () => ((await guardedRun(['bot', 'list'])) as { bots?: { id: string; server?: { name: string; on: string } | null }[] }).bots ?? [],
+    logs: (environment) => guardedRun(['plugin', 'logs', key, '--environment', environment], { purpose: 'avatar' }),
+    assetsDir: findAssets(),
+    now: () => Date.now()
+  })
+}
+
+/** 켜고 20초 뒤와 10분마다. 기록이 밀려났거나 Orca가 다시 켜져 비었으면 다시 남긴다 */
+function startPublishing(orca: OrcaWorkerApi, key: string | null) {
+  const shrunk = new Map<string, string | null>()
+  const publisher = createPublisher({
+    cards: () => localCards(BOTS_DIR, undefined, shrunk),
+    ownLines: async () => {
+      if (!key) throw new Error('설치 key 없음')
+      const result = (await guardedRun(['plugin', 'logs', key], { purpose: 'avatar' })) as { lines?: { line?: unknown }[] }
+      return (result.lines ?? []).map((entry) => String(entry?.line ?? ''))
+    },
+    log: (line) => orca.log(line)
+  })
+  const tick = () => void publisher.publish().catch((error) => orca.log(`봇 그림 기록 실패: ${error}`))
+  ;(setTimeout(tick, 20_000) as unknown as { unref?: () => void }).unref?.()
+  ;(setInterval(tick, PUBLISH_MS) as unknown as { unref?: () => void }).unref?.()
 }
 
 const LEASE_FS: LeaseFs = {
@@ -114,7 +152,12 @@ const quietUpdater: Pick<Updater, 'info' | 'check'> = {
 }
 
 /** office는 사무실 관리 탭의 워커. 시험에서는 타이머와 실제 파일 쓰기가 없게 다른 것을 넘긴다 */
-export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) => void, updater: Pick<Updater, 'info' | 'check'> = quietUpdater): void {
+export function activateAll(
+  orca: OrcaWorkerApi,
+  office: (orca: OrcaWorkerApi) => void,
+  updater: Pick<Updater, 'info' | 'check'> = quietUpdater,
+  remote: (id: string) => Promise<Avatar | null> = async () => null
+): void {
   const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
   const talking: Talking = new Map()
   const opening: Opening = new Map()
@@ -134,8 +177,9 @@ export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) =
   orca.panels.handle('app.info', () => updater.info())
   orca.panels.handle('update.check', () => updater.check(true))
 
-  const readAvatar = createAvatarReader(join(homedir(), '.orca', 'bots'), findAssets())
-  const avatarRead = ({ id }: { id: string }) => readAvatar(id)
+  const readAvatar = createAvatarReader(BOTS_DIR, findAssets())
+  // 이 컴퓨터에서 찾지 못하면(원격 봇) 그 컴퓨터가 남긴 기록에서 찾는다(0.9.1). id로만 찾아 이름이 같은 봇과 섞이지 않는다
+  const avatarRead = async ({ id }: { id: string }) => (await readAvatar(id)) ?? (await remote(id))
   orca.panels.handle('avatar.read', avatarRead)
 
   // 플러그인은 항목을 쓰지 않는다(CLI는 봇 자신의 대화에서만 항목에 씀). 카드의 「채팅」 단추는 맡은 봇의 대화만 열어 준다.

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { createRun, refusal } from './cli'
+import { allowOwnLogs, createRun, refusal } from './cli'
 
 test('허용 목록: 읽기와 기록되는 쓰기만 통과', () => {
   for (const args of [
@@ -117,4 +117,19 @@ test('0.8.0 봇 상세: 도구 더하기·빼기, 둘러보기, 메모리 줄 �
   const forget = ['bot', 'memory', 'forget', '--bot', 'b', '--fact', '- 줄']
   assert.equal(refusal(forget, { purpose: 'memory' }), null)
   assert.match(refusal(forget, { purpose: 'tools' }) ?? '', /동작에서만/)
+})
+
+test('0.9.1 plugin logs는 원격 봇 그림 읽기에서 자기 key만 연다', () => {
+  allowOwnLogs(null)
+  assert.match(refusal(['plugin', 'logs', 'me.board'], { purpose: 'avatar' }) ?? '', /자신의 기록만/)
+  allowOwnLogs('me.board')
+  assert.equal(refusal(['plugin', 'logs', 'me.board'], { purpose: 'avatar' }), null)
+  assert.equal(refusal(['plugin', 'logs', 'me.board', '--environment', 'studio'], { purpose: 'avatar' }), null)
+  assert.match(refusal(['plugin', 'logs', 'other.plugin'], { purpose: 'avatar' }) ?? '', /자신의 기록만/)
+  assert.match(refusal(['plugin', 'logs', 'me.board']) ?? '', /동작에서만/)
+  assert.match(refusal(['plugin', 'logs', 'me.board'], { purpose: 'bot' }) ?? '', /동작에서만/)
+  assert.match(refusal(['plugin', 'logs', 'me.board', '--pairing-code', 'x'], { purpose: 'avatar' }) ?? '', /받지 않는 인자/)
+  assert.match(refusal(['plugin', 'logs', 'me.board', 'extra'], { purpose: 'avatar' }) ?? '', /--environment 하나만/)
+  assert.match(refusal(['plugin', 'update', 'me.board'], { purpose: 'avatar' }) ?? '', /허용 목록에 없는/)
+  allowOwnLogs(null)
 })

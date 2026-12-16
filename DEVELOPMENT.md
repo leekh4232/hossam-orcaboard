@@ -6,7 +6,8 @@
 
 ## 화면
 
-- 봇 그림: 이름 옆에 Orca 봇 목록과 같은 캐릭터나 직접 올린 이미지를 보임. 다른 컴퓨터의 봇이거나 그림을 찾지 못하면 이름 첫 글자를 보임. 캐릭터에 입힌 옷은 그리지 않음
+- 봇 그림: 이름 옆에 Orca 봇 목록과 같은 캐릭터나 직접 올린 이미지를 보임. 그림을 찾지 못하면 이름 첫 글자를 보임. 캐릭터에 입힌 옷은 그리지 않음
+- 다른 컴퓨터 봇의 그림(0.9.1): 0.9.0까지는 `~/.orca/bots`만 읽어 원격 봇은 늘 첫 글자였음. `orca bot list`는 원격 봇의 `server`는 주지만 그림 값은 주지 않고, 플러그인 API·CLI에 원격 봇 그림을 읽는 기능이 없어 플러그인 기록을 통로로 씀(`src/remoteavatars.ts`). 화면(패널·대시보드·흐름 보기·조직 탭)은 찾지 못한 그림을 5분 뒤 다시 물음
 - AI별 남은 사용량: 「남은 작업」 위에 `account list`가 값을 주는 AI(Claude, Codex 등)마다 5시간, 주간, 모델별 주간(Fable 주간 등), 월간 제한과 추가 사용(추가 요금)을 고리로 보임. 고리 가운데 숫자와 「남은 N%」는 잔여율이고, 「사용량 많음·중간·적음(N% 사용)」은 소진율(쓴 비율)로 매김: 50% 미만 적음, 80% 미만 중간, 그 이상 많음. 20% 이하로 남으면 노랑, 10% 이하는 빨강. 5시간·주간·월간은 「계정 기준」, 모델별 주간은 「그 모델만」이라고 적음. 이 컴퓨터의 계정 값이며 필터의 영향을 받지 않음
 - 읽지 못한 값은 그리지 않음(0.8.0): Orca가 값을 주지 않은 기간(예: 5시간 한도가 없는 요금제의 `session: null`)은 「확인 불가」로 두지 않고 고리째 뺌. 한도도 쓴 금액도 모르는 추가 사용도 뺌. 읽은 값이 하나도 없는 AI는 이름째 빼고, 모두 없으면 칸을 숨김. 0.7.0까지는 빠진 쪽을 「확인 불가」로, 일하는데 값이 없는 AI를 이름과 「확인 불가」로 보였음. 풀리는 시각이 지난 옛 값은 값을 읽은 것이라 그대로 「새 값 기다리는 중」으로 보임. Copilot처럼 Orca가 `buckets`로만 주는 값은 이 화면이 읽지 않아 나오지 않음
 - 탭(0.8.0): 패널 맨 위 탭 줄의 첫 탭이 작업 현황이고, 나머지는 사무실 관리 탭(아래 「사무실 관리」). 다른 탭을 보는 동안에는 작업 현황을 읽지 않고, 돌아오면 바로 읽음
@@ -238,7 +239,7 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 
 ### 안전 장치
 
-- orca CLI는 `src/office/cli.ts`의 허용 목록으로만 부름. `worktree rm`, `repo delete`, `automations remove`, `bot create`, `gh`, 파일 삭제는 부를 수 없음. 0.9.0 동기화의 Google Drive(Orca 연결)용으로 `drive list`·`drive read`·`drive mkdir`·`drive upload`만 용도 `sync`에서 열었고, 지우기·옮기기·공유는 열지 않음. 쓰기 명령은 정한 적용 경로에서 정한 인자만 받음(복원의 `automations create`는 `--disabled`가 꼭 있어야 함)
+- orca CLI는 `src/office/cli.ts`의 허용 목록으로만 부름. `worktree rm`, `repo delete`, `automations remove`, `bot create`, `gh`, 파일 삭제는 부를 수 없음. 0.9.0 동기화의 Google Drive(Orca 연결)용으로 `drive list`·`drive read`·`drive mkdir`·`drive upload`만 용도 `sync`에서 열었고, 지우기·옮기기·공유는 열지 않음. 0.9.1 원격 봇 그림용으로 `plugin logs`를 용도 `avatar`에서 실행 중인 자기 설치 key에만, 인자는 `--environment` 하나만 열었음. 쓰기 명령은 정한 적용 경로에서 정한 인자만 받음(복원의 `automations create`는 `--disabled`가 꼭 있어야 함)
 - 봇 홈 파일 쓰기는 `~/.orca/bots/<폴더>/`의 SOUL.md·MEMORY.md·`memory/*.md`·`skills/**`·avatar.png만, 그 폴더 `bot.json`의 id가 봇 목록에 있고 심볼릭 링크가 아닐 때만. AGENTS.md·CLAUDE.md·bot.json은 쓰지 않음
 - 봇 모델·강도와 진행 중 항목 수는 CLI에 읽는 명령이 없어 Orca 자료 파일(`profile-state.db`, `bot-items.sqlite`)을 읽기 전용으로 읽음
 
@@ -247,6 +248,8 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - `src/cli.ts`: Orca 안의 CLI를 실행하고, 항목 카드를 열 때 Orca 주소를 엶. 항목을 읽는 플러그인 API가 없어서임
 - `src/board.ts`: `bot list`, `bot item list`, `bot item show`로 작업을, `orchestration worker-list`, `repo list`로 프로젝트 이름을, `orchestration worker-list`, `worker-show`로 지금 일하는 워커의 AI를, `agent list`, `bot chats`로 확인이 필요한 대화와 일하는 대화를 모음. 작업을 바꾸는 명령은 없음. 화면을 바꾸는 것은 대화를 여는 `openChat`(`bot chats open --focus`, 홈 대화를 찾을 때 `bot chats`) 하나뿐이고, 마지막으로 읽은 이 컴퓨터의 작업과 대화에만 씀
 - `src/avatars.ts`: `~/.orca/bots`의 `bot.json`에서 id, 그림, 바탕색만 읽고, 설치된 Orca의 `app.asar`에서 캐릭터 그림을 실행 중에 읽음. 그림은 Orca의 저작물이라 이 저장소에 넣지 않음. 봇마다 한 번만 패널로 보냄
+- `src/remoteavatars.ts`: 0.9.1 원격 봇 그림. 남기는 쪽은 켜고 20초 뒤와 10분마다 자기 봇마다 `orcaboard-avatar/1 {"id","avatar","color"[,"image"]}` 한 줄을 `orca.log`로 남기되, `orca plugin logs <자기 key>`에 같은 줄이 있으면 남기지 않음. Orca는 플러그인마다 최근 200줄을 메모리에만 두고(Orca를 다시 켜면 비움, 플러그인을 다시 켜는 것으로는 비우지 않음) 한 줄은 8192자까지 받으므로 줄은 8000자 아래로 둠. 읽는 쪽은 `bot list`의 `server.on`으로 `orca plugin logs <자기 key> --environment <서버>`를 서버마다 한 번 읽고(읽었으면 10분, 못 읽었거나 비었으면 3분 뒤 다시), 봇 id마다 마지막 맞는 줄을 씀. 값 검사: id `[A-Za-z0-9_-]{1,64}`, 캐릭터 `mascot:[A-Z][0-9]{1,3}`, 색 `#rrggbb`(소문자)나 빈 값, 이모지는 16자 이하이고 `<>"'&\` 공백 없음, 사진은 base64 7400자·5600바이트 이하에 PNG·WebP 머리글
+- `src/pngsmall.ts`: 0.9.1 올린 사진(avatar.png)을 가운데 정사각형으로 잘라 56·48·40·32px 순으로 줄여 base64 7400자 안에 드는 첫 크기를 씀. 새 의존성 없이 `node:zlib`로 PNG를 풀고 만듦(겹침 없는 8·16비트와 팔레트만, 4096px·8MB까지). 받지 않는 형식이면 사진 없이 남겨 받는 쪽은 첫 글자
 - `src/usage.ts`: `account list`에서 AI마다 사용량 숫자와 그 숫자를 읽은 계정의 이메일(`accountOf`: `readingAccount` → `activeAccountIdsByRuntime.host`·`activeAccountId` → 시스템 기본 계정 순)을 고름. 이메일은 화면으로만 보내고 기록·백업·`org.json`에 저장하지 않음. 계정 id는 보내지 않음. 작업 목록과 따로 읽어 느리거나 실패해도 목록을 막지 않음
 - `src/steps.ts`: 단계, 진행률, 예상 시각 계산
 - `src/find.ts`: 화면이 보낸 id로 작업을 찾음. Orca를 다시 켠 뒤처럼 읽은 것이 없으면 현황을 한 번 읽음

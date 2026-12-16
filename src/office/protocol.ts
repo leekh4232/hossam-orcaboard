@@ -6,6 +6,8 @@ export type Role = '비서실장' | '팀장' | '그 밖'
 export type Avatar = { image: string } | { emoji: string }
 
 export type Bot = {
+  /** Orca 봇 id. 그림을 id로 찾아 이름이 같은 다른 컴퓨터 봇과 섞이지 않게 함(0.9.1) */
+  id: string
   name: string
   agent: string
   role: Role
@@ -431,7 +433,7 @@ declare module 'orca' {
     /** undoable: 지금 되돌릴 수 있는 기록(패널이 단추를 보일지 정함) */
     'journal.read': { output: (JournalEntry & { undoable: boolean })[] }
     /** 봇 프로필 그림. 없거나 읽지 못하면 null(화면은 이름 첫 글자) */
-    'office.avatar.read': { input: { bot: string }; output: Avatar | null }
+    'office.avatar.read': { input: { bot: string; id?: string }; output: Avatar | null }
     'journal.undo': { input: { id: string }; output: Outcome }
     /** 자료 폴더(~ 줄임)와, 옛 자료 폴더가 남았거나 옮기지 못했을 때의 알림(없으면 '')(0.8.9) */
     'data.info': { output: { dir: string; warning: string } }

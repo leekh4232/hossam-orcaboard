@@ -63,6 +63,9 @@ declare module 'node:fs/promises' {
 declare module 'node:zlib' {
   export function deflateRawSync(data: Uint8Array): Uint8Array
   export function inflateRawSync(data: Uint8Array, options?: { maxOutputLength?: number }): Uint8Array
+  /** 0.9.1 원격 봇 그림: 올린 사진을 줄인 PNG(zlib 형식) */
+  export function deflateSync(data: Uint8Array, options?: { level?: number }): Uint8Array
+  export function inflateSync(data: Uint8Array, options?: { maxOutputLength?: number }): Uint8Array
 }
 declare module 'node:os' {
   export function homedir(): string
@@ -71,7 +74,8 @@ declare module 'node:os' {
 }
 declare const Buffer: {
   from(bytes: Uint8Array): { toString(encoding: 'base64'): string }
-  from(data: string, encoding: 'base64'): { toString(): string }
+  from(data: string, encoding: 'base64'): Uint8Array & { toString(encoding?: 'base64'): string }
+  concat(list: Uint8Array[]): Uint8Array
 }
 declare module 'node:path' {
   export function dirname(path: string): string

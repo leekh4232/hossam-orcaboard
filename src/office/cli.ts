@@ -31,7 +31,7 @@ const READ_ONLY_EXACT = new Set(['bot tools', 'google status', 'mcp list', 'stat
 /** 기록을 남기고 되돌릴 수 있는 쓰기 명령 */
 export const WRITE_COMMANDS = ['repo hide', 'repo unhide', 'plugin open'] as const
 
-export type Purpose = 'unregister' | 'reregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory-undo' | 'memory' | 'cleanup' | 'open-bot' | 'look-around' | 'tools' | 'sync'
+export type Purpose = 'avatar' | 'unregister' | 'reregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory-undo' | 'memory' | 'cleanup' | 'open-bot' | 'look-around' | 'tools' | 'sync'
 
 /**
  * 정해진 적용 경로에서만 여는 쓰기 명령과, 그 경로에서 받는 인자.
@@ -61,7 +61,15 @@ export const GUARDED_COMMANDS: Record<string, { purposes: Purpose[]; flags: stri
   'orchestration worker-release': { purposes: ['cleanup'], flags: ['--dispatch'] },
   'worktree set': { purposes: ['cleanup'], flags: ['--worktree', '--workspace-status'] },
   // 0.5.0 「Orca에서 열기」(옛 「상세 설정」): 봇 대화 목록을 읽고 Home 대화 탭을 앞에 띄움(Orca에 봇 설정만 여는 주소가 없어 봇 화면을 엶)
-  'bot chats': { purposes: ['open-bot'], flags: ['--bot', '--focus'] }
+  'bot chats': { purposes: ['open-bot'], flags: ['--bot', '--focus'] },
+  // 0.9.1 원격 봇 그림: 이 플러그인 자신의 기록만 읽음(다른 플러그인 key는 막음, 아래 ownPluginKey)
+  'plugin logs': { purposes: ['avatar'], flags: ['--environment'] }
+}
+
+/** 0.9.1 `plugin logs`로 읽어도 되는 key(실행 중인 자기 설치의 것). 정하기 전이면 막는다 */
+let ownPluginKey: string | null = null
+export function allowOwnLogs(key: string | null): void {
+  ownPluginKey = key
 }
 
 const PURPOSE_LABEL: Record<string, string> = {
@@ -75,6 +83,7 @@ const PURPOSE_LABEL: Record<string, string> = {
   'orchestration worker-release': '워커 정리',
   'worktree set': '워커 정리',
   'bot chats': '봇 화면 열기',
+  'plugin logs': '원격 봇 그림 읽기',
   'drive list': '동기화(Google Drive)',
   'drive read': '동기화(Google Drive)',
   'drive mkdir': '동기화(Google Drive)',
@@ -112,6 +121,8 @@ export function refusal(args: readonly string[], context: RunContext = {}): stri
       return '복원은 봇 자동화를 꺼진 상태(--disabled)로만 만듭니다.'
     }
     if (command === 'bot chats' && args[2] !== undefined && args[2] !== 'open' && !args[2].startsWith('--')) return '허용 목록에 없는 명령입니다: orca bot chats ' + args[2]
+    if (command === 'plugin logs' && (ownPluginKey === null || args[2] !== ownPluginKey)) return '이 플러그인 자신의 기록만 읽을 수 있습니다: orca plugin logs ' + (args[2] ?? '')
+    if (command === 'plugin logs' && !(args.length === 3 || (args.length === 5 && args[3] === '--environment'))) return '원격 봇 그림 읽기는 --environment 하나만 받습니다.'
     if (command === 'bot memory' && args[2] !== 'forget') return '허용 목록에 없는 명령입니다: orca bot memory ' + (args[2] ?? '')
     if (command === 'bot look-around' && args[2] !== 'set') return '허용 목록에 없는 명령입니다: orca bot look-around ' + (args[2] ?? '')
     if (command === 'project setup-delete' && context.verified !== true) {

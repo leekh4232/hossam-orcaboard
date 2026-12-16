@@ -98,6 +98,7 @@ export function buildOrg(
   const bots: Bot[] = rawBots.map((raw) => {
     const record = botModel(raw.id, raw.name, launches, records)
     return {
+      id: raw.id,
       name: raw.name,
       agent: raw.agent,
       role: roleOf(raw.name),

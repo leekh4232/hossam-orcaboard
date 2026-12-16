@@ -123,6 +123,9 @@ function bar(steps) {
 
 /** 봇 id마다 한 번 물은 그림. 아직 답이 없거나 찾지 못했으면 null @type {Map<string, Avatar | null>} */
 const avatars = new Map()
+/** 찾지 못한 그림을 물은 시각. 원격 봇은 그 컴퓨터가 꺼졌을 수 있어 5분 뒤 다시 묻는다(0.9.1) @type {Map<string, number>} */
+const avatarAsked = new Map()
+const AVATAR_RETRY_MS = 5 * 60_000
 
 /** 이름이 바로 옆에 있어 화면 읽기에는 숨긴다 @param {Labels} labels */
 function drawAvatar({ bot, botId }) {
@@ -146,12 +149,16 @@ async function loadAvatars(data) {
   const ids = [...data.open, ...data.waitingChats, ...data.workingChats, ...data.done].map(
     ({ labels }) => labels.botId
   )
-  const fresh = [...new Set(ids)].filter((id) => id !== null && !avatars.has(id))
+  const now = Date.now()
+  const fresh = [...new Set(ids)].filter(
+    (id) => id !== null && (!avatars.has(id) || (avatars.get(id) === null && now - (avatarAsked.get(id) ?? 0) > AVATAR_RETRY_MS))
+  )
   if (!fresh.length) return
   await Promise.all(
     fresh.map(async (id) => {
       if (id === null) return
       avatars.set(id, null)
+      avatarAsked.set(id, now)
       avatars.set(id, await orca.plugin.request('avatar.read', { id }).catch(() => null))
     })
   )

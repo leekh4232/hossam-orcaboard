@@ -41,11 +41,16 @@ function el(tag, className, ...children) {
 
 /** 봇 id마다 한 번 물은 그림. 아직 답이 없거나 찾지 못했으면 null @type {Map<string, Avatar | null>} */
 const avatars = new Map()
+/** 찾지 못한 그림을 물은 시각. 원격 봇은 그 컴퓨터가 꺼졌을 수 있어 5분 뒤 다시 묻는다(0.9.1) @type {Map<string, number>} */
+const avatarAsked = new Map()
+const AVATAR_RETRY_MS = 5 * 60_000
 
 /** @param {import('../src/protocol').Labels} labels */
 function drawAvatar({ bot, botId }) {
-  if (botId && !avatars.has(botId)) {
+  const now = Date.now()
+  if (botId && (!avatars.has(botId) || (avatars.get(botId) === null && now - (avatarAsked.get(botId) ?? 0) > AVATAR_RETRY_MS))) {
     avatars.set(botId, null)
+    avatarAsked.set(botId, now)
     request('avatar.read', { id: botId }).then((found) => {
       avatars.set(botId, found)
       if (found) draw()
