@@ -31,14 +31,14 @@
     "panels": [
       {
         "id": "board",
-        "title": "작업 현황",
+        "title": "Hossam OrcaBoard",
         "icon": "gauge",
         "entry": "panel/index.html",
         "whenHidden": "close"
       }
     ],
     "commands": [
-      { "id": "open", "title": "작업 현황 열기" },
+      { "id": "open", "title": "Hossam OrcaBoard 열기" },
       { "id": "office.open", "title": "사무실 관리 열기" }
     ],
     "statusBarItems": [

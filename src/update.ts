@@ -405,7 +405,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
       state.status = 'dev'
     } else if (found.kind === 'folder') {
       state.status = 'available'
-      await tell('폴더로 설치해 자동으로 받을 수 없습니다. 작업 현황 패널 위의 버전을 누르면 바꾸는 방법이 나옵니다.')
+      await tell('폴더로 설치해 자동으로 받을 수 없습니다. Hossam OrcaBoard 패널 위의 버전을 누르면 바꾸는 방법이 나옵니다.')
     } else if (found.kind === 'unknown' || !found.pluginKey) {
       state.status = 'available'
       state.message = '설치 출처를 알 수 없어 자동으로 설치하지 않았습니다.'

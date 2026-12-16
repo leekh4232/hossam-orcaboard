@@ -48,6 +48,10 @@ export type OpenTask = {
   answeredAt: number | null
   /** 답을 기다리는 일이 아니면 null */
   answerAt: AnswerAt | null
+  /** 답을 기다리는 일의 질문 열쇠(마지막 needs_you 사건과 지금 질문). 아니면 null. 「답했음」 표시를 이 열쇠에 묶는다 */
+  askKey: string | null
+  /** 주인이 이 컴퓨터에서 「답했음」을 눌러 「남은 작업」으로 내린 답 대기 작업(0.9.6). Orca 항목 상태는 그대로 needs_you다 */
+  answered: boolean
   /** 카드를 누르면 맡은 봇의 대화를 열 곳 */
   chatAt: AnswerAt
   ai: Ai
@@ -258,6 +262,8 @@ export type Spending = {
 declare module 'orca' {
   interface PluginRequests {
     'board.read': { input: null; output: Board }
+    /** 0.9.6 답 대기 카드에 「답했음」 표시를 달거나(on) 푼다. 이 컴퓨터의 플러그인 저장소에만 적고 항목은 바꾸지 않는다 */
+    'answered.set': { input: { id: string; on: boolean }; output: null }
     /** 봇마다 한 번만 묻는다. 그림을 찾지 못하면 null */
     'avatar.read': { input: { id: string }; output: Avatar | null }
     /** 이 컴퓨터에서 쓰는 AI가 없으면 ais가 빈 목록 */

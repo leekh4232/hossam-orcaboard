@@ -52,7 +52,7 @@ export function etaText(task, now) {
   if (eta.kind === 'finishing') return ['', '모든 단계 끝남, 마무리 중']
   if (eta.kind === 'overdue') return ['예상 종료', `${dayClock(eta.at, now)} 지남`]
   const about = duration((eta.low + eta.high) / 2)
-  if (task.status === 'needs_you') return ['', `답하시면 약 ${about} 뒤 완료`]
+  if (task.status === 'needs_you' && !task.answered) return ['', `답하시면 약 ${about} 뒤 완료`]
   if (task.status === 'planned') return ['', `시작하면 약 ${about}`]
   return ['예상 종료', range(eta.low, eta.high, now)]
 }
@@ -259,8 +259,10 @@ export function columnTitle(index, count) {
 export function summary(board) {
   const steps = board.open.flatMap((task) => task.steps)
   const doneSteps = steps.filter((step) => step.state === 'done').length
-  const asking = board.open.filter((task) => task.status === 'needs_you')
-  const rest = board.open.filter((task) => task.status !== 'needs_you')
+  // 0.9.6 「답했음」으로 내린 카드는 답 대기에서 빼고 남은 작업에 둔다
+  const waits = (/** @type {OpenTask} */ task) => task.status === 'needs_you' && !task.answered
+  const asking = board.open.filter(waits)
+  const rest = board.open.filter((task) => !waits(task))
   const running = rest.filter((task) => task.status !== 'planned')
   const timed = running.flatMap((task) => (task.eta.kind === 'range' ? [task.eta] : []))
   const finishing = running.filter((task) => task.eta.kind === 'finishing').length

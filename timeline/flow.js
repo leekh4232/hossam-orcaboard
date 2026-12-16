@@ -77,7 +77,8 @@ function drawState(task) {
     spin = el('span', 'spinner')
     spin.setAttribute('aria-hidden', 'true')
   }
-  const state = el('p', 'state', spin, `${STATUS[task.status]}${percent}`)
+  // 0.9.6 「답했음」으로 내린 카드는 패널의 남은 작업 카드와 같은 글을 쓴다
+  const state = el('p', 'state', spin, `${task.answered ? '답함, 봇 처리 대기' : STATUS[task.status]}${percent}`)
   // 카드는 짧게 두고, 무엇을 기다리는지는 마우스를 올리면 보인다.
   if (task.waitsOn) state.title = `기다리는 것: ${task.waitsOn}`
   return state
@@ -87,7 +88,7 @@ function drawState(task) {
 function drawCard(task, lit) {
   const { bot, projects } = task.labels
   const open = task.id === selected
-  const classes = ['card', task.status === 'needs_you' ? 'asking' : '', lit && !lit.has(task.id) ? 'dim' : '']
+  const classes = ['card', task.status === 'needs_you' && !task.answered ? 'asking' : '', lit && !lit.has(task.id) ? 'dim' : '']
   const card = el(
     'article',
     classes.filter(Boolean).join(' '),

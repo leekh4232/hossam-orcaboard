@@ -47,6 +47,8 @@ const task = (more) => ({
   askedAt: null,
   answeredAt: null,
   answerAt: null,
+  askKey: null,
+  answered: false,
   chatAt: { kind: 'item' },
   ai: { computer: null, runners: [], unread: false },
   workers: [],
@@ -70,6 +72,18 @@ test('상태에 맞는 종료 문구를 고른다', () => {
   assert.deepEqual(etaText(task({ eta, status: 'planned' }), NOW), ['', '시작하면 약 1시간'])
   // 0.8.2: 언제 끝날지 모르면 자리 채움 글 없이 뺀다
   assert.equal(etaText(task({}), NOW), null)
+})
+
+// 0.9.6 「답했음」으로 내린 답 대기 카드는 답 대기 수에서 빼고 남은 작업에 두며, 종료 문구도 남은 작업처럼 쓴다
+test('답했음으로 내린 카드는 남은 작업으로 세고 답 대기 수에서 뺀다', () => {
+  const eta = /** @type {const} */ ({ kind: 'range', low: 48, high: 72 })
+  const down = task({ id: 'down', eta, status: 'needs_you', askKey: 's1 ', answered: true })
+  const up = task({ id: 'up', status: 'needs_you', askKey: 's2 ' })
+  const all = summary({ readAt: NOW, open: [down, up], done: [], offline: [], ...NO_CHATS })
+  assert.deepEqual(all.asking.map(({ id }) => id), ['up'])
+  assert.deepEqual(all.rest.map(({ id }) => id), ['down'])
+  assert.equal(all.askingCount, 1)
+  assert.deepEqual(etaText(down, NOW), ['예상 종료', '17:10~17:35'])
 })
 
 test('단계가 없는 항목은 전체 진행률에서 빼고 그 수를 센다', () => {

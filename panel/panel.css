@@ -425,6 +425,19 @@ body {
   padding: 1px 8px;
   font-size: 12px;
 }
+/* 0.9.6 「답했음」·「표시 풀기」. 「대시보드」 왼쪽에 같은 크기로 둔다. 답 대기 카드에서는 주황, 남은 작업에서는 보통 테두리 */
+#board-root .labels .mark {
+  margin-left: auto;
+  padding: 1px 8px;
+  font-size: 12px;
+}
+#board-root .labels .mark + .dashboard {
+  margin-left: 0;
+}
+#board-root .task:not(.asking) .open-button.mark {
+  border-color: var(--orca-border);
+  color: var(--orca-foreground);
+}
 #board-root .elsewhere,
 #board-root .open-result {
   margin-top: 8px;

@@ -124,6 +124,43 @@ test('주인이 답한 뒤 다시 물은 항목에는 앞 답의 시각을 붙�
   assert.deepEqual([working.askedAt, working.answeredAt], [null, null])
 })
 
+// 0.9.6: 기다리는 동안 새 질문을 걸면 새 질문을 올린 때부터 센다. 질문은 그대로 두고 상태만 다시 걸면 처음부터 센다(위 시험)
+test('기다리는 동안 새 질문을 걸면 물은 시각을 새 질문부터 세고, 질문 열쇠도 바뀐다', async () => {
+  const status = (id: string, at: number, to: string) => ({ id, kind: 'status', at, data: { to } })
+  const comment = (id: string, at: number) => ({ id, kind: 'commented', at, data: { text: id } })
+  const made = { id: 'e1', kind: 'made', at: NOW - 60 * MIN, data: { status: 'in_progress' } }
+  const first = [made, comment('c1', NOW - 20 * MIN), status('s1', NOW - 20 * MIN, 'needs_you')]
+  const { run } = fakeOrca({
+    open: [
+      item(2, 'needs_you', { question: { eventId: 'c1', text: '첫 질문' } }),
+      // 채팅으로 첫 질문에 답을 받고 상태를 되돌리지 않은 채 새 질문을 검(항목 100과 같은 순서)
+      item(3, 'needs_you', { question: { eventId: 'c2', text: '새 질문' } }),
+      // 질문 없이 다시 needs_you만 검
+      item(4, 'needs_you')
+    ],
+    events: {
+      2: first,
+      3: [...first, comment('c2', NOW - 5 * MIN), status('s2', NOW - 5 * MIN, 'needs_you')],
+      4: [made, status('s1', NOW - 20 * MIN, 'needs_you'), status('s2', NOW - 7 * MIN, 'needs_you')]
+    }
+  })
+  const { open } = await createBoardReader(run)(NOW)
+  const [same, renewed, bare] = ['u2', 'u3', 'u4'].map((id) => open.find((task) => task.id === id)!)
+  assert.deepEqual([same.askedAt, same.answeredAt], [NOW - 20 * MIN, null])
+  assert.deepEqual([renewed.askedAt, renewed.answeredAt], [NOW - 5 * MIN, null])
+  assert.equal(bare.askedAt, NOW - 7 * MIN)
+  assert.equal(same.askKey, 's1 c1')
+  assert.equal(renewed.askKey, 's2 c2')
+  assert.equal(bare.askKey, 's2 ')
+  assert.ok(open.every((task) => task.answered === false))
+})
+
+test('답을 기다리지 않는 작업에는 질문 열쇠가 없다', async () => {
+  const { run } = fakeOrca({ open: [item(1, 'in_progress')] })
+  const { open } = await createBoardReader(run)(NOW)
+  assert.deepEqual([open[0].askKey, open[0].answered], [null, false])
+})
+
 test('이번 주에 끝낸 작업만 최근 순으로 보낸다', async () => {
   const { run } = fakeOrca({
     done: [

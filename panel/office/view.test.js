@@ -198,6 +198,14 @@ test('배지: 작업 중·답 대기 배지는 0.9.4와 같이 작업 중·답 �
   assert.ok([...botStates(null, SORT_BOTS).values()].every((v) => v === 'unknown'))
 })
 
+// 0.9.6 「답했음」으로 내린 답 대기 항목만 있는 봇은 답 대기가 아니라 작업 중으로 본다
+test('답했음으로 내린 답 대기 항목은 작업 중으로 본다', () => {
+  const board = { open: [{ status: 'needs_you', answered: true, labels: { botId: 'l1' } }], waitingChats: [], workingChats: [], offline: [], chatsUnread: [] }
+  assert.equal(botStates(board, SORT_BOTS).get('l1'), 'working')
+  const asking = { ...board, open: [{ status: 'needs_you', answered: false, labels: { botId: 'l1' } }] }
+  assert.equal(botStates(asking, SORT_BOTS).get('l1'), 'asking')
+})
+
 test('정렬: 이름은 이름 전체 문자열을 그대로 비교하고 ↓는 그 반대', () => {
   const up = ['[10팀] 가나', '[1팀] 개발', '[1팀] 팀장', '[2팀] 다라', '[2팀] 디자인', '[3팀] 기획', '비서실장']
   assert.deepEqual(names(sortBots(SORT_BOTS, 'name-asc')), up)

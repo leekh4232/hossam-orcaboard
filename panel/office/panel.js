@@ -1433,7 +1433,7 @@ function draw() {
 orca.plugin.on('office.changed', () => {
   if (state.view === 'list' && state.tab !== 'board') void reload()
 })
-// 「작업 현황 열기」·상태 표시줄 「사무실」로 패널을 열면 그 탭으로 옮김
+// 「Hossam OrcaBoard 열기」·상태 표시줄 「사무실」로 패널을 열면 그 탭으로 옮김
 orca.plugin.on('panel.tab', ({ tab }) => {
   if (ALL_TABS.some((t) => t.id === tab) && tab !== state.tab) leave(() => openTab(tab))
 })

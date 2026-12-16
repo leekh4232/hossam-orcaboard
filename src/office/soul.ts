@@ -15,12 +15,13 @@ export const OLD_END = '<!-- HOM 지침 끝 -->'
 const STARTS = [START, OLD_START]
 const ENDS = [END, OLD_END]
 
-/** 구간 첫 줄 안내 */
-export const NOTICE = '<!-- 이 구간은 hossam-orcaboard가 관리합니다. 고치려면 hossam-orcaboard 조직 탭에서 봇을 눌러 바꾸세요. -->'
-/** 따로 쓰던 HOM이 넣은 옛 안내(0.5.0까지, 0.6.0) */
-const OLD_NOTICES = [
+/** 구간 첫 줄 안내(0.9.6부터 화면 이름 Hossam OrcaBoard) */
+export const NOTICE = '<!-- 이 구간은 Hossam OrcaBoard가 관리합니다. 고치려면 Hossam OrcaBoard 조직 탭에서 봇을 눌러 바꾸세요. -->'
+/** 옛 안내. 따로 쓰던 HOM이 넣은 것(0.5.0까지, 0.6.0)과 0.9.5까지 넣은 것 */
+export const OLD_NOTICES = [
   '<!-- 이 구간은 Hossam Office Manager가 관리합니다. 고치려면 HOM 지침 탭에서 반영하세요. -->',
-  '<!-- 이 구간은 Hossam Office Manager가 관리합니다. 고치려면 HOM 사무실 관리의 봇 상세 화면에서 바꾸세요. -->'
+  '<!-- 이 구간은 Hossam Office Manager가 관리합니다. 고치려면 HOM 사무실 관리의 봇 상세 화면에서 바꾸세요. -->',
+  '<!-- 이 구간은 hossam-orcaboard가 관리합니다. 고치려면 hossam-orcaboard 조직 탭에서 봇을 눌러 바꾸세요. -->'
 ]
 
 /** 옛 안내·옛 구간 표시를 새 것으로. 이것만 다른 것은 바뀐 것으로 치지 않고, SOUL.md를 다른 까닭으로 쓸 때(저장) 함께 바꿈 */
@@ -212,6 +213,11 @@ export const EXAMPLE_SECTIONS: GuideSection[] = [
     title: '사용량 확인',
     chief: ['큰 일을 맡기기 전에 사용량을 확인함'],
     lead: ['워커를 시작하기 전에 사용량을 확인하고, 5시간 {warn5h}% 이상이거나 주간 {warnWeekly}% 이상이면 주인에게 알림']
+  },
+  {
+    title: '주인에게 묻는 방법',
+    chief: ['채팅에서 답을 받으면 다른 일보다 먼저 항목 상태를 진행 중으로 되돌리고 답 내용을 기록에 남김'],
+    lead: ['채팅에서 답을 받으면 다른 일보다 먼저 항목 상태를 진행 중으로 되돌리고 답 내용을 기록에 남김']
   }
 ]
 

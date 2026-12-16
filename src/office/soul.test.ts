@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { applyBlock, compactDiff, diffLines, END, findBlock, guideRoleOf, guideText, NOTICE, OLD_END, OLD_START, outside, refreshNotice, removeBlock, renameMarkers, soulBlock, soulRefusal, START } from './soul'
+import { applyBlock, compactDiff, diffLines, END, EXAMPLE_SECTIONS, findBlock, guideRoleOf, guideText, NOTICE, OLD_END, OLD_NOTICES, OLD_START, outside, refreshNotice, removeBlock, renameMarkers, soulBlock, soulRefusal, START } from './soul'
 
 const N = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }
 
@@ -32,7 +32,7 @@ test('구간이 없으면 끝에 더하고, 있으면 구간만 바꿈(구간 �
 })
 
 test('안내는 합친 플러그인의 조직 탭을 가리키고, 구간 표시는 0.8.9부터 새 표시이며, 옛 안내만 다른 구간은 같음으로 봄', () => {
-  assert.match(NOTICE, /hossam-orcaboard 조직 탭/)
+  assert.match(NOTICE, /Hossam OrcaBoard 조직 탭/)
   assert.equal(START, '<!-- 사무실 지침 시작 -->')
   assert.equal(END, '<!-- 사무실 지침 끝 -->')
   assert.equal(soulBlock('팀장', N).includes('HOM'), false)
@@ -40,12 +40,38 @@ test('안내는 합친 플러그인의 조직 탭을 가리키고, 구간 표시
   const fresh = applyBlock('# 봇\n', soulBlock('팀장', N)).next
   for (const notice of [
     '<!-- 이 구간은 Hossam Office Manager가 관리합니다. 고치려면 HOM 지침 탭에서 반영하세요. -->',
-    '<!-- 이 구간은 Hossam Office Manager가 관리합니다. 고치려면 HOM 사무실 관리의 봇 상세 화면에서 바꾸세요. -->'
+    '<!-- 이 구간은 Hossam Office Manager가 관리합니다. 고치려면 HOM 사무실 관리의 봇 상세 화면에서 바꾸세요. -->',
+    '<!-- 이 구간은 hossam-orcaboard가 관리합니다. 고치려면 hossam-orcaboard 조직 탭에서 봇을 눌러 바꾸세요. -->'
   ]) {
     const old = fresh.replace(NOTICE, notice)
     assert.equal(applyBlock(old, soulBlock('팀장', N)).mode, 'same')
     assert.equal(refreshNotice(old), fresh)
   }
+})
+
+// 0.9.6: 안내 글의 이름을 Hossam OrcaBoard로 바꿈. 0.9.5까지의 컴퓨터가 쓴(또는 동기화로 받은) SOUL.md도 같은 구간 하나로 읽는다
+test('0.9.5까지의 안내가 든 SOUL.md는 같음으로 보고, 다시 넣어도 구간이 하나뿐임', () => {
+  const OLD = '<!-- 이 구간은 hossam-orcaboard가 관리합니다. 고치려면 hossam-orcaboard 조직 탭에서 봇을 눌러 바꾸세요. -->'
+  assert.ok(OLD_NOTICES.includes(OLD))
+  const owner = '# 봇\n\n주인 글\n'
+  const old = applyBlock(owner, soulBlock('팀장', N)).next.replace(NOTICE, OLD)
+  assert.ok(old.includes(OLD) && !old.includes(NOTICE))
+  assert.equal(applyBlock(old, soulBlock('팀장', N)).mode, 'same')
+  const again = applyBlock(old, soulBlock('비서실장', N)).next
+  assert.equal(again.split(START).length - 1, 1)
+  assert.equal(again.split(END).length - 1, 1)
+  assert.ok(again.includes(NOTICE) && !again.includes(OLD))
+  assert.equal(outside(again), outside(old))
+  assert.equal(refreshNotice(old).includes(OLD), false)
+})
+
+test('예시 문안에 채팅으로 답을 받으면 항목 상태를 되돌리는 줄이 있음', () => {
+  const line = '채팅에서 답을 받으면 다른 일보다 먼저 항목 상태를 진행 중으로 되돌리고 답 내용을 기록에 남김'
+  const asking = EXAMPLE_SECTIONS.find((s) => s.title === '주인에게 묻는 방법')
+  assert.deepEqual([asking?.chief, asking?.lead], [[line], [line]])
+  const n = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }
+  assert.match(guideText('팀장', n), new RegExp(`### 주인에게 묻는 방법\n\n- ${line}`))
+  assert.match(guideText('비서실장', n), new RegExp(`- ${line}`))
 })
 
 test('CRLF 파일은 CRLF로 더함, 빈 파일도 됨', () => {

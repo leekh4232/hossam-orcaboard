@@ -100,6 +100,13 @@ const waitersClosed = new Set()
 /** @typedef {{ id: string, text: string, failed: boolean }} Opened */
 /** 마지막으로 누른 결과 @type {Opened | null} */
 let opened = null
+/** 「답했음」을 달거나 푸는 중인 작업 id(0.9.6) @type {string | null} */
+let marking = null
+/**
+ * 눌렀지만 아직 그 뒤에 읽은 현황에 담기지 않은 「답했음」 표시. 누르기 전에 시작한 읽기가 끝나도 카드가 되돌아가지 않게 한다
+ * @type {Map<string, { on: boolean, at: number }>}
+ */
+const pendingMarks = new Map()
 
 /**
  * 항목 제목과 질문은 글자로만 넣는다(innerHTML을 쓰지 않음).
@@ -280,6 +287,7 @@ function taskBox(task, title, at, className, side, dashboard, ...body) {
       'div',
       'labels',
       ...drawLabels(task.labels),
+      dashboard ? markButton(task, title) : null,
       dashboard ? dashboardButton(id, title) : null
     ),
     ...body,
@@ -347,6 +355,64 @@ function dashboardButton(id, title) {
   return button
 }
 
+/** 「답했음」으로 내린 카드의 상태 글(0.9.6) */
+const ANSWERED_TEXT = '답함, 봇 처리 대기'
+
+/**
+ * 답을 기다리는 항목 카드의 「답했음」 단추와, 그것으로 「남은 작업」에 내린 카드의 「표시 풀기」 단추(0.9.6).
+ * 이 컴퓨터의 플러그인 저장소에만 적고 Orca 항목은 바꾸지 않는다. 누른 것은 상자로 전하지 않아 대화를 열지 않는다
+ * @param {{ id: string, status?: string, askKey?: string | null, answered?: boolean }} task @param {string} title
+ */
+function markButton(task, title) {
+  if (task.status !== 'needs_you' || !task.askKey) return null
+  const on = !task.answered
+  const busy = marking === task.id
+  const label = on ? '답했음' : '표시 풀기'
+  const button = el('button', 'open-button mark', busy ? '적는 중' : label)
+  button.setAttribute('type', 'button')
+  button.setAttribute('aria-label', `${on ? '답했음' : '답했음 표시 풀기'}: ${title}`)
+  button.title = on
+    ? '채팅 등에서 이미 답했으면 누릅니다. 이 컴퓨터의 작업 현황에서만 남은 작업으로 내리고, 봇이 다시 물으면 다시 올라옵니다. Orca 항목 상태는 바꾸지 않습니다'
+    : '답했음 표시를 풀어 다시 내 답을 기다리는 일로 올립니다'
+  if (busy) button.setAttribute('aria-disabled', 'true')
+  button.dataset.task = task.id
+  button.dataset.action = 'mark'
+  button.addEventListener('click', (event) => {
+    event.stopPropagation()
+    void mark(task.id, on)
+  })
+  return button
+}
+
+/** @param {string} id @param {boolean} on */
+async function mark(id, on) {
+  if (marking) return
+  marking = id
+  opened = null
+  draw()
+  try {
+    await orca.plugin.request('answered.set', { id, on })
+    pendingMarks.set(id, { on, at: Date.now() })
+  } catch (error) {
+    opened = { id, text: `표시하지 못했습니다. (${/** @type {Error} */ (error).message})`, failed: true }
+  }
+  marking = null
+  draw()
+  void refresh()
+}
+
+/** 눌렀지만 아직 다시 읽지 못한 표시를 입힌 현황 @param {Board} from */
+function withMarks(from) {
+  if (!pendingMarks.size) return from
+  return {
+    ...from,
+    open: from.open.map((task) => {
+      const pending = pendingMarks.get(task.id)
+      return pending && task.status === 'needs_you' ? { ...task, answered: pending.on } : task
+    })
+  }
+}
+
 /** 흐름 보기는 작업 하나가 아니라 남은 작업 전체를 연다. 여는 중·결과 글을 다른 단추처럼 다루려고 id 자리에 둔다 */
 const FLOW = 'flow'
 
@@ -395,7 +461,7 @@ function drawAskingList(tasks, chats, now, tree) {
  * @returns {HTMLElement[]}
  */
 function drawBranch(task, now, tree, depth) {
-  const card = task.status === 'needs_you' ? drawAsking(task, now) : drawTask(task, now)
+  const card = task.status === 'needs_you' && !task.answered ? drawAsking(task, now) : drawTask(task, now)
   const children = tree.children.get(task.id)
   if (!children) return [card]
   return [card, drawWaiters(task, children, now, tree, depth)]
@@ -448,9 +514,11 @@ function drawTask(task, now) {
     el(
       'ul',
       'facts',
-      !task.waitsOn && (task.status !== 'in_progress' || !steps.length)
-        ? fact('', STATUS[task.status])
-        : null,
+      task.answered
+        ? fact('', ANSWERED_TEXT)
+        : !task.waitsOn && (task.status !== 'in_progress' || !steps.length)
+          ? fact('', STATUS[task.status])
+          : null,
       task.waitsOn ? fact('기다리는 것', task.waitsOn) : null,
       doing ? fact(...doing) : null,
       etaFact(task, now),
@@ -617,9 +685,10 @@ function draw() {
   fillSelect(projectSelect, projects, view.project)
   if (!board) return
 
-  const shown = filterBoard(board, view)
+  const marked = withMarks(board)
+  const shown = filterBoard(marked, view)
   const { asking, askingCount, rest, workingChats } = summary(shown)
-  const behind = summary(board).askingCount - askingCount
+  const behind = summary(marked).askingCount - askingCount
   hiddenAsking.hidden = !behind
   hiddenAsking.textContent = `내 답을 기다리는 일 ${behind}개가 필터에 가려져 있습니다. 필터 풀기`
   offline.hidden = !board.offline.length && !board.chatsUnread.length
@@ -776,6 +845,7 @@ setInterval(drawStale, 10_000)
 // ---------- 새로고침 ----------
 
 let reading = false
+let readAgain = false
 let timer = 0
 let lastTry = 0
 
@@ -800,8 +870,14 @@ function schedule() {
 const boardRoot = get('board-root', HTMLElement)
 
 async function refresh() {
-  if (reading || boardRoot.hidden) return
+  if (boardRoot.hidden) return
+  // 읽는 동안 「답했음」을 누르면 이번 읽기가 끝난 뒤 한 번 더 읽는다
+  if (reading) {
+    readAgain = true
+    return
+  }
   reading = true
+  const started = Date.now()
   clearTimeout(timer)
   void refreshUsage()
   refreshButton.textContent = '읽는 중'
@@ -809,6 +885,7 @@ async function refresh() {
   refreshButton.setAttribute('aria-disabled', 'true')
   try {
     board = await limited(orca.plugin.request('board.read', null))
+    for (const [id, { at }] of pendingMarks) if (at <= started) pendingMarks.delete(id)
     // 조직 탭의 작업 상태순 정렬도 이 자료를 쓴다(office/panel.js, 0.9.2)
     window.dispatchEvent(new CustomEvent('board:read', { detail: board }))
     readAt.textContent = `${clock(board.readAt)} 갱신`
@@ -829,6 +906,10 @@ async function refresh() {
   refreshButton.removeAttribute('aria-disabled')
   lastTry = Date.now()
   schedule()
+  if (readAgain) {
+    readAgain = false
+    void refresh()
+  }
 }
 
 // ---------- 카드, 대화, 타임라인 열기 ----------

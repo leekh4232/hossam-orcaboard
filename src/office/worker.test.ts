@@ -482,7 +482,7 @@ test('0.6.0 저장: 실패한 쪽만 failed로 알리고, 옛 지침 안내는 �
   // 편집 글을 바꿔 저장하면 안내도 새 문구로
   await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'keep', soul: files.get(SOUL_PATH)! + '\n덧붙인 줄\n' })
   assert.ok(!files.get(SOUL_PATH)!.includes('지침 탭'))
-  assert.match(files.get(SOUL_PATH)!, /hossam-orcaboard 조직 탭/)
+  assert.match(files.get(SOUL_PATH)!, /Hossam OrcaBoard 조직 탭/)
 })
 
 test('지침 문안 파일이 없으면 이미 있는 지침 구간을 예시 문안으로 덮지 않음', async () => {

@@ -307,7 +307,8 @@ export function botStates(board, bots) {
     if (id && (!found.has(id) || rank(value) < rank(found.get(id)))) found.set(id, value)
   }
   const BY_STATUS = { in_progress: 'working', needs_you: 'asking', waiting: 'waiting', planned: 'planned' }
-  for (const task of board.open ?? []) mark(task.labels?.botId, BY_STATUS[task.status] ?? 'planned')
+  // 0.9.6 「답했음」으로 내린 답 대기 항목은 봇이 처리 중인 일로 본다
+  for (const task of board.open ?? []) mark(task.labels?.botId, task.answered ? 'working' : (BY_STATUS[task.status] ?? 'planned'))
   for (const chat of board.workingChats ?? []) mark(chat.labels?.botId, 'working')
   for (const chat of board.waitingChats ?? []) mark(chat.labels?.botId, 'asking')
   const offline = new Set((board.offline ?? []).map((o) => o.name))

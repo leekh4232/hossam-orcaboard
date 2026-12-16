@@ -187,29 +187,53 @@ function questionOf(item: Item, events: ItemEvent[]): string | null {
 }
 
 /**
- * 답을 기다리기 시작한 시각과, 바로 앞의 기다림을 주인이 답해 끝냈다면 그 답의 시각.
- * 기다리는 동안 질문을 고쳐 다시 물어도 처음 물은 때부터 센다.
+ * 지금 질문을 물은 시각과, 바로 앞의 기다림을 주인이 답해 끝냈다면 그 답의 시각.
+ * 기다리는 동안 질문은 그대로 두고 상태만 다시 걸면(needs_you→needs_you) 처음 물은 때부터 센다.
+ * 기다리는 동안 새 질문을 걸면(항목의 question이 그 뒤의 사건을 가리킴) 새 질문을 올린 때부터 센다.
+ * 채팅으로 앞 질문에 답을 받은 봇이 상태를 되돌리지 않고 새 질문을 걸면, 처음부터 세면 이미 답한 질문의 시각이 되기 때문이다.
+ * 질문이 없으면 마지막으로 needs_you를 건 때부터 센다.
  * 답한 직후 봇이 같은 항목에 새 질문을 걸면 보드에는 같은 카드가 남은 것처럼 보이므로, 앞 답의 시각으로 새 질문임을 알린다.
  */
-function askedAt(events: ItemEvent[]): { at: number | null; answeredAt: number | null } {
-  let at: number | null = null
+function askedAt(events: ItemEvent[], questionId: string | null = null): { at: number | null; answeredAt: number | null } {
+  let start: number | null = null
+  let latest: number | null = null
   let answeredAt: number | null = null
   let lastAnswer: number | null = null
   for (const event of events) {
     const to =
       event.kind === 'made' ? event.data.status : event.kind === 'status' ? event.data.to : null
     if (to === 'needs_you') {
-      if (at === null) {
-        at = event.at
+      if (start === null) {
+        start = event.at
         answeredAt = lastAnswer
       }
+      latest = event.at
     } else if (to) {
       // 주인이 질문에 답하면 Orca가 cause가 answer인 상태 사건을 남긴다. 그 밖의 까닭으로 풀린 기다림은 답이 아니다.
-      lastAnswer = at !== null && event.data.cause === 'answer' ? event.at : null
-      at = null
+      lastAnswer = start !== null && event.data.cause === 'answer' ? event.at : null
+      start = null
+      latest = null
     }
   }
-  return { at, answeredAt: at === null ? null : answeredAt }
+  if (start === null) return { at: null, answeredAt: null }
+  const question = questionId === null ? undefined : events.find((event) => event.id === questionId)
+  const at = question ? Math.max(start, question.at) : latest
+  return { at, answeredAt }
+}
+
+/**
+ * 「답했음」으로 내린 카드를 다시 올릴지 가리는 열쇠(0.9.6). 마지막으로 needs_you를 건 사건과 지금 질문의 사건.
+ * 둘 가운데 하나라도 바뀌면(다시 묻거나 새 질문을 걸면) 열쇠가 바뀐다. needs_you가 아니면 null
+ */
+export function askKeyOf(events: ItemEvent[], questionId: string | null): string | null {
+  let last: string | null = null
+  for (const event of events) {
+    const to =
+      event.kind === 'made' ? event.data.status : event.kind === 'status' ? event.data.to : null
+    if (to === 'needs_you') last = event.id
+    else if (to) last = null
+  }
+  return last === null ? null : `${last} ${questionId ?? ''}`
 }
 
 function botLabel(name: string, computer: string | null): string {
@@ -272,7 +296,8 @@ function openTask(
   workers: CardWorker[] = []
 ): OpenTask {
   const steps = parseSteps(item.description)
-  const asked = item.status === 'needs_you' ? askedAt(events) : { at: null, answeredAt: null }
+  const asking = item.status === 'needs_you'
+  const asked = asking ? askedAt(events, item.question?.eventId ?? null) : { at: null, answeredAt: null }
   return {
     id: item.uid,
     title: item.title,
@@ -285,7 +310,9 @@ function openTask(
     question: item.status === 'needs_you' ? questionOf(item, events) : null,
     askedAt: asked.at,
     answeredAt: asked.answeredAt,
-    answerAt: item.status === 'needs_you' ? askAt(item, computer) : null,
+    answerAt: asking ? askAt(item, computer) : null,
+    askKey: asking ? askKeyOf(events, item.question?.eventId ?? null) : null,
+    answered: false,
     chatAt: answerAt(item, computer),
     ai,
     workers,

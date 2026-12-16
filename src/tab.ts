@@ -18,7 +18,7 @@ const trimSlash = (path: string) => path.replace(/[\\/]+$/, '')
 export async function findPluginKey(runOrca: RunOrca, root = ROOT): Promise<string> {
   const { plugins } = (await runOrca(['plugin', 'list'])) as { plugins: ListedPlugin[] }
   const me = findSelf(plugins, root)
-  if (!me) throw new Error('실행 중인 작업 현황 플러그인을 플러그인 목록에서 찾지 못했습니다')
+  if (!me) throw new Error('실행 중인 Hossam OrcaBoard 플러그인을 플러그인 목록에서 찾지 못했습니다')
   return me.pluginKey
 }
 
