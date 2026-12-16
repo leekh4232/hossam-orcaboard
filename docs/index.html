@@ -15,7 +15,7 @@
 <meta property="og:image" content="https://orcaboard.hossam.kr/assets/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="예시 작업의 타임라인과 작업 현황 패널">
+<meta property="og:image:alt" content="예시 작업의 타임라인과 Hossam OrcaBoard 패널">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#14181f" media="(prefers-color-scheme: dark)">
@@ -57,10 +57,10 @@
       <div class="giant" aria-hidden="true"><i class="done"></i><i class="done"></i><i class="now"></i><i></i><i></i></div>
       <figure class="wrap">
         <picture>
-          <source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="assets/panel-dark.webp" width="800" height="3878">
+          <source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="assets/panel-dark.webp" width="800" height="5474">
           <source media="(max-width: 700px)" srcset="assets/panel-light.webp" width="800" height="5474">
           <source media="(prefers-color-scheme: dark)" srcset="assets/main-dark.webp" width="2560" height="1600">
-          <img class="shot" src="assets/main-light.webp" width="2560" height="1600" fetchpriority="high" alt="왼쪽은 책 검색에 저자 필터를 추가하는 작업의 타임라인, 오른쪽은 여러 봇의 진행률과 답을 기다리는 일을 모은 작업 현황 패널">
+          <img class="shot" src="assets/main-light.webp" width="2560" height="1600" fetchpriority="high" alt="왼쪽은 책 검색에 저자 필터를 추가하는 작업의 타임라인, 오른쪽은 여러 봇의 진행률과 답을 기다리는 일을 모은 Hossam OrcaBoard 패널">
         </picture>
         <figcaption>실제 플러그인 화면에 꾸며 낸 예시 작업을 넣어 찍었습니다. 아래 그림도 모두 같습니다.</figcaption>
       </figure>
@@ -107,7 +107,7 @@
           <p>다른 컴퓨터를 처음 만나면 바로 바꾸지 않고 파일마다 차이를 보입니다. 「합치기」「이 컴퓨터 것」「저쪽 것」을 고르고 이 컴퓨터에만 둘 줄을 표시한 뒤 「확인하고 맞추기」를 누르면, 그 뒤로는 켤 때·바뀐 뒤 1분 잠잠할 때·5분마다 저절로 맞춥니다.</p>
           <picture>
             <source media="(prefers-color-scheme: dark)" srcset="assets/sync-first-dark.webp">
-            <img class="shot" src="assets/sync-first-light.webp" width="900" height="1215" loading="lazy" alt="처음 맞추기 상자. 봇 파일마다 차이와 처리 고르기, 이 컴퓨터만 고르는 칸, 확인하고 맞추기 단추">
+            <img class="shot" src="assets/sync-first-light.webp" width="900" height="1216" loading="lazy" alt="처음 맞추기 상자. 봇 파일마다 차이와 처리 고르기, 이 컴퓨터만 고르는 칸, 확인하고 맞추기 단추">
           </picture>
         </div>
         <div class="tile">
@@ -139,7 +139,7 @@
     </div>
     <picture class="board-shot">
       <source media="(prefers-color-scheme: dark)" srcset="assets/panel-dark.webp">
-      <img class="shot" src="assets/panel-light.webp" width="800" height="5474" loading="lazy" alt="작업 현황 패널. 맨 위에 이름·버전 줄과 작업 현황·사무실 관리 탭 줄이 있고, 전체 27단계 중 6단계가 끝났으며, AI와 계정별 남은 사용량, 답을 기다리는 일 2개, 흐름 보기 단추가 있는 남은 작업 목록이 있음. 독서 모임 안내문 작업은 먼저 끝나야 하는 책 검색 작업 아래에 들여 써서 이어져 있음">
+      <img class="shot" src="assets/panel-light.webp" width="800" height="5474" loading="lazy" alt="Hossam OrcaBoard 패널. 맨 위에 이름·버전 줄과 작업 현황·사무실 관리 탭 줄이 있고, 전체 27단계 중 6단계가 끝났으며, AI와 계정별 남은 사용량, 답을 기다리는 일 2개, 흐름 보기 단추가 있는 남은 작업 목록이 있음. 독서 모임 안내문 작업은 먼저 끝나야 하는 책 검색 작업 아래에 들여 써서 이어져 있음">
     </picture>
   </section>
 
@@ -205,16 +205,22 @@
         <p class="lead">봇이 물어보고 멈춘 일을 남은 작업 위에 모읍니다. 찾아다니지 않고 바로 답합니다.</p>
         <ol>
           <li><b>카드 누르기</b>맡은 봇의 대화가 열립니다. 항목 없이 묻는 대화면 그 대화입니다.</li>
-          <li><b>답하기</b>그 자리에서 바로 답합니다. 답한 뒤 봇이 다시 물으면 「방금 다시 물음」과 앞 답 시각이 붙습니다.</li>
+          <li><b>답하기</b>그 자리에서 바로 답합니다. 답한 뒤 봇이 다시 물으면 「방금 다시 물음」과 앞 답 시각이 붙습니다. 물은 시각은 지금 걸린 질문을 올린 때부터 세고, 기다리는 동안 새 질문이 걸리면 새 질문부터 다시 셉니다.</li>
           <li><b>이어 보기</b>대화로 답하는 동안에도 오른쪽 사이드바는 작업 현황에 남습니다.</li>
           <li><b>답했음</b>채팅 선택 창처럼 항목 밖에서 이미 답했는데 봇이 상태를 아직 되돌리지 않았으면 「답했음」을 누릅니다. 카드는 「남은 작업」으로 내려가 「답함, 봇 처리 대기」로 보이고, 봇이 다시 물으면 다시 올라옵니다. 이 컴퓨터의 화면에서만 내려가며 Orca 항목은 바꾸지 않습니다.</li>
         </ol>
         <p class="small">다른 컴퓨터 봇이 묻는 항목은 카드를 누르면 이 컴퓨터의 Orca에 그 항목이 열리고, 답은 Orca의 답 단추로 합니다. 누른 것만으로 답이 가지는 않습니다. 열지 못하거나 항목 없는 대화면 어느 컴퓨터에서 확인할지 알려 줍니다. 화면을 1분 넘게 새로 읽지 못하면 갱신이 멈췄다고 경고합니다.</p>
       </div>
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="assets/asking-dark.webp">
-        <img src="assets/asking-light.webp" width="800" height="690" loading="lazy" alt="내 답을 기다리는 일 두 개. 하나는 사무실 PC에서 확인하라는 안내가, 하나는 질문과 일하는 AI, 대시보드 단추가 있음">
-      </picture>
+      <div class="answer-shots">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/asking-dark.webp">
+          <img src="assets/asking-light.webp" width="800" height="1028" loading="lazy" alt="내 답을 기다리는 일 두 개. 하나는 사무실 PC에서 확인하라는 안내가, 하나는 질문과 물은 시각, 일하는 AI, 답했음과 대시보드 단추가 있고, 아래에 이 일을 기다리는 작업 하나가 이어짐">
+        </picture>
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/answered-dark.webp">
+          <img src="assets/answered-light.webp" width="800" height="383" loading="lazy" alt="「답했음」을 누른 뒤 남은 작업으로 내려간 카드. 표시 풀기와 대시보드 단추, 단계 막대, 답함, 봇 처리 대기와 지금 단계, 예상 종료">
+        </picture>
+      </div>
     </div>
   </section>
 
@@ -270,7 +276,7 @@
           <p>줄마다 경로, git·폴더, 마지막으로 쓴 때와 「숨김」「N시간 안 씀」「보호」「삭제 불가」 표시를 붙입니다. 고른 뒤 숨김, 숨김 해제, 삭제를 합니다. 삭제는 Orca 등록만 풀고 파일은 그대로 둡니다.</p>
           <picture>
             <source media="(prefers-color-scheme: dark)" srcset="assets/projects-dark.webp">
-            <img class="shot" src="assets/projects-light.webp" width="800" height="897" loading="lazy" alt="프로젝트 탭. 숨김, 숨김 해제, 삭제 단추 아래에 프로젝트 여섯 개가 고르기 칸과 함께 있고, 삭제 불가, 보호, 96시간 안 씀, 숨김 표시가 붙어 있음">
+            <img class="shot" src="assets/projects-light.webp" width="800" height="914" loading="lazy" alt="프로젝트 탭. 숨김, 숨김 해제, 삭제 단추 아래에 프로젝트 여섯 개가 고르기 칸과 함께 있고, 삭제 불가, 보호, 96시간 안 씀, 숨김 표시가 붙어 있음">
           </picture>
         </div>
         <div class="tile">
@@ -278,7 +284,7 @@
           <p>AI별 5시간·주간 사용률과 일하는 워커 수를 보입니다. AI 이름 옆에는 사용량을 읽은 계정의 이메일을 화면에만 보입니다. 경고 기준은 설정에서 정하고, 동시 워커 기준은 기본 0이라 수만 적습니다. 끝난 워커는 골라 터미널을 놓아주고 completed로 바꿉니다.</p>
           <picture>
             <source media="(prefers-color-scheme: dark)" srcset="assets/workers-dark.webp">
-            <img class="shot" src="assets/workers-light.webp" width="800" height="1152" loading="lazy" alt="워커 탭. AI별 5시간과 주간 사용률, 일하는 워커 3개, 끝난 워커가 있던 워크스페이스 세 줄의 정리 표">
+            <img class="shot" src="assets/workers-light.webp" width="800" height="1084" loading="lazy" alt="워커 탭. AI별 5시간과 주간 사용률, 일하는 워커 3개, 끝난 워커가 있던 워크스페이스 세 줄의 정리 표">
           </picture>
         </div>
         <div class="tile">
@@ -286,7 +292,7 @@
           <p>「내보내기」는 이 컴퓨터의 사무실 설정을 zip 파일 하나(<code>orcaboard-backup-….zip</code>)로 저장하고, 「가져오기」는 고른 백업을 이 컴퓨터와 비교해 새로 만듦·바뀜·같음·손으로 해야 함으로 나눕니다. 비밀값은 담지 않습니다. 경로는 직접 적거나 「찾아보기」로 고르고, 내보내기에 성공한 폴더는 다음부터 쓸 백업 폴더로 저장합니다. 0.8.8이 만든 zip은 0.8.7 이하에서 가져오지 못하며, 0.8.7까지 만든 백업 폴더는 계속 가져올 수 있습니다. 백업 안의 봇마다 「이어쓰기」「덮어쓰기」「새 봇 만들기」「복구하지 않음」을 고르고 대상 봇을 확인한 뒤 적용합니다.</p>
           <picture>
             <source media="(prefers-color-scheme: dark)" srcset="assets/backup-dark.webp">
-            <img class="shot" src="assets/backup-light.webp" width="800" height="2387" loading="lazy" alt="백업·복원 탭에서 가져오기를 연 화면. 경로 칸 아래의 찾아보기와 비교 단추, 봇마다 처리 방법 상자, 고른 백업을 이 컴퓨터와 비교한 표와 고른 줄의 SOUL.md 차이">
+            <img class="shot" src="assets/backup-light.webp" width="800" height="2374" loading="lazy" alt="백업·복원 탭에서 가져오기를 연 화면. 경로 칸 아래의 찾아보기와 비교 단추, 봇마다 처리 방법 상자, 고른 백업을 이 컴퓨터와 비교한 표와 고른 줄의 SOUL.md 차이">
           </picture>
         </div>
         <div class="tile">
@@ -294,7 +300,7 @@
           <p>내보내기와 가져오기의 경로 칸 아래 「찾아보기」를 누르면 탭 안에 폴더 목록이 열립니다. 폴더를 눌러 들어가거나 「상위 폴더로」「홈으로」로 옮기고, 「이 폴더 고르기」로 경로를 칸에 넣습니다. 가져오기에서는 그 폴더의 백업 zip 파일을 눌러 바로 고릅니다. 윈도우에서는 드라이브를 골라 옮깁니다. 숨김 폴더는 감춥니다.</p>
           <picture>
             <source media="(prefers-color-scheme: dark)" srcset="assets/backup-browse-dark.webp">
-            <img class="shot" src="assets/backup-browse-light.webp" width="800" height="1378" loading="lazy" alt="가져오기의 찾아보기를 연 화면. 지금 폴더 경로, 상위 폴더로와 홈으로 단추, 옛 백업 폴더 하나, 눌러서 고르는 백업 zip 파일 두 개, 이 폴더 고르기와 취소 단추">
+            <img class="shot" src="assets/backup-browse-light.webp" width="800" height="1316" loading="lazy" alt="가져오기의 찾아보기를 연 화면. 지금 폴더 경로, 상위 폴더로와 홈으로 단추, 옛 백업 폴더 하나, 눌러서 고르는 백업 zip 파일 두 개, 이 폴더 고르기와 취소 단추">
           </picture>
         </div>
         <div class="tile">
@@ -331,7 +337,7 @@
         </div>
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="assets/bot-dark.webp">
-          <img class="shot" src="assets/bot-light.webp" width="800" height="2906" loading="lazy" alt="봇 상세. 모델, 추론 강도, 사무실 지침 드롭다운 아래에 SOUL.md 편집 칸과 읽기 전용인 사무실 지침 구간, MEMORY.md 줄 목록, 하는 일·진행 중 항목·맡은 자동화·skills·연결된 서비스·도구가 있음">
+          <img class="shot" src="assets/bot-light.webp" width="800" height="3132" loading="lazy" alt="봇 상세. 모델, 추론 강도, 사무실 지침 드롭다운 아래에 SOUL.md 편집 칸과 읽기 전용인 사무실 지침 구간, MEMORY.md 줄 목록, 하는 일·진행 중 항목·맡은 자동화·skills·연결된 서비스·도구가 있음">
         </picture>
       </div>
     </div>

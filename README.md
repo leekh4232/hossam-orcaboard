@@ -8,7 +8,7 @@ Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 �
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/main-dark.webp">
-  <img src="docs/assets/main-light.webp" alt="왼쪽은 예시 작업의 타임라인, 오른쪽은 여러 봇의 진행률과 답을 기다리는 일을 모은 작업 현황 패널">
+  <img src="docs/assets/main-light.webp" alt="왼쪽은 예시 작업의 타임라인, 오른쪽은 여러 봇의 진행률과 답을 기다리는 일을 모은 Hossam OrcaBoard 패널">
 </picture>
 
 이 문서의 그림은 실제 플러그인 화면에 꾸며 낸 예시 작업을 넣어 찍은 것입니다.
@@ -96,10 +96,10 @@ Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 �
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/account-dark.webp">
-  <img src="docs/assets/account-light.webp" width="600" alt="작업 현황 패널 오른쪽 위의 hossam-orcaboard v0.9.4와 최신 표시, 업데이트 확인 단추. 아래 AI별 남은 사용량은 AI와 예시 계정마다 한 칸씩이고, 5시간 남은 양이 16%인 칸은 점선 테두리와 적게 남음, 7%인 칸은 실선 테두리와 거의 없음으로 강조됨">
+  <img src="docs/assets/account-light.webp" width="600" alt="Hossam OrcaBoard 패널 오른쪽 위의 Hossam OrcaBoard v0.9.6과 최신 표시, 업데이트 확인 단추. 아래 AI별 남은 사용량은 AI와 예시 계정마다 한 칸씩이고, 5시간 남은 양이 16%인 칸은 점선 테두리와 적게 남음, 7%인 칸은 실선 테두리와 거의 없음으로 강조됨">
 </picture>
 
-- Hossam OrcaBoard 패널(작업 현황·사무실 관리 탭)과 대시보드의 오른쪽 위에 `Hossam OrcaBoard v0.9.4`처럼 이름과 지금 버전, 상태(최신, 새 버전 있음, 승인 필요, 실패 등), 「업데이트 확인」 단추를 보임. 좁으면 이름만 줄이고 버전·상태·단추는 남김
+- Hossam OrcaBoard 패널(작업 현황·사무실 관리 탭)과 대시보드의 오른쪽 위에 `Hossam OrcaBoard v0.9.6`처럼 이름과 지금 버전, 상태(최신, 새 버전 있음, 승인 필요, 실패 등), 「업데이트 확인」 단추를 보임. 좁으면 이름만 줄이고 버전·상태·단추는 남김
 - 상태를 누르면 설명을 펼치거나 닫음
 - GitHub 최신 릴리스는 플러그인이 켜질 때(Orca를 켤 때, 켜고 60초 뒤) 한 번과 「업데이트 확인」을 누를 때만 확인함. 되풀이해 확인하지 않음
 - 자동 업데이트는 **기본 꺼짐**. 기본 상태에서는 켤 때 새 버전을 찾아도 설치하지 않고 알리기만 하며, 「업데이트 확인」을 누르거나 터미널에서 `orca plugin update <자기 설치 key>`로 올림. 0.9.3까지 이 설정을 건드리지 않은 설치도 0.9.4부터 꺼짐
@@ -123,7 +123,7 @@ Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 �
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/panel-dark.webp">
-  <img src="docs/assets/panel-light.webp" width="400" alt="작업 현황 패널. 위에서부터 이름·버전 줄, 탭 줄, 새로고침과 거르기, 요약 네 칸과 단계 막대, AI별 남은 사용량, 내 답을 기다리는 일, 흐름 보기 단추가 있는 남은 작업, 오늘 끝낸 작업">
+  <img src="docs/assets/panel-light.webp" width="400" alt="Hossam OrcaBoard 패널. 위에서부터 이름·버전 줄, 탭 줄, 새로고침과 거르기, 요약 네 칸과 단계 막대, AI별 남은 사용량, 내 답을 기다리는 일, 흐름 보기 단추가 있는 남은 작업, 오늘 끝낸 작업">
 </picture>
 
 화면은 위에서 아래로 이렇게 읽습니다.
@@ -235,7 +235,7 @@ Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 �
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/asking-dark.webp">
-  <img src="docs/assets/asking-light.webp" width="386" alt="내 답을 기다리는 일 두 개. 하나는 사무실 PC에서 확인하라는 안내가, 하나는 질문과 물은 시각, 답하면 끝날 때까지의 시간, 일하는 AI가 있음">
+  <img src="docs/assets/asking-light.webp" width="400" alt="내 답을 기다리는 일 두 개. 하나는 사무실 PC에서 확인하라는 안내가, 하나는 질문과 물은 시각, 답하면 끝날 때까지의 시간, 일하는 AI, 답했음과 대시보드 단추가 있고, 아래에 이 일을 기다리는 작업 하나가 이어짐">
 </picture>
 
 - 봇이 물어보고 멈춘 일을 「내 답을 기다리는 일」에 모음. 카드는 주황 테두리임
@@ -247,6 +247,11 @@ Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 �
 - 「답했음」: 채팅 선택 창처럼 항목 밖에서 이미 답했는데 봇이 항목 상태를 아직 되돌리지 않았으면, 카드 둘째 줄의 「답했음」을 누름. 그 카드는 「남은 작업」으로 내려가 「답함, 봇 처리 대기」로 보이고 답 대기 수에서 빠짐. 봇이 그 항목에 다시 needs_you를 걸거나 새 질문을 걸면 다시 「내 답을 기다리는 일」로 올라옴. 잘못 눌렀으면 「남은 작업」의 그 카드에서 「표시 풀기」를 누름
 - 「답했음」은 이 컴퓨터의 플러그인 저장소에만 적음. Orca 항목 상태는 그대로 Needs you이고, 다른 컴퓨터의 보드와 Orca의 항목 목록에서는 내려가지 않음. 눌러도 대화를 열지 않고 사이드바는 그대로임
 - 다른 컴퓨터의 항목 없는 대화나 주소에 넣을 수 없는 항목은 「사무실 PC에서 확인하세요」처럼 어느 컴퓨터에서 답할지 알림
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/answered-dark.webp">
+  <img src="docs/assets/answered-light.webp" width="400" alt="「답했음」을 누른 뒤 남은 작업으로 내려간 카드. 제목과 진행률, 봇과 프로젝트, 표시 풀기와 대시보드 단추, 단계 막대, 답함, 봇 처리 대기와 지금 단계, 예상 종료">
+</picture>
 
 ### 작업 타임라인
 
