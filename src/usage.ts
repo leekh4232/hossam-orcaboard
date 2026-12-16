@@ -1,5 +1,6 @@
 // AI별 남은 사용량. Orca가 이미 받아 둔 값만 읽고, 자격 증명이나 각 회사의 API는 쓰지 않는다.
-// 명령 출력과 오류 글에는 계정 정보가 섞일 수 있어 여기서 고른 숫자만 화면으로 보낸다.
+// 명령 출력과 오류 글에는 계정 정보가 섞일 수 있어 여기서 고른 숫자와, 0.9.0부터 그 숫자를 읽은 계정의 이메일만 화면으로 보낸다.
+// 이메일은 화면에만 보이고 저장소·기록·백업·org.json에는 남기지 않는다.
 import type { RunOrca } from './cli'
 import type { Usage, UsageLimit, UsageReport, UsageWindow } from './protocol'
 
@@ -58,8 +59,40 @@ function extraOf(value: unknown): Usage['extra'] {
   return { spent: numberOf(spent), limit: numberOf(spendLimit), currency }
 }
 
+/**
+ * 0.9.0 그 AI의 사용량 숫자를 읽은 계정의 이메일. 모르면 짐작하지 않고 null.
+ * 1. 사용량의 usageMetadata.readingAccount(숫자를 읽은 계정): accountId가 있으면 그 계정, null이면 시스템 기본 계정
+ * 2. 없으면 실행 환경(host)별 활성 계정, 그다음 activeAccountId, 그다음 시스템 기본 계정
+ * 시스템 기본 계정의 이메일은 Claude는 systemDefaultEmail, Codex는 systemDefault.email에 있다
+ */
+export function accountOf(answer: unknown, agent: string): string | null {
+  const all = fields(answer)
+  const section = fields(all[agent])
+  const accounts = Array.isArray(section.accounts) ? (section.accounts as unknown[]).map(fields) : []
+  const emailOf = (id: unknown) => {
+    if (typeof id !== 'string' || !id) return null
+    const found = accounts.find((one) => one.id === id)
+    return found && typeof found.email === 'string' && found.email ? found.email : null
+  }
+  const systemEmail = () => {
+    const direct = section.systemDefaultEmail
+    if (typeof direct === 'string' && direct) return direct
+    const nested = fields(section.systemDefault).email
+    return typeof nested === 'string' && nested ? nested : null
+  }
+  const reading = fields(fields(fields(fields(all.rateLimits)[agent]).usageMetadata).readingAccount)
+  if ('accountId' in reading) {
+    // 숫자를 읽은 계정이 기준. id를 목록에서 찾지 못하면 비워 둔다
+    return reading.accountId === null ? systemEmail() : emailOf(reading.accountId)
+  }
+  const byRuntime = fields(section.activeAccountIdsByRuntime).host
+  const active = typeof byRuntime === 'string' && byRuntime ? byRuntime : section.activeAccountId
+  if (typeof active === 'string' && active) return emailOf(active)
+  return systemEmail()
+}
+
 /** 이 컴퓨터에서 쓰지 않는 AI면 null */
-function usageOf(agent: string, value: unknown): Usage | null {
+function usageOf(agent: string, value: unknown, answer: unknown = null): Usage | null {
   const ai = fields(value)
   const failed = ai.status === 'error'
   if (!failed && ai.status !== 'ok') return null
@@ -69,13 +102,14 @@ function usageOf(agent: string, value: unknown): Usage | null {
     updatedAt: numberOf(ai.updatedAt),
     failed,
     limits: limitsOf(ai),
-    extra: extraOf(ai.extraUsage)
+    extra: extraOf(ai.extraUsage),
+    account: accountOf(answer, agent)
   }
 }
 
 function reportOf(answer: unknown): UsageReport {
   const ais = Object.entries(fields(fields(answer).rateLimits)).flatMap(
-    ([agent, value]) => usageOf(agent, value) ?? []
+    ([agent, value]) => usageOf(agent, value, answer) ?? []
   )
   return { failed: false, ais }
 }

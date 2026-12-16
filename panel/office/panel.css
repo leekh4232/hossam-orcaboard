@@ -115,8 +115,13 @@ nav#tabs {
   gap: 2px;
   border-bottom: 1px solid var(--orca-border);
   margin-bottom: 12px;
+  /* 0.9.0 탭이 늘어 좁은 패널에서 페이지가 옆으로 넘치지 않게, 탭 줄만 옆으로 밀어 봄 */
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 nav#tabs button {
+  flex: 0 0 auto;
+  white-space: nowrap;
   font: inherit;
   cursor: pointer;
   border: none;
@@ -290,6 +295,24 @@ nav#tabs button[aria-selected='true'] {
   display: flex;
   justify-content: space-between;
   padding: 4px 0;
+}
+/* 0.9.0 AI 이름 옆 계정 */
+#office-root .account-line {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 0;
+}
+#office-root .account-line .agent {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+#office-root .account-line .account {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--orca-muted-foreground);
 }
 /* 0.5.0 봇 상세: 드롭다운 세 개 한 줄, 좁으면 줄바꿈 */
 #office-root .dds {
@@ -545,4 +568,50 @@ nav#tabs button.journal-link[aria-pressed='true'] {
 }
 #office-root .pick-row {
   margin-bottom: 8px;
+}
+/* 0.9.0 복구할 때 봇마다 처리 방법 */
+#office-root .bot-choices {
+  margin: 8px 0 12px;
+}
+#office-root .bot-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  border-top: 1px solid var(--orca-border);
+}
+#office-root .bot-choice .source {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+#office-root .bot-choice .new-name {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+/* 동기화 탭(0.9.0) */
+#office-root .sync-item {
+  border-top: 1px solid var(--orca-border);
+  padding: 8px 0;
+}
+#office-root .sync-item:first-of-type {
+  border-top: none;
+}
+#office-root .check-line {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+#office-root input.wide {
+  width: 100%;
+  box-sizing: border-box;
+}
+#office-root .sync-item code {
+  overflow-wrap: anywhere;
 }

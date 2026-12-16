@@ -6,8 +6,11 @@
     <title>작업 현황</title>
     <link rel="stylesheet" href="panel.css" />
     <link rel="stylesheet" href="office/panel.css" />
+    <link rel="stylesheet" href="appbar.css" />
   </head>
   <body>
+    <!-- 0.9.0 오른쪽 위 이름·버전·업데이트 상태(appbar.js). 탭과 상관없이 늘 보인다 -->
+    <div id="app-bar" class="app-bar"></div>
     <!-- 탭 줄은 office/panel.js가 그린다. 작업 현황은 #board-root, 사무실 관리 탭은 #office-root -->
     <nav id="tabs" role="tablist" aria-label="hossam-orcaboard"></nav>
     <div id="board-root">

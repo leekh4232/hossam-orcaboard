@@ -1,6 +1,6 @@
 // HOM 자료 가져오기. 실제 Orca 자료 폴더는 읽지 않고 메모리의 가짜 파일로 돌린다.
 import { assert, test } from 'orca/testing'
-import { afterImport, IMPORT_KEY, importOfficeData, type ImportFs } from './import'
+import { afterImport, CARRY_KEY, carryOverInstall, IMPORT_KEY, importOfficeData, type ImportFs } from './import'
 
 const ROOT = '/data/plugins-data'
 
@@ -92,4 +92,32 @@ test('HOM에서 고른 워커 기준 0도 값 그대로 가져옴', async () => 
   const store = fakeStore()
   await importOfficeData(store.api, 1000, ROOT, fakeFs(files))
   assert.deepEqual([...store.settings], [['workerLimit', 0]])
+})
+
+// 0.9.0 폴더 설치(local.*)를 GitHub 설치(<주인>.*)로 바꾸면 플러그인 key가 달라져 저장소·설정이 새로 시작함
+test('설치 방식이 바뀌면 옛 설치본의 저장소·바꾼 설정을 한 번 이어받고, 옛 파일은 읽기만 함', async () => {
+  const old = { journal: { version: 1, entries: [{ id: 'j9' }] }, officeImport: { version: 1 }, tab: 'org', update: { version: 1, ran: '0.9.0' } }
+  const files = {
+    [`${ROOT}/local.hossam-orcaboard/storage.json`]: { text: JSON.stringify(old), at: 20 },
+    [`${ROOT}/local.hossam-orcaboard/settings.json`]: { text: JSON.stringify({ backupDir: '/sync', autoUpdate: false, unknown: 1 }), at: 20 },
+    [`${ROOT}/leekh4232.hossam-orcaboard/storage.json`]: { text: '{}', at: 30 }
+  }
+  const before = JSON.stringify(files)
+  const store = fakeStore({ view: { every: 30 } })
+  await carryOverInstall(store.api, 'leekh4232.hossam-orcaboard', 1000, ROOT, fakeFs(files))
+  assert.deepEqual(store.storage.get('journal'), old.journal)
+  // HOM 가져오기 표시도 이어받아 다시 가져오지 않음. 마지막 탭은 가져오지 않음
+  assert.deepEqual(store.storage.get(IMPORT_KEY), old.officeImport)
+  assert.equal(store.storage.has('tab'), false)
+  assert.deepEqual([...store.settings], [['backupDir', '/sync'], ['autoUpdate', false]])
+  assert.deepEqual(store.storage.get(CARRY_KEY), { version: 1, at: 1000, from: 'local.hossam-orcaboard', storage: ['journal', 'officeImport', 'update'], settings: ['backupDir', 'autoUpdate'] })
+  assert.equal(JSON.stringify(files), before)
+  // 두 번째부터는 하지 않음
+  store.storage.delete('journal')
+  await carryOverInstall(store.api, 'leekh4232.hossam-orcaboard', 2000, ROOT, fakeFs(files))
+  assert.equal(store.storage.has('journal'), false)
+  // 개발판(자기 key 모름)은 아무것도 하지 않음
+  const dev = fakeStore()
+  await carryOverInstall(dev.api, null, 1000, ROOT, fakeFs(files))
+  assert.equal(dev.storage.size, 0)
 })

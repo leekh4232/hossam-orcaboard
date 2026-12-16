@@ -5,6 +5,7 @@ declare module 'node:child_process' {
     args: readonly string[],
     options: {
       env?: Record<string, string | undefined>
+      cwd?: string
       timeout?: number
       maxBuffer?: number
       windowsHide?: boolean
@@ -12,9 +13,25 @@ declare module 'node:child_process' {
     },
     callback: (error: Error | null, stdout: string, stderr: string) => void
   ): { stdin: { end(text: string, encoding: 'utf8'): void } | null }
+  /** 0.9.0 자동 업데이트: 워커와 떨어진 프로세스로 설치 명령을 실행 */
+  export function spawn(
+    file: string,
+    args: readonly string[],
+    options: {
+      detached?: boolean
+      stdio?: ['ignore', number, number]
+      env?: Record<string, string | undefined>
+      windowsHide?: boolean
+    }
+  ): {
+    unref(): void
+    on(event: 'exit', listener: (code: number | null) => void): void
+    on(event: 'error', listener: (error: Error) => void): void
+  }
 }
 declare module 'node:fs' {
   export function existsSync(path: string): boolean
+  export function readFileSync(path: string, encoding: 'utf8'): string
 }
 declare module 'node:fs/promises' {
   export function readdir(path: string): Promise<string[]>
@@ -34,8 +51,10 @@ declare module 'node:fs/promises' {
   export function lstat(path: string): Promise<{ isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean; size: number }>
   export function realpath(path: string): Promise<string>
   export function rename(from: string, to: string): Promise<void>
+  export function unlink(path: string): Promise<void>
   export function rmdir(path: string): Promise<void>
   export function writeFile(path: string, data: Uint8Array, options: { flag: 'wx' }): Promise<void>
+  export function open(path: string, flags: 'w'): Promise<{ fd: number; close(): Promise<void> }>
   export function open(
     path: string,
     flags: 'r'
@@ -48,6 +67,7 @@ declare module 'node:zlib' {
 declare module 'node:os' {
   export function homedir(): string
   export function hostname(): string
+  export function tmpdir(): string
 }
 declare const Buffer: {
   from(bytes: Uint8Array): { toString(encoding: 'base64'): string }
@@ -69,6 +89,7 @@ declare module 'node:path' {
 }
 declare const process: {
   execPath: string
+  pid: number
   platform: string
   env: Record<string, string | undefined>
 }

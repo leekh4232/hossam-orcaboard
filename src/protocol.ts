@@ -1,5 +1,6 @@
 // worker와 패널이 주고받는 자료. 시각은 모두 ms, 길이는 모두 분이다.
 import type { Span } from './steps'
+import type { AppInfo } from './update'
 
 export type Eta =
   | { kind: 'range'; low: number; high: number } // 지금부터 남은 분
@@ -128,7 +129,7 @@ export type UsageLimit = {
   window: UsageWindow | null
 }
 
-/** 이 컴퓨터의 한 AI 계정 사용량. 계정을 알아볼 수 있는 값은 넣지 않는다 */
+/** 이 컴퓨터의 한 AI 계정 사용량. 계정은 화면에 보일 이메일(account)만 넣고 저장하지 않는다 */
 export type Usage = {
   /** Orca가 부르는 AI 이름(claude, codex 등) */
   agent: string
@@ -139,6 +140,8 @@ export type Usage = {
   limits: UsageLimit[]
   /** 제한을 넘은 뒤의 추가 요금. 꺼져 있으면 null */
   extra: { spent: number | null; limit: number | null; currency: string } | null
+  /** 0.9.0 사용량 숫자를 읽은 계정의 이메일(화면에만 보임). 모르면 null */
+  account: string | null
 }
 
 /** 이 컴퓨터에서 쓰는 AI들의 사용량. failed는 명령 자체가 실패했다는 뜻이다 */
@@ -255,5 +258,13 @@ declare module 'orca' {
     'worker.open': { input: { id: string; worker: string }; output: null }
     /** 「채팅」 단추. 작업을 맡은 봇의 대화를 가운데 화면에 연다. 항목은 그 항목을 만든 대화, 모르면 봇의 홈 대화. 실패하면 까닭을 던진다 */
     'chat.open': { input: { id: string }; output: null }
+    /** 0.9.0 오른쪽 위 이름·버전(매니페스트 값)과 자동 업데이트 상태 */
+    'app.info': { input: null; output: AppInfo }
+    /** 0.9.0 상태를 누름: 지금 최신 릴리스를 확인하고, 새 버전이면 설치 규칙대로 설치함 */
+    'update.check': { input: null; output: AppInfo }
+  }
+  interface PluginPanelEvents {
+    /** 0.9.0 업데이트 상태가 바뀜 */
+    'app.info': AppInfo
   }
 }

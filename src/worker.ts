@@ -1,6 +1,7 @@
 // 패널과 대시보드가 물을 때만 자료를 읽는다. 화면을 닫으면 읽기도 멈춘다.
-import { readdir, readFile, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { readFileSync } from 'node:fs'
+import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -14,7 +15,11 @@ import { findPluginKey, openBrowserTab, showBrowserTab, type BrowserTab } from '
 import { createUsageReader } from './usage'
 import { countSpending, type Files } from './spending'
 import { activateOffice } from './office/worker'
-import { afterImport, importOfficeData } from './office/import'
+import { afterImport, carryOverInstall, importOfficeData } from './office/import'
+import { busy } from './busy'
+import { createInstance, duplicateNote, LEASE_MS, type LeaseFs } from './instance'
+import { DATA_DIR_NAME } from './office/datadir'
+import { appInfo, createUpdater, emptyState, fetchLatestRelease, installedKey, readInstall, spawnUpdate, type Updater } from './update'
 
 // 대시보드 서버가 내보낼 파일이 있는 플러그인 폴더(src의 위)
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -30,16 +35,86 @@ const FILES: Files = {
 }
 const PROJECTS = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')
 
+/** 매니페스트의 이름과 버전. 화면 코드에는 버전 숫자를 따로 적지 않는다(0.9.0) */
+const MANIFEST = JSON.parse(readFileSync(join(ROOT, 'orca-plugin.json'), 'utf8')) as { name: string; version: string }
+
 export default function activate(orca: OrcaWorkerApi): void {
-  activateAll(orca, (api) => {
-    // 사무실 관리(옛 Hossam Office Manager)의 조직·프로젝트·워커·백업·복원 탭. HOM이 저장한 설정과 기록을 처음 한 번 가져온 뒤 읽고 쓴다.
-    const imported = importOfficeData(api).catch((error) => api.log(`사무실 관리 자료를 가져오지 못함: ${error}`))
-    activateOffice(afterImport(api, imported))
+  // 0.9.0: 설치 방식이 바뀌어 플러그인 key가 달라졌으면 옛 설치본의 저장소·설정을 먼저 이어받고,
+  // 그다음 사무실 관리(옛 Hossam Office Manager)가 저장한 설정과 기록을 처음 한 번 가져온다. 그 전에는 저장소를 읽고 쓰지 않는다.
+  const imported = (async () => {
+    await carryOverInstall(orca, installedKey(ROOT)).catch((error) => orca.log(`옛 설치본 자료를 이어받지 못함: ${error}`))
+    await importOfficeData(orca).catch((error) => orca.log(`사무실 관리 자료를 가져오지 못함: ${error}`))
+  })()
+  const api = afterImport(orca, imported)
+  // 같은 컴퓨터에 이 플러그인이 둘 켜졌을 때 자동 작업은 한쪽만(0.9.0). key는 실행 중인 자기 설치의 것(local.·leekh4232. 모두)
+  const myKey = installedKey(ROOT) ?? `dev:${ROOT}`
+  const instance = createInstance({ fs: LEASE_FS, dir: join(homedir(), '.orca', DATA_DIR_NAME), join, key: myKey, version: MANIFEST.version, now: () => Date.now() })
+  const tickInstance = () => instance.tick().catch((error) => {
+    orca.log(`설치 겹침 확인 실패: ${error}`)
+    return false
   })
+  const instanceReady = tickInstance()
+  // 시험·종료 때 프로세스를 붙잡지 않게 unref
+  ;(setInterval(tickInstance, LEASE_MS) as unknown as { unref?: () => void }).unref?.()
+  const updater = createUpdater({
+    manifest: MANIFEST,
+    storage: api.storage,
+    autoEnabled: async () => (await api.settings.get('autoUpdate')) !== false,
+    now: () => Date.now(),
+    fetchLatest: fetchLatestRelease,
+    readInstall: () => readInstall(runOrca, ROOT),
+    // 설치 명령의 출력은 임시 폴더에 둔다(주인 자료 폴더와 섞지 않음)
+    spawnUpdate: (key) => spawnUpdate(key, join(tmpdir(), 'hossam-orcaboard-update')),
+    busy,
+    notify: (title, body) => orca.host.call('notifications.show', { title, body }),
+    post: (info) => orca.panels.post('app.info', info),
+    log: (message) => orca.log(message),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    instance: { active: () => instance.active(), note: () => duplicateNote(myKey, instance.active(), instance.others()) },
+    syncNote: () => syncNote()
+  })
+  // 동기화 문제 한 줄. 바뀌면 이름·버전 줄을 다시 보냄
+  let syncNote: () => string | null = () => null
+  let lastNote: string | null = null
+  const onSyncNotice = (note: () => string | null) => {
+    syncNote = note
+    const now = note()
+    if (now === lastNote) return
+    lastNote = now
+    void updater.info().then((info) => orca.panels.post('app.info', info)).catch(() => undefined)
+  }
+  activateAll(
+    orca,
+    () =>
+      activateOffice(
+        api,
+        (tools) => void instanceReady.then(() => updater.start(tools, true)),
+        () => instance.active(),
+        { plugin: MANIFEST.version, notice: onSyncNotice }
+      ),
+    updater
+  )
+}
+
+const LEASE_FS: LeaseFs = {
+  read: (path) => readFile(path, 'utf8').catch(() => null),
+  write: async (path, text) => {
+    await mkdir(join(path, '..'), { recursive: true })
+    const tmp = `${path}.${process.pid}.tmp`
+    await writeFile(tmp, text, 'utf8')
+    await rename(tmp, path)
+  },
+  list: (dir) => readdir(dir).catch(() => [])
+}
+
+/** 업데이트를 켜지 않는 시험용: 매니페스트 이름·버전만 답한다 */
+const quietUpdater: Pick<Updater, 'info' | 'check'> = {
+  info: async () => appInfo(MANIFEST, emptyState(), true),
+  check: async () => appInfo(MANIFEST, emptyState(), true)
 }
 
 /** office는 사무실 관리 탭의 워커. 시험에서는 타이머와 실제 파일 쓰기가 없게 다른 것을 넘긴다 */
-export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) => void): void {
+export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) => void, updater: Pick<Updater, 'info' | 'check'> = quietUpdater): void {
   const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
   const talking: Talking = new Map()
   const opening: Opening = new Map()
@@ -54,6 +129,10 @@ export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) =
   // 느리거나 실패해도 작업 목록을 막지 않도록 따로 읽는다.
   const readUsage = createUsageReader(runOrca)
   orca.panels.handle('usage.read', (_input, { signal }) => readUsage(signal))
+
+  // 0.9.0 오른쪽 위 이름·버전과 업데이트 상태. 누르면 지금 확인한다
+  orca.panels.handle('app.info', () => updater.info())
+  orca.panels.handle('update.check', () => updater.check(true))
 
   const readAvatar = createAvatarReader(join(homedir(), '.orca', 'bots'), findAssets())
   const avatarRead = ({ id }: { id: string }) => readAvatar(id)
@@ -112,7 +191,10 @@ export function activateAll(orca: OrcaWorkerApi, office: (orca: OrcaWorkerApi) =
     // 흐름 보기가 읽는다. 패널과 같은 자료다
     'board.read': (_input, signal) => readBoard(Date.now(), signal),
     // 흐름 보기 상세의 「채팅」 단추. 패널의 chat.open과 같다. 대화로 옮겨 가며 멈추지 않게 signal을 넘기지 않는다
-    'chat.open': (input) => chatOpen(idOf(input).id)
+    'chat.open': (input) => chatOpen(idOf(input).id),
+    // 0.9.0 대시보드 오른쪽 위 이름·버전과 업데이트 상태
+    'app.info': () => updater.info(),
+    'update.check': () => updater.check(true)
   }
 
   // 대시보드는 Orca 내장 브라우저 탭에 연다. 서버는 탭이 닫히면(연결이 모두 끊기고 10초 뒤) 스스로 꺼진다.

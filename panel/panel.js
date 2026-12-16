@@ -21,6 +21,7 @@ import {
   workerSummary
 } from './format.js'
 import { ageText, aiLines, aiName, usageGroups } from './usage.js'
+import { startAppBar } from './appbar.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
 /** @typedef {import('../src/protocol').WorkingChat} WorkingChat */
@@ -57,6 +58,12 @@ const doneToggle = get('done-toggle', HTMLButtonElement)
 const doneList = get('done', HTMLElement)
 const todayButton = get('today', HTMLButtonElement)
 const weekButton = get('week', HTMLButtonElement)
+
+// 0.9.0 오른쪽 위 이름·버전과 업데이트 상태. 사무실 관리 탭에서도 같은 자리에 보인다
+const appBar = startAppBar(get('app-bar', HTMLElement), (name) =>
+  name === 'update.check' ? orca.plugin.request('update.check', null) : orca.plugin.request('app.info', null)
+)
+orca.plugin.on('app.info', (info) => appBar.update(info))
 
 /** @type {Board} */
 const EMPTY = { readAt: 0, open: [], waitingChats: [], workingChats: [], chatsUnread: [], done: [], offline: [] }
@@ -684,6 +691,14 @@ function drawMeter(meter) {
   )
 }
 
+/** 0.9.0 AI 이름 옆 계정(사용량을 읽은 계정). 좁으면 줄임표, 마우스를 올리면 전체. 모르면 그리지 않는다 @param {string | null | undefined} account */
+function accountChip(account) {
+  if (!account) return null
+  const node = el('span', 'account', account)
+  node.title = account
+  return node
+}
+
 /** 값을 읽지 못한 AI와 기간은 그리지 않고, 읽은 것이 하나도 없으면 칸째 숨긴다 */
 function drawUsage() {
   const now = Date.now()
@@ -697,7 +712,7 @@ function drawUsage() {
       return el(
         'div',
         'ai-usage',
-        el('h3', '', name, el('span', 'muted', age)),
+        el('h3', '', el('span', 'ai-title', el('span', 'ai-label', name), accountChip(one.account)), el('span', 'muted', age)),
         el('ul', age ? 'meters old' : 'meters', ...list.map(drawMeter))
       )
     })

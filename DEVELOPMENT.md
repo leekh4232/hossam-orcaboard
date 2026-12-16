@@ -80,7 +80,7 @@
 ## 대시보드 서버
 
 - 켜기: `task.open`이 처음 불릴 때 worker 안에서 `127.0.0.1`의 빈 포트(0번으로 listen)에 띄움(`src/server.ts`의 `startDashboard`). 실행마다 32바이트 접근 토큰을 새로 만들고, 주소는 `http://127.0.0.1:<포트>/<토큰>/timeline/index.html?id=<작업>`. 토큰을 경로 맨 앞에 두어 페이지가 상대 주소로 부르는 파일과 요청에도 토큰이 붙음
-- 거부: 첫 경로가 토큰이 아니면 403. 내보내는 파일은 `timeline/index.html`, `timeline.js`, `format.js`, `api.js`, `timeline.css`, 흐름 보기의 `flow.html`, `flow.js`, `flow.css`, `panel/format.js`, 흐름 보기의 워커 줄이 쓰는 `panel/usage.js` 열뿐이고 나머지는 404. 자료 요청은 `POST /<토큰>/api/<이름>`이며 `avatar.read`, `task.read`, `task.usage`, 흐름 보기의 `board.read`와 `chat.open` 다섯만 받음(패널 요청과 같은 함수를 씀). 본문은 64KB까지. CORS 머리글을 보내지 않고, `Content-Security-Policy`로 같은 서버의 파일과 `data:` 그림만 허용하며 다른 페이지가 틀(iframe)에 넣지 못하게 함
+- 거부: 첫 경로가 토큰이 아니면 403. 내보내는 파일은 `timeline/index.html`, `timeline.js`, `format.js`, `api.js`, `timeline.css`, 흐름 보기의 `flow.html`, `flow.js`, `flow.css`, `panel/format.js`, 흐름 보기의 워커 줄이 쓰는 `panel/usage.js`, 오른쪽 위 이름·버전 줄의 `panel/appbar.js`·`panel/appbar.css` 열둘뿐이고 나머지는 404. 자료 요청은 `POST /<토큰>/api/<이름>`이며 `avatar.read`, `task.read`, `task.usage`, 흐름 보기의 `board.read`와 `chat.open`, 0.9.0 이름·버전 줄의 `app.info`와 `update.check` 일곱만 받음(패널 요청과 같은 함수를 씀). 본문은 64KB까지. CORS 머리글을 보내지 않고, `Content-Security-Policy`로 같은 서버의 파일과 `data:` 그림만 허용하며 다른 페이지가 틀(iframe)에 넣지 못하게 함
 - 닫힘 감지: 페이지가 `GET /<토큰>/events`로 SSE 연결을 열어 둠. 숨겨진 탭은 타이머가 크게 느려져 주기 신호(heartbeat)로 판단하면 열린 탭도 닫힌 것으로 볼 수 있어, 계속 열린 연결이 끊기는 것을 기준으로 함. 연결이 모두 끊기고 10초(유예)가 지나면 서버를 끔. 새로고침은 잠깐 끊겼다가 10초 안에 다시 붙으므로 끄지 않음. 탭을 닫으면 연결이 끊기므로 `pagehide` 알림은 따로 보내지 않음(새로고침에서도 `pagehide`가 나서 닫힘과 가를 수 없음). 연결이 살아 있게 25초마다 SSE 주석을 보냄
 - 붙지 않음: 서버를 켜고 60초 안에 페이지가 한 번도 붙지 않으면(탭을 열지 못함 등) 끔
 - worker 깨어 있기: Orca는 한동안 요청이 없는 worker를 멈추는데, 대시보드의 자료 요청은 Orca를 거치지 않아 요청으로 세지 않음. 서버가 켜져 있는 동안 1분마다 `storage.get`을 불러 깨어 있게 함(0.6.x의 닫힘 감시에서 쓰던 방법). 실제 Orca에서 이 방법으로 worker가 계속 살아 있는지는 0.7.0에서 확인하지 못함. worker가 멈추면 서버도 함께 꺼지고 페이지에 연결이 끊겼다고 뜸
@@ -238,7 +238,7 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 
 ### 안전 장치
 
-- orca CLI는 `src/office/cli.ts`의 허용 목록으로만 부름. `worktree rm`, `repo delete`, `automations remove`, `bot create`, `gh`, 파일 삭제는 부를 수 없음. 쓰기 명령은 정한 적용 경로에서 정한 인자만 받음(복원의 `automations create`는 `--disabled`가 꼭 있어야 함)
+- orca CLI는 `src/office/cli.ts`의 허용 목록으로만 부름. `worktree rm`, `repo delete`, `automations remove`, `bot create`, `gh`, 파일 삭제는 부를 수 없음. 0.9.0 동기화의 Google Drive(Orca 연결)용으로 `drive list`·`drive read`·`drive mkdir`·`drive upload`만 용도 `sync`에서 열었고, 지우기·옮기기·공유는 열지 않음. 쓰기 명령은 정한 적용 경로에서 정한 인자만 받음(복원의 `automations create`는 `--disabled`가 꼭 있어야 함)
 - 봇 홈 파일 쓰기는 `~/.orca/bots/<폴더>/`의 SOUL.md·MEMORY.md·`memory/*.md`·`skills/**`·avatar.png만, 그 폴더 `bot.json`의 id가 봇 목록에 있고 심볼릭 링크가 아닐 때만. AGENTS.md·CLAUDE.md·bot.json은 쓰지 않음
 - 봇 모델·강도와 진행 중 항목 수는 CLI에 읽는 명령이 없어 Orca 자료 파일(`profile-state.db`, `bot-items.sqlite`)을 읽기 전용으로 읽음
 
@@ -247,7 +247,7 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - `src/cli.ts`: Orca 안의 CLI를 실행하고, 항목 카드를 열 때 Orca 주소를 엶. 항목을 읽는 플러그인 API가 없어서임
 - `src/board.ts`: `bot list`, `bot item list`, `bot item show`로 작업을, `orchestration worker-list`, `repo list`로 프로젝트 이름을, `orchestration worker-list`, `worker-show`로 지금 일하는 워커의 AI를, `agent list`, `bot chats`로 확인이 필요한 대화와 일하는 대화를 모음. 작업을 바꾸는 명령은 없음. 화면을 바꾸는 것은 대화를 여는 `openChat`(`bot chats open --focus`, 홈 대화를 찾을 때 `bot chats`) 하나뿐이고, 마지막으로 읽은 이 컴퓨터의 작업과 대화에만 씀
 - `src/avatars.ts`: `~/.orca/bots`의 `bot.json`에서 id, 그림, 바탕색만 읽고, 설치된 Orca의 `app.asar`에서 캐릭터 그림을 실행 중에 읽음. 그림은 Orca의 저작물이라 이 저장소에 넣지 않음. 봇마다 한 번만 패널로 보냄
-- `src/usage.ts`: `account list`에서 AI마다 사용량 숫자만 고름. 계정 이메일과 id는 화면으로 보내거나 저장하지 않음. 작업 목록과 따로 읽어 느리거나 실패해도 목록을 막지 않음
+- `src/usage.ts`: `account list`에서 AI마다 사용량 숫자와 그 숫자를 읽은 계정의 이메일(`accountOf`: `readingAccount` → `activeAccountIdsByRuntime.host`·`activeAccountId` → 시스템 기본 계정 순)을 고름. 이메일은 화면으로만 보내고 기록·백업·`org.json`에 저장하지 않음. 계정 id는 보내지 않음. 작업 목록과 따로 읽어 느리거나 실패해도 목록을 막지 않음
 - `src/steps.ts`: 단계, 진행률, 예상 시각 계산
 - `src/find.ts`: 화면이 보낸 id로 작업을 찾음. Orca를 다시 켠 뒤처럼 읽은 것이 없으면 현황을 한 번 읽음
 - `src/detail.ts`: 작업 하나의 타임라인, 이슈, 워커. 워커는 `orchestration worker-show`, `task-list`로 읽음
@@ -255,6 +255,17 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - `src/tab.ts`: 대시보드를 Orca 내장 브라우저 탭으로 열고 앞으로 보이는 명령
 - `src/server.ts`: 대시보드를 내보내는 로컬 웹 서버. 토큰 확인, SSE 연결로 닫힘 감지
 - `src/office/`: 사무실 관리 탭의 worker(옛 HOM). `worker.ts`가 요청 처리와 타이머(사용량 1분, 미사용 1시간, 새 폴더 10분, 자동 내보내기 1시간), `import.ts`가 HOM 자료 가져오기, `profile.ts`가 guides.json. 두 쪽이 같은 이름을 쓰던 요청은 사무실 쪽을 `office.usage.read`, `office.avatar.read`로 바꿈
+- `src/update.ts`: 0.9.0 자동 업데이트. 켜고 60초 뒤와 6시간마다 `https://api.github.com/repos/leekh4232/hossam-orcaboard/releases/latest`를 읽음(User-Agent `hossam-orcaboard-updater`, 다른 값은 보내지 않음). `orca plugin list --json`에서 자기 설치(`findSelf`)의 key와 출처를 찾아 Git·카탈로그면 `orca plugin update <key> --json`을 분리된 자식 프로세스로 실행함. `--approve`는 넣지 않으며 exit 3(`approval_required`)이면 「승인 필요」로 알림. 폴더 설치는 안내만, 개발판은 하지 않음. 실패하면 같은 버전을 6·12·24·48시간 간격으로만 다시 시도. 바뀐 뒤 처음 켜질 때 알림과 변경 기록 한 줄
+- `src/busy.ts`: 백업·복원·설정 쓰기·동기화가 진행 중인지 세는 카운터. 업데이트는 0이 될 때까지 미루고, 업데이트 중에는 새 쓰기를 거절함
+- `src/instance.ts`: 같은 컴퓨터에 설치가 둘(`local.`·`leekh4232.` 등) 켜졌을 때 `~/.orca/hossam-orcaboard/instance.json`을 먼저 잡은 쪽만 자동 업데이트·자동 내보내기·동기화를 맡음. 각 설치는 1분마다 `instances/<key>.json`을 적고, 3분 넘게 소식이 없으면 다른 설치가 이어받음. 두 패널 모두에 겹침 경고를 보임. 0.8.9 이하는 이 파일을 모름
+- `src/office/pairing.ts`: 말머리를 뺀 이름으로 봇 짝 추천(`recommendTarget`). 복구 대상 고르기와 동기화 봇 짝이 같이 씀
+- `src/office/sync/`: 0.9.0 동기화
+  - `merge.ts`: 세 방향 줄 합치기(`merge3`), MEMORY.md 줄 단위 합치기, 「이 컴퓨터만」 줄과 비밀값 줄 숨기기·되살리기
+  - `store.ts`: 저장 위치. `FolderStore`(Dropbox·Drive 데스크톱 폴더·그 밖 폴더, `<위치>/orcaboard-sync/computers/<id>/objects/<sha>`와 마지막에 쓰는 `manifest.json`), `GitStore`(`gh repo view --json isPrivate,visibility`로 비공개를 확인하지 못하면 거부, 작업 사본에서 자기 칸만 `git add`, 거절되면 `pull --rebase` 뒤 한 번 더 push, 강제 push 없음), `DriveStore`(`orca drive`로 꾸러미 하나씩 올림, 550KB 넘으면 거부)
+  - `engine.ts`: 봇 짝, 파일 목록, 세 방향 비교 계획(`planSync`). 맞춘 때 순서는 Lamport 시계(`clock`)와 `seen`·`marks`로 가려 컴퓨터 시계 차이와 무관함
+  - `runner.ts`: 한 번 맞추기(`syncOnce`). 쓰기 직전 바뀌었으면 다시 계산하고, 지문이 같으면 올리지 않음
+  - `service.ts`: 설정·상태(`~/.orca/hossam-orcaboard/sync/`), 타이머(켜고 20초, 바뀐 뒤 1분 잠잠, 5분), 패널 요청 처리
+- `panel/appbar.js`: 세 화면 오른쪽 위의 이름·버전·업데이트 상태 줄. 값은 `app.info`로 받은 매니페스트 값
 - `panel/`: 사이드바 화면. `panel/office/`는 사무실 관리 탭과 탭 줄. 두 화면의 CSS는 `#board-root`, `#office-root` 안에만 걸림
 - `timeline/`: 대시보드 화면. `format.js`는 위치와 글자 계산, `timeline.js`는 그리기, `api.js`는 서버에 묻기와 SSE 연결. `flow.*`는 흐름 보기
 

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { createUsageReader } from './usage'
+import { accountOf, createUsageReader } from './usage'
 
 const READ = new Date(2026, 11, 14, 20, 40).getTime()
 const RESET = new Date(2026, 11, 15, 0, 9, 59, 533).getTime()
@@ -7,7 +7,7 @@ const RESET = new Date(2026, 11, 15, 0, 9, 59, 533).getTime()
 /** `orca account list`의 모양. 화면에 보내면 안 되는 값도 함께 넣는다 */
 function accounts(claude: Record<string, unknown> | null) {
   return {
-    claude: { accounts: [{ id: 'secret-id', email: 'secret@example.com' }] },
+    claude: { accounts: [{ id: 'secret-id', email: 'user@example.com', organizationUuid: 'secret-org' }] },
     rateLimits: {
       claude: claude && {
         provider: 'claude',
@@ -34,7 +34,8 @@ const USAGE = {
     { name: '5시간', kind: 'session', window: { used: 19, resetsAt: new Date(2026, 11, 15, 0, 10).getTime() } },
     { name: '주간', kind: 'weekly', window: { used: 55, resetsAt: null } }
   ],
-  extra: { spent: 91.4, limit: 100, currency: 'USD' }
+  extra: { spent: 91.4, limit: 100, currency: 'USD' },
+  account: 'user@example.com'
 }
 const CODEX = {
   provider: 'codex',
@@ -48,7 +49,8 @@ const CODEX = {
 }
 const report = (...ais: unknown[]) => ({ failed: false, ais })
 
-test('필요한 숫자만 보내고 계정 정보는 보내지 않는다', async () => {
+// 0.9.0: 숫자를 읽은 계정의 이메일은 보낸다(주인 요청). 계정 id·조직·요금제 같은 다른 값은 여전히 보내지 않는다
+test('필요한 숫자와 그 숫자를 읽은 계정의 이메일만 보낸다', async () => {
   const calls: string[] = []
   const usage = await createUsageReader(async (args) => {
     calls.push(args.join(' '))
@@ -83,7 +85,9 @@ test('여러 AI를 따로 보내고, 한 AI에 없는 기간은 그 칸만 비�
       { name: '5시간', kind: 'session', window: null },
       { name: '주간', kind: 'weekly', window: { used: 11, resetsAt: null } }
     ],
-    extra: null
+    extra: null,
+    // codex 계정 목록이 없어 숫자를 읽은 계정을 알 수 없다: 짐작하지 않고 비운다
+    account: null
   }
   assert.deepEqual(usage, report(claude, codex))
 })
@@ -123,4 +127,37 @@ test('명령이 실패하면 마지막 값을 실패와 함께 보낸다', async
   await read()
   answer = fail
   assert.deepEqual(await read(), { failed: true, ais: [] })
+})
+
+// 0.9.0 사용량 옆 계정. 실제 이메일 대신 예시 주소만 쓴다
+test('계정: 숫자를 읽은 계정이 먼저이고, 없으면 실행 환경별 활성 계정, 그다음 시스템 기본 계정', () => {
+  const codex = (meta: unknown, more: Record<string, unknown> = {}) => ({
+    codex: {
+      accounts: [
+        { id: 'a1', email: 'first@example.com' },
+        { id: 'a2', email: 'active@example.com' }
+      ],
+      activeAccountId: 'a2',
+      activeAccountIdsByRuntime: { host: 'a2', wsl: {} },
+      systemDefault: { email: 'system@example.com' },
+      ...more
+    },
+    rateLimits: { codex: { status: 'ok', usageMetadata: meta } }
+  })
+  // 목록의 첫 계정이 아니라 활성 계정
+  assert.equal(accountOf(codex(undefined), 'codex'), 'active@example.com')
+  // 숫자를 읽은 계정이 다르면 그 계정
+  assert.equal(accountOf(codex({ readingAccount: { accountId: 'a1' } }), 'codex'), 'first@example.com')
+  // 숫자를 시스템 기본 자격 증명으로 읽었으면 시스템 기본 계정
+  assert.equal(accountOf(codex({ readingAccount: { accountId: null } }), 'codex'), 'system@example.com')
+  // 읽은 계정을 목록에서 찾지 못하면 비움
+  assert.equal(accountOf(codex({ readingAccount: { accountId: 'gone' } }), 'codex'), null)
+  // 실행 환경별 값이 activeAccountId보다 먼저
+  assert.equal(accountOf(codex(undefined, { activeAccountId: 'a1', activeAccountIdsByRuntime: { host: 'a2' } }), 'codex'), 'active@example.com')
+  // 활성 계정이 없으면 시스템 기본(Claude는 systemDefaultEmail)
+  const claude = { claude: { accounts: [{ id: 'c1', email: 'listed@example.com' }], activeAccountId: null, systemDefaultEmail: 'user@example.com' }, rateLimits: { claude: { status: 'ok' } } }
+  assert.equal(accountOf(claude, 'claude'), 'user@example.com')
+  // 아무것도 모르면 비움
+  assert.equal(accountOf({ rateLimits: { gemini: { status: 'ok' } } }, 'gemini'), null)
+  assert.equal(accountOf({ claude: { accounts: [] } }, 'claude'), null)
 })

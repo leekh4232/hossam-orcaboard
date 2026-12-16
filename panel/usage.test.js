@@ -16,6 +16,7 @@ const usage = (more) => ({
   failed: false,
   limits: [],
   extra: null,
+  account: null,
   ...more
 })
 /** @param {number | null} used @param {number | null} [resetsAt] @returns {UsageLimit} */

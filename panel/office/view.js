@@ -6,6 +6,7 @@ export const TABS = [
   { id: 'org', label: '조직' },
   { id: 'projects', label: '프로젝트' },
   { id: 'workers', label: '워커' },
+  { id: 'sync', label: '동기화' },
   { id: 'backup', label: '백업·복원' }
 ]
 
@@ -39,7 +40,9 @@ export const JOURNAL_LABEL = {
   'tool-add': '봇 도구 더함',
   'tool-rm': '봇 도구 뺌',
   'soul-markers': 'SOUL.md 구간 표시',
-  'data-move': '자료 폴더'
+  'data-move': '자료 폴더',
+  'plugin-update': '플러그인 업데이트',
+  sync: '동기화'
 }
 
 /** 아바타 대신 보일 이름 첫 글자 */

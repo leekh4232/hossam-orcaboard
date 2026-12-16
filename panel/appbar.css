@@ -1,0 +1,89 @@
+/* 0.9.0 오른쪽 위 이름·버전·업데이트 상태. 작업 현황 패널(두 탭이 함께 씀)과 대시보드가 함께 읽는다. 좁으면 이름만 줄인다 */
+.app-bar {
+  margin: -6px 0 4px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.app-bar .app-row {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.app-bar .app-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--orca-muted-foreground);
+}
+.app-bar .app-version {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--orca-foreground);
+}
+.app-bar .app-state {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font: inherit;
+  cursor: pointer;
+  padding: 0 6px;
+  border: 1px solid var(--orca-border);
+  border-radius: 999px;
+  background: none;
+  color: var(--orca-muted-foreground);
+}
+.app-bar .app-state.ok {
+  color: var(--done);
+}
+.app-bar .app-state.warn {
+  color: var(--warn);
+  border-color: var(--warn-line, var(--warn));
+}
+.app-bar .app-state.bad {
+  color: var(--critical, var(--bad));
+  border-color: currentColor;
+}
+.app-bar .app-state:focus-visible,
+.app-bar .app-close:focus-visible {
+  outline: 2px solid var(--orca-ring, currentColor);
+  outline-offset: 1px;
+}
+.app-bar .app-detail {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--orca-border);
+  border-radius: 8px;
+  font-size: 12px;
+}
+.app-bar .app-detail p {
+  margin: 0 0 6px;
+}
+.app-bar .app-detail ol {
+  margin: 0 0 6px;
+  padding-left: 18px;
+}
+.app-bar .app-detail code {
+  font-family: var(--orca-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.app-bar .app-close {
+  font: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--orca-muted-foreground);
+  text-decoration: underline;
+}
+/* 같은 컴퓨터에 이 플러그인이 둘 켜져 있을 때(0.9.0) */
+.app-bar .app-warn {
+  margin: 4px 0 0;
+  font-size: 12px;
+  text-align: left;
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}

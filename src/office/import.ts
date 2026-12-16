@@ -91,6 +91,52 @@ export async function importOfficeData(
   await orca.storage.set(IMPORT_KEY, { version: 1, at: now, found: dir !== null, storage, settings })
 }
 
+/** 0.9.0 설치 방식이 바뀔 때 이어받은 결과를 남기는 키 */
+export const CARRY_KEY = 'installCarry'
+
+/** 이어받는 설정 키: 사무실 설정과 0.9.0 자동 업데이트 */
+export const CARRY_SETTINGS = [...OFFICE_SETTINGS, 'autoUpdate']
+
+/**
+ * 0.9.0: 폴더 설치(local.hossam-orcaboard)를 GitHub 설치(<저장소 주인>.hossam-orcaboard)로 바꾸면 플러그인 key가 달라져
+ * 저장소(변경 기록·되돌리기 자료·모델 목록 등)와 바꾼 설정이 새 설치에 보이지 않는다.
+ * 처음 켤 때 한 번, 같은 플러그인의 다른 설치본 가운데 저장소를 가장 최근에 쓴 것에서 비어 있는 키만 가져온다.
+ * 옛 설치본 파일은 읽기만 한다. 개발판처럼 자기 key를 모르면 아무것도 하지 않는다
+ */
+export async function carryOverInstall(
+  orca: Store,
+  ownKey: string | null,
+  now = Date.now(),
+  root = join(userDataPath(process.env, process.platform, homedir()), 'plugins-data'),
+  fs: ImportFs = nodeFs
+): Promise<void> {
+  if (!ownKey || (await orca.storage.get(CARRY_KEY)) !== null) return
+  const names = (await fs.list(root)).filter((name) => name.endsWith('.hossam-orcaboard') && name !== ownKey)
+  let best: { name: string; at: number } | null = null
+  for (const name of names) {
+    const at = (await fs.modified(join(root, name, 'storage.json'))) ?? (await fs.modified(join(root, name, 'settings.json')))
+    if (at !== null && (!best || at > best.at)) best = { name, at }
+  }
+  const storage: string[] = []
+  const settings: string[] = []
+  if (best) {
+    const dir = join(root, best.name)
+    const stored = objectOf(await fs.read(join(dir, 'storage.json'))) ?? {}
+    for (const [key, value] of Object.entries(stored)) {
+      if (SKIP.has(key) || key === CARRY_KEY || value === null || (await orca.storage.get(key)) !== null) continue
+      await orca.storage.set(key, value as never)
+      storage.push(key)
+    }
+    const chosen = objectOf(await fs.read(join(dir, 'settings.json'))) ?? {}
+    for (const key of CARRY_SETTINGS) {
+      if (!(key in chosen)) continue
+      await orca.settings.set(key, chosen[key] as never)
+      settings.push(key)
+    }
+  }
+  await orca.storage.set(CARRY_KEY, { version: 1, at: now, from: best?.name ?? null, storage, settings })
+}
+
 /**
  * 가져오기가 끝날 때까지 사무실 쪽의 저장소·설정 읽기와 쓰기를 기다리게 한 orca.
  * 요청 처리기는 바로 등록해 패널이 먼저 물어도 답하고, 값만 가져온 뒤에 읽는다.

@@ -48,7 +48,7 @@ export type Collected = {
   skipped: string[]
 }
 
-async function walk(fs: Fs, dir: string, rel: string, out: { rel: string; path: string }[], skipped: string[]): Promise<void> {
+export async function walk(fs: Fs, dir: string, rel: string, out: { rel: string; path: string }[], skipped: string[]): Promise<void> {
   for (const e of await fs.list(dir)) {
     const path = join(dir, e.name)
     const r = rel ? `${rel}/${e.name}` : e.name

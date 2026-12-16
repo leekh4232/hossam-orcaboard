@@ -67,6 +67,14 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
   return { worker, host, calls: orca.calls, written, copied, files, writes, backups, orgFiles, fs }
 }
 
+type Worker = Awaited<ReturnType<typeof start>>['worker']
+
+/** 0.9.0: 백업의 봇마다 처리 방법을 확인함. 추천 대상이 있으면 mode, 없으면 복구하지 않음 */
+async function confirmBots(worker: Worker, restore: { id: string; bots: { source: string; recommended: string | null }[] }, mode: 'append' | 'overwrite' = 'overwrite') {
+  const choices = restore.bots.map((b) => ({ source: b.source, mode: b.recommended ? mode : ('skip' as const), target: b.recommended, newName: null }))
+  return worker.request('backup.bots', { planId: restore.id, choices })
+}
+
 test('프로젝트: 40시간 안 쓴 old-notes만 후보, 워커가 일하는 busy-app은 보호', async () => {
   const { worker } = await start()
   const projects = await worker.request('projects.read')
@@ -331,7 +339,7 @@ test('백업: 내보내기(비밀값 줄 뺌) → 비교 → 고른 것 적용(�
   // 이 컴퓨터에서 바뀐 상태: SOUL.md 고침, 메모리 줄 사라짐
   files.set(SOUL_PATH, SOUL_TEXT + '다른 컴퓨터에서 고친 줄\n')
   files.set(MEMORY_PATH, '# Memory\n')
-  const restore = await worker.request('backup.inspect', { path: dir })
+  const restore = await confirmBots(worker, await worker.request('backup.inspect', { path: dir }))
   assert.deepEqual(restore.problems, [])
   const soulItem = restore.items.find((i) => i.name === '개발팀장' && i.what === 'SOUL.md')!
   const memItem = restore.items.find((i) => i.name === '개발팀장' && i.what === 'MEMORY.md')!
@@ -414,7 +422,7 @@ test('0.8.8 백업: 0.8.7까지의 hom-backup 폴더도 목록에 보이고 비�
   const info = await worker.request('backup.read')
   assert.deepEqual(info.backups.map((b) => [b.name, b.computer]), [[done.name, 'test-mac'], ['hom-backup-old-mac-20261201-0900', 'old-mac']])
   files.set(SOUL_PATH, SOUL_TEXT + '고친 줄\n')
-  const restore = await worker.request('backup.inspect', { path: oldDir })
+  const restore = await confirmBots(worker, await worker.request('backup.inspect', { path: oldDir }))
   assert.deepEqual(restore.problems, [])
   const soul = restore.items.find((i) => i.name === '개발팀장' && i.what === 'SOUL.md')!
   assert.equal(soul.status, 'changed')
@@ -639,7 +647,7 @@ test('0.8.0 백업: guides.json을 settings/guides.json으로 담고, 복원·�
   const dir = `/home/me/Dropbox/hom/${plan.folder}`
   assert.equal(new TextDecoder().decode((await unzip((await fs.read(dir))!)).get('settings/guides.json')), '{"version":1}\n')
   files.set(GUIDES_PATH, '{"version":2}\n')
-  const restore = await worker.request('backup.inspect', { path: dir })
+  const restore = await confirmBots(worker, await worker.request('backup.inspect', { path: dir }), 'append')
   const item = restore.items.find((i) => i.name === 'guides.json')!
   assert.equal(item.status, 'changed')
   const outcomes = await worker.request('backup.apply', { planId: restore.id, keys: [item.key] })
@@ -696,4 +704,107 @@ test('0.8.9 자료 폴더: 옮기지 못했거나 옛 폴더가 남으면 변경
   const second = await start([], CLI_ANSWERS, NO_STATE, TEST_PROFILE, moved)
   assert.deepEqual(await second.worker.request('data.info'), { dir: '~/.orca/hossam-orcaboard', warning: '' })
   assert.deepEqual((await second.worker.request('journal.read')).map((e) => [e.action, e.ok]), [['data-move', true]])
+})
+
+// ── 0.9.0 복구할 때 대상 봇 고르기 ─────────────────────────────
+
+/** 다른 컴퓨터(studio)의 백업: 이 컴퓨터에서 내보낸 것의 봇 이름 앞에 [1팀]을 붙이고 개발팀장 파일을 바꿈. 옛 폴더 모양으로 둠 */
+async function teamBackup(worker: Worker, fs: Awaited<ReturnType<typeof start>>['fs'], files: Record<string, string>, extraBots: string[] = []) {
+  const plan = await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/hom' })
+  const [done] = await worker.request('backup.export', { planId: plan.id })
+  const inside = await unzip((await fs.read(`/home/me/Dropbox/hom/${done.name}`))!)
+  const manifest = JSON.parse(new TextDecoder().decode(inside.get('manifest.json')!))
+  const office = JSON.parse(new TextDecoder().decode(inside.get('office.json')!))
+  const tag = (name: string) => `[1팀] ${name}`
+  office.bots = office.bots.map((b: { name: string }) => ({ ...b, name: tag(b.name) }))
+  for (const extra of extraBots) office.bots.push({ name: extra, folder: extra, agent: 'claude', model: null, effort: null, files: [] })
+  office.automations = office.automations.map((a: { bot: string | null }) => ({ ...a, bot: a.bot ? tag(a.bot) : null }))
+  const botFiles = new Map([...inside].filter(([k]) => k !== 'office.json' && k !== 'manifest.json'))
+  for (const [rel, text] of Object.entries(files)) botFiles.set(`bots/개발팀장/${rel}`, new TextEncoder().encode(text))
+  const bundle = makeBundle('hom-backup-studio-20261216-0900', office, botFiles, { hom: manifest.hom, orca: manifest.orca, computer: 'studio', os: 'darwin', at: NOW, removed: {}, skipped: [] })
+  return writeBundle(fs, '/home/me/Dropbox/hom', bundle)
+}
+
+const choose = (restore: { bots: { source: string }[] }, picks: Record<string, { mode: 'append' | 'overwrite' | 'new' | 'skip'; target?: string; newName?: string }>) =>
+  restore.bots.map((b) => ({ source: b.source, mode: picks[b.source]?.mode ?? ('skip' as const), target: picks[b.source]?.target ?? null, newName: picks[b.source]?.newName ?? null }))
+
+test('0.9.0 복구: 말머리가 다른 컴퓨터의 봇을 추천하되 확인 전에는 적용하지 않고, 이어쓰기를 두 번 해도 중복이 없음', async () => {
+  const { worker, files, fs } = await start()
+  const dir = await teamBackup(worker, fs, { 'SOUL.md': '# [1팀] 개발팀장\n\n1팀 글\n', 'MEMORY.md': '# Memory\n- 첫 사실\n- 1팀 사실\n', 'memory/note.md': '1팀 메모\n' })
+  files.set(`${HOME1}/memory/note.md`, '2팀 메모\n')
+  const restore = await worker.request('backup.inspect', { path: dir })
+  const dev = restore.bots.find((b) => b.source === '[1팀] 개발팀장')!
+  // 이름이 같은 봇이 없어 말머리를 뺀 이름이 같은 봇을 추천함. 추천일 뿐 확인 전에는 적용하지 않음
+  assert.deepEqual([dev.recommended, dev.mode, dev.target, restore.confirmed], ['개발팀장', 'append', '개발팀장', false])
+  await assert.rejects(worker.request('backup.apply', { planId: restore.id, keys: restore.items.filter((i) => i.selectable).map((i) => i.key) }), /봇 선택 확인/)
+
+  const once = async () => {
+    const plan = await worker.request('backup.inspect', { path: dir })
+    const picked = await worker.request('backup.bots', { planId: plan.id, choices: choose(plan, { '[1팀] 개발팀장': { mode: 'append', target: '개발팀장' } }) })
+    assert.equal(picked.confirmed, true)
+    return picked
+  }
+  const first = await once()
+  const keys = first.items.filter((i) => i.selectable && i.group === '봇').map((i) => i.key)
+  assert.ok(keys.length > 0)
+  const outcomes = await worker.request('backup.apply', { planId: first.id, keys })
+  assert.ok(outcomes.every((o) => o.ok), JSON.stringify(outcomes))
+  // 이어쓰기: 이름·SOUL.md는 그대로, 없는 기억 줄만 더하고, 내용이 다른 메모는 나란히 둠
+  assert.equal(files.get(SOUL_PATH), SOUL_TEXT)
+  assert.equal(files.get(MEMORY_PATH), '# Memory\n- 첫 사실\n- 1팀 사실\n')
+  assert.equal(files.get(`${HOME1}/memory/note.md`), '2팀 메모\n')
+  assert.equal(files.get(`${HOME1}/memory/note.from-studio.md`), '1팀 메모\n')
+
+  // 두 번째: 더할 것이 없음
+  const second = await once()
+  assert.deepEqual(second.items.filter((i) => i.selectable && i.group === '봇').map((i) => i.key), [])
+  assert.equal(files.get(MEMORY_PATH), '# Memory\n- 첫 사실\n- 1팀 사실\n')
+  assert.ok(![...files.keys()].some((k) => k.includes('note.from-studio-2')))
+})
+
+test('0.9.0 복구: 덮어쓰기는 이름을 두고 SOUL.md·기억을 백업 내용으로(자기 이름은 대상 이름으로), 되돌리면 원래대로', async () => {
+  const { worker, files, fs, calls } = await start()
+  const dir = await teamBackup(worker, fs, { 'SOUL.md': '# [1팀] 개발팀장\n\n나는 [1팀] 개발팀장이다\n', 'MEMORY.md': '# Memory\n- 첫 사실\n- 1팀 사실\n' })
+  files.set(MEMORY_PATH, '# Memory\n- 첫 사실\n- 2팀만 사실\n')
+  const plan = await worker.request('backup.inspect', { path: dir })
+  const picked = await worker.request('backup.bots', { planId: plan.id, choices: choose(plan, { '[1팀] 개발팀장': { mode: 'overwrite', target: '개발팀장' } }) })
+  const memory = picked.items.find((i) => i.what === 'MEMORY.md')!
+  assert.deepEqual(memory.diff, [{ op: '-', text: '- 2팀만 사실' }, { op: '+', text: '- 1팀 사실' }])
+  const keys = picked.items.filter((i) => i.selectable && i.group === '봇').map((i) => i.key)
+  const outcomes = await worker.request('backup.apply', { planId: picked.id, keys })
+  assert.ok(outcomes.every((o) => o.ok), JSON.stringify(outcomes))
+  assert.equal(files.get(SOUL_PATH), '# 개발팀장\n\n나는 개발팀장이다\n')
+  // 빼는 줄은 Orca 명령으로, 이름은 이 컴퓨터 봇 이름으로
+  assert.deepEqual(calls.filter((c) => c[1] === 'memory').at(-1), ['bot', 'memory', 'forget', '--bot', '개발팀장', '--fact', '- 2팀만 사실'])
+  assert.ok(files.get(MEMORY_PATH)!.includes('- 1팀 사실'))
+
+  const [entry] = await worker.request('journal.read')
+  const undo = await worker.request('journal.undo', { id: entry.id })
+  assert.equal(undo.ok, true, undo.message)
+  assert.equal(files.get(SOUL_PATH), SOUL_TEXT)
+  assert.deepEqual(calls.filter((c) => c[1] === 'memory').at(-1), ['bot', 'memory', 'forget', '--bot', '개발팀장', '--fact', '- 1팀 사실'])
+  // 시험의 가짜 Orca는 forget으로 줄을 빼지 않으므로, 뺐던 줄을 두 번 더하지 않는지 봄
+  assert.equal(files.get(MEMORY_PATH)!.split('- 2팀만 사실').length, 2)
+})
+
+test('0.9.0 복구: 두 봇이 같은 대상을 고르거나 새 봇 이름이 겹치면 막고, 새 봇은 만드는 방법을 안내함', async () => {
+  const { worker, fs, files } = await start()
+  const dir = await teamBackup(worker, fs, { 'SOUL.md': '# [1팀] 개발팀장\n' }, ['[1팀] 디자인팀장'])
+  const before = new Map(files)
+  const plan = await worker.request('backup.inspect', { path: dir })
+  const twice = await worker.request('backup.bots', {
+    planId: plan.id,
+    choices: choose(plan, { '[1팀] 개발팀장': { mode: 'append', target: '개발팀장' }, '[1팀] 비서실장': { mode: 'overwrite', target: '개발팀장' } })
+  })
+  assert.equal(twice.confirmed, false)
+  assert.match(twice.choiceProblems.join(), /같은 봇 「개발팀장」/)
+  await assert.rejects(worker.request('backup.apply', { planId: twice.id, keys: twice.items.filter((i) => i.selectable).map((i) => i.key) }), /같은 봇/)
+  const clash = await worker.request('backup.bots', { planId: twice.id, choices: choose(twice, { '[1팀] 디자인팀장': { mode: 'new', newName: '비서실장' } }) })
+  assert.match(clash.choiceProblems.join(), /이미 있는 이름/)
+  const fresh = await worker.request('backup.bots', { planId: clash.id, choices: choose(clash, { '[1팀] 디자인팀장': { mode: 'new', newName: '디자인팀장' } }) })
+  assert.deepEqual(fresh.choiceProblems, [])
+  const item = fresh.items.find((i) => i.what === '새 봇 만들기')!
+  assert.equal(item.status, 'manual')
+  assert.match(item.note, /덮어쓰기로/)
+  assert.deepEqual(new Map(files), before)
 })

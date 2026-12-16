@@ -138,6 +138,18 @@ header {
 #meta {
   margin-top: 2px;
 }
+/* 0.9.0 이름·버전 줄은 머리글 오른쪽 위. 설명을 펼쳐도 제목을 밀지 않게 폭을 정한다 */
+header > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* 0.9.0 이름·버전 줄은 글만큼만 차지하고, 좁으면 이름부터 줄임(제목이 꺾이지 않게) */
+header .app-bar {
+  margin: 0;
+  flex: 0 1 auto;
+  max-width: 360px;
+  min-width: 0;
+}
 #meta > * + *::before {
   content: '·';
   margin: 0 6px;

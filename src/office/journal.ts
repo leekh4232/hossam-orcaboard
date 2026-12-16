@@ -72,6 +72,7 @@ export function undoActionOf(entry: JournalEntry): JournalAction | { refused: st
       return 'soul-restore'
     case 'restore':
     case 'bot-copy':
+    case 'sync':
       return entry.change?.kind === 'restore' && entry.change.steps.length > 0 ? 'restore-undo' : { refused: '되돌릴 단계가 없습니다.' }
     case 'worker-cleanup':
       return entry.change?.kind === 'cleanup' && entry.change.statusBefore ? 'worker-cleanup-undo' : { refused: '정리 전 상태를 몰라 되돌릴 값이 없습니다.' }
@@ -81,6 +82,8 @@ export function undoActionOf(entry: JournalEntry): JournalAction | { refused: st
       return { refused: '구간 표시만 새 이름으로 바꾼 것이라 되돌리지 않습니다. 바꾸기 전 원본은 기록과 SOUL.md 사본에 있습니다.' }
     case 'data-move':
       return { refused: '자료 폴더 옮기기는 되돌리지 않습니다.' }
+    case 'plugin-update':
+      return { refused: '플러그인 업데이트는 여기서 되돌리지 않습니다.' }
     case 'memory-edit':
       return { refused: 'MEMORY.md는 봇도 고치는 파일이라 되돌리지 않습니다. 봇 상세에서 줄을 다시 더하거나 지우세요.' }
     case 'look-around':

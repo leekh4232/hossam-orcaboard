@@ -1,3 +1,5 @@
+import type { Location, ReviewChoice, SyncConfig } from './sync/engine'
+import type { SyncView } from './sync/service'
 // 패널과 워커가 함께 읽는 계약. 자료 모양은 여기 한 곳에만 적는다.
 export type Role = '비서실장' | '팀장' | '그 밖'
 
@@ -81,6 +83,8 @@ export type Usage = {
   workerLimit: number
   warnings: string[]
   readAt: number
+  /** 0.9.0 AI 이름(Claude 등) 옆에 보일, 사용량을 읽은 계정의 이메일. 모르면 빠짐. 화면에만 보이고 저장하지 않음 */
+  accounts: { agent: string; email: string }[]
 }
 
 export type JournalAction =
@@ -107,6 +111,10 @@ export type JournalAction =
   /** 0.8.9 켤 때 한 번: SOUL.md 구간 표시를 새 표시로(change는 soul, 되돌리지 않음), 자료 폴더 옮김 */
   | 'soul-markers'
   | 'data-move'
+  /** 0.9.0 플러그인 자동 업데이트(이전·새 버전). 되돌리지 않음 */
+  | 'plugin-update'
+  /** 0.9.0 동기화가 이 컴퓨터 파일을 바꿈(change는 restore 모양, 복원처럼 되돌림) */
+  | 'sync'
 
 export type ModelChoice = { model: string | null; effort: string | null }
 
@@ -216,6 +224,8 @@ export type RestoreStep =
   | { type: 'bot-model'; bot: string; before: ModelChoice | null; after: ModelChoice }
   | { type: 'file'; bot: string; path: string; rel: string; existed: boolean; beforeHash: string | null; afterHash: string; original: string | null }
   | { type: 'lines'; bot: string; path: string; rel: string; lines: string[]; beforeHash: string | null; afterHash: string }
+  /** 0.9.0 덮어쓰기의 MEMORY.md(더한 줄·Orca 명령으로 뺀 줄). original은 복구 지점의 바꾸기 전 파일 */
+  | { type: 'memory'; bot: string; path: string; added: string[]; removed: string[]; afterHash: string; original: string }
   | { type: 'automation'; name: string; id: string }
   | { type: 'register'; repoId: string; name: string; path: string; home: string; kind: 'git' | 'folder'; reused: boolean }
   | { type: 'hidden'; repoId: string; name: string; before: boolean; after: boolean }
@@ -293,6 +303,25 @@ export type RestorePlan = {
   extra: string[]
   removed: number
   items: RestoreItem[]
+  /** 0.9.0 백업의 봇마다 고른 처리 방법(추천으로 미리 채움). confirmed가 false면 적용하지 않음 */
+  bots: RestoreBot[]
+  /** 이어쓰기·덮어쓰기 대상으로 고를 수 있는 이 컴퓨터의 봇 이름 */
+  targets: string[]
+  /** 주인이 봇마다 처리 방법을 확인했는지 */
+  confirmed: boolean
+  /** 고른 값의 문제(같은 대상 두 번, 이름 충돌 등). 있으면 적용하지 않음 */
+  choiceProblems: string[]
+}
+
+/** 백업의 봇 하나와 그 처리 방법 */
+export type RestoreBot = {
+  source: string
+  agent: string
+  /** 추천 대상(이름이 같거나 말머리를 뺀 이름이 같은 봇이 하나일 때) */
+  recommended: string | null
+  mode: 'append' | 'overwrite' | 'new' | 'skip'
+  target: string | null
+  newName: string | null
 }
 
 // ── 0.3.0 조직 탭(봇 카드·설정·추가) ──────────────────────────
@@ -443,6 +472,18 @@ declare module 'orca' {
     'backup.export': { input: { planId: string }; output: Outcome[] }
     'backup.inspect': { input: { path: string }; output: RestorePlan }
     'backup.apply': { input: { planId: string; keys: string[] }; output: Outcome[] }
+    /** 0.9.0 백업의 봇마다 처리 방법을 정하고 미리보기를 다시 만듦 */
+    'backup.bots': { input: { planId: string; choices: { source: string; mode: 'append' | 'overwrite' | 'new' | 'skip'; target: string | null; newName: string | null }[] }; output: RestorePlan }
+    /** 0.9.0 동기화. null이면 이 실행에서 쓸 수 없음 */
+    'sync.read': { input: undefined; output: SyncView | null }
+    'sync.setLocation': { input: { location: Location | null }; output: SyncView }
+    'sync.setCategories': { input: { categories: SyncConfig['categories'] }; output: SyncView }
+    /** auto면 저절로(말머리를 뺀 이름), 아니면 pair(null: 동기화하지 않음) */
+    'sync.setPair': { input: { botId: string; pair: string | null; auto: boolean }; output: SyncView }
+    'sync.setLocalOnly': { input: { key: string; lines: string[] }; output: SyncView }
+    'sync.now': { input: { massOk?: boolean }; output: SyncView }
+    'sync.review': { input: { remoteId: string; choices: Record<string, ReviewChoice>; localOnly: Record<string, string[]> }; output: SyncView }
+    'sync.resolve': { input: { key: string; remoteId: string; choice: 'mine' | 'theirs' }; output: SyncView }
   }
   interface PluginPanelEvents {
     /** 프로젝트나 기록이 바뀌어 다시 읽어야 함 */

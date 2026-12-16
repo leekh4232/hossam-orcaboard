@@ -31,7 +31,7 @@ const READ_ONLY_EXACT = new Set(['bot tools', 'google status', 'mcp list', 'stat
 /** 기록을 남기고 되돌릴 수 있는 쓰기 명령 */
 export const WRITE_COMMANDS = ['repo hide', 'repo unhide', 'plugin open'] as const
 
-export type Purpose = 'unregister' | 'reregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory-undo' | 'memory' | 'cleanup' | 'open-bot' | 'look-around' | 'tools'
+export type Purpose = 'unregister' | 'reregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory-undo' | 'memory' | 'cleanup' | 'open-bot' | 'look-around' | 'tools' | 'sync'
 
 /**
  * 정해진 적용 경로에서만 여는 쓰기 명령과, 그 경로에서 받는 인자.
@@ -50,6 +50,11 @@ export const GUARDED_COMMANDS: Record<string, { purposes: Purpose[]; flags: stri
   // 0.3.0 복원 되돌리기: MEMORY.md에 더한 줄은 Orca 명령으로만 뺌(다른 방법으로 지운 줄은 Orca가 되살림)
   // 0.8.0 봇 상세에서 주인이 고른 MEMORY.md 줄 지우기도 같은 명령
   'bot memory': { purposes: ['memory-undo', 'memory'], flags: ['--bot', '--fact'] },
+  // 0.9.0 동기화의 Google Drive(Orca 연결) 저장 위치. 읽기·폴더 만들기·올리기만(지우기·옮기기·공유는 열지 않음)
+  'drive list': { purposes: ['sync'], flags: ['--limit', '--page'] },
+  'drive read': { purposes: ['sync'], flags: ['--download', '--out'] },
+  'drive mkdir': { purposes: ['sync'], flags: ['--in'] },
+  'drive upload': { purposes: ['sync'], flags: ['--folder'] },
   // 0.8.0 봇 상세의 둘러보기 바꾸기
   'bot look-around': { purposes: ['look-around'], flags: ['--bot', '--on', '--off', '--every', '--weekdays-only', '--every-day', '--focus'] },
   // 0.3.0 워커 정리: 끝난 워커 터미널 해제와 워크스페이스 상태 바꾸기(파일은 그대로)
@@ -69,7 +74,11 @@ const PURPOSE_LABEL: Record<string, string> = {
   'bot look-around': '봇 상세의 둘러보기 바꾸기',
   'orchestration worker-release': '워커 정리',
   'worktree set': '워커 정리',
-  'bot chats': '봇 화면 열기'
+  'bot chats': '봇 화면 열기',
+  'drive list': '동기화(Google Drive)',
+  'drive read': '동기화(Google Drive)',
+  'drive mkdir': '동기화(Google Drive)',
+  'drive upload': '동기화(Google Drive)'
 }
 
 /** 봇 상세의 도구 더하기·빼기(bot tools add|rm). 읽기 명령 bot tools 뒤에 붙는 하위 명령이라 따로 본다 */

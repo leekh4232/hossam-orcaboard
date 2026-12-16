@@ -1,9 +1,10 @@
 // 사용량과 워커 수 경고 계산
+import { accountOf } from '../usage'
 import type { Meter, Usage } from './protocol'
 
 type Window = { usedPercent?: number | null; resetsAt?: number | null } | null | undefined
 type Limits = Record<string, { session?: Window; weekly?: Window; status?: string } | null | undefined>
-export type RawAccount = { rateLimits?: Limits | null }
+export type RawAccount = { rateLimits?: Limits | null } & Record<string, unknown>
 
 export type UsageSettings = { warn5h: number; warnWeekly: number; workerLimit: number }
 
@@ -43,7 +44,12 @@ export function buildUsage(account: RawAccount, workers: number, settings: Usage
     .map((m) => `${m.agent} ${m.window} ${m.usedPercent}% (기준 ${m.limit}%)`)
   // 기준 0은 제한 없음(0.8.6): 워커 수 경고를 내지 않는다
   if (settings.workerLimit > 0 && workers > settings.workerLimit) warnings.push(`일하는 워커 ${workers}개 (기준 ${settings.workerLimit}개)`)
-  return { meters, missing, workers, workerLimit: settings.workerLimit, warnings, readAt: now }
+  // 0.9.0 사용량을 읽은 계정의 이메일(화면에만. org.json에는 쓰지 않음)
+  const accounts = Object.keys(limits).flatMap((key) => {
+    const email = meters.some((m) => m.agent === (NAMES[key] ?? key)) ? accountOf(account, key) : null
+    return email ? [{ agent: NAMES[key] ?? key, email }] : []
+  })
+  return { meters, missing, workers, workerLimit: settings.workerLimit, warnings, readAt: now, accounts }
 }
 
 /** 상태 표시줄 한 줄 */

@@ -6,7 +6,7 @@ import type { RunOrca } from './cli'
 // 이 플러그인이 실행되는 폴더(src의 위). 설치본은 Orca의 plugins/<이름>/<내용 해시>/ 폴더다.
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 
-type ListedPlugin = { pluginKey: string; source?: { contentHash?: string | null; reference?: string | null } }
+export type ListedPlugin = { pluginKey: string; source?: { contentHash?: string | null; reference?: string | null } }
 
 const trimSlash = (path: string) => path.replace(/[\\/]+$/, '')
 
@@ -17,13 +17,19 @@ const trimSlash = (path: string) => path.replace(/[\\/]+$/, '')
  */
 export async function findPluginKey(runOrca: RunOrca, root = ROOT): Promise<string> {
   const { plugins } = (await runOrca(['plugin', 'list'])) as { plugins: ListedPlugin[] }
-  const here = trimSlash(root)
-  const hash = basename(here)
-  const me =
-    plugins.find(({ source }) => source?.contentHash === hash) ??
-    plugins.find(({ source }) => source?.reference != null && trimSlash(source.reference) === here)
+  const me = findSelf(plugins, root)
   if (!me) throw new Error('실행 중인 작업 현황 플러그인을 플러그인 목록에서 찾지 못했습니다')
   return me.pluginKey
+}
+
+/** 플러그인 목록에서 지금 실행 중인 폴더(root)의 항목. 자동 업데이트도 이것으로 설치 출처를 본다(0.9.0) */
+export function findSelf<T extends ListedPlugin>(plugins: T[], root = ROOT): T | undefined {
+  const here = trimSlash(root)
+  const hash = basename(here)
+  return (
+    plugins.find(({ source }) => source?.contentHash === hash) ??
+    plugins.find(({ source }) => source?.reference != null && trimSlash(source.reference) === here)
+  )
 }
 
 /** 연 브라우저 탭. worktree는 탭을 연 작업 공간의 선택자이고, 모르면 null */

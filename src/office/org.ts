@@ -2,7 +2,7 @@
 import type { Automation, Bot, Org, Role } from './protocol'
 import type { Launch } from './orcastate'
 
-export type RawBot = { id: string; name: string; agent: string; paused?: boolean; specialty?: string; linked?: string[] }
+export type RawBot = { id: string; name: string; agent: string; paused?: boolean; specialty?: string; linked?: string[]; server?: { name: string; on: string } | null }
 export type RawAutomation = {
   id: string
   name: string

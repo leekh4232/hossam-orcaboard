@@ -294,6 +294,25 @@ body {
 #board-root .ai-usage h3 span {
   font-weight: 400;
 }
+/* 0.9.0 AI 이름 옆 계정. 줄바꿈 없이 줄이고 마우스를 올리면 전체(title) */
+#board-root .ai-usage h3 .ai-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+#board-root .ai-usage h3 .ai-label {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+#board-root .ai-usage h3 .account {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--orca-muted-foreground);
+}
 
 #board-root .task {
   padding: 11px 12px;
