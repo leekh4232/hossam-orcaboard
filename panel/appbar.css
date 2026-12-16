@@ -46,7 +46,24 @@
   color: var(--critical, var(--bad));
   border-color: currentColor;
 }
+/* 0.9.2 「업데이트 확인」 단추. 좁은 창(240px)에서도 줄바꿈하지 않고 이름이 먼저 줄어든다 */
+.app-bar .app-check {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font: inherit;
+  cursor: pointer;
+  padding: 0 6px;
+  border: 1px solid var(--orca-border);
+  border-radius: 4px;
+  background: var(--orca-secondary, none);
+  color: var(--orca-foreground);
+}
+.app-bar .app-check[aria-disabled='true'] {
+  cursor: default;
+  color: var(--orca-muted-foreground);
+}
 .app-bar .app-state:focus-visible,
+.app-bar .app-check:focus-visible,
 .app-bar .app-close:focus-visible {
   outline: 2px solid var(--orca-ring, currentColor);
   outline-offset: 1px;

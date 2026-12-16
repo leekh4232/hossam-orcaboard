@@ -78,10 +78,9 @@ const state = {
   edit: { model: '', effort: '', guide: 'none', soul: '', forget: [], add: '' },
   /** 저장하지 않은 편집을 되살렸거나 버린 까닭(봇 상세 위에 한 줄) */
   draftNote: '',
-  /** 봇 상세: 더할 도구 칸, 빼기 확인 중인 도구, 둘러보기 고르기 */
+  /** 봇 상세: 더할 도구 칸, 빼기 확인 중인 도구 */
   tool: { source: '', name: '' },
   toolConfirm: null,
-  look: { on: 'keep', every: '', days: 'keep', focusMode: 'keep', focus: '' },
   /** 봇 상세 저장 줄의 마지막 결과 { ok, lines }. 값을 다시 바꾸면 지움 */
   saveResult: null,
   /** 저장하지 않고 나가려 할 때 미뤄 둔 이동(저장 줄에 경고) */
@@ -409,7 +408,6 @@ async function openBot(name) {
   state.draftNote = ''
   state.toolConfirm = null
   state.tool = { source: '', name: '' }
-  state.look = { on: 'keep', every: '', days: 'keep', focusMode: 'keep', focus: '' }
   result.hidden = true
   draw()
   try {
@@ -567,38 +565,6 @@ function toolsPart(d) {
   )
 }
 
-/** 둘러보기 바꾸기. 지금 값을 읽는 공식 방법이 없어 고른 것만 바로 바꿈(저장 줄과 따로) */
-function lookPart(d) {
-  const l = state.look
-  const pick = (key) => (v) => { l[key] = v; draw() }
-  const ask = {
-    bot: d.name,
-    on: l.on === 'keep' ? null : l.on === 'on',
-    every: l.every || null,
-    weekdaysOnly: l.days === 'keep' ? null : l.days === 'weekdays',
-    focus: l.focusMode === 'keep' ? null : l.focusMode === 'clear' ? '' : l.focus
-  }
-  const none = ask.on === null && ask.every === null && ask.weekdaysOnly === null && ask.focus === null
-  return info(
-    '둘러보기',
-    el(
-      'div',
-      { class: 'row' },
-      select([{ value: 'keep', label: '켬·끔 그대로' }, { value: 'on', label: '켬' }, { value: 'off', label: '끔' }], l.on, pick('on'), '둘러보기 켬·끔'),
-      select([{ value: '', label: '주기 그대로' }, { value: 'every-4h', label: '4시간마다' }, { value: 'every-2h', label: '2시간마다' }, { value: 'twice-daily', label: '하루 두 번' }, { value: 'mornings', label: '아침마다' }], l.every, pick('every'), '둘러보기 주기'),
-      select([{ value: 'keep', label: '요일 그대로' }, { value: 'weekdays', label: '평일만' }, { value: 'every', label: '매일' }], l.days, pick('days'), '둘러보기 요일'),
-      select([{ value: 'keep', label: '볼 것 그대로' }, { value: 'set', label: '볼 것 바꾸기' }, { value: 'clear', label: '볼 것 지우기' }], l.focusMode, pick('focusMode'), '둘러보기 볼 것')
-    ),
-    l.focusMode === 'set' ? el('input', { type: 'text', 'aria-label': '볼 것', placeholder: '둘러볼 때 볼 것', value: l.focus, onInput: (ev) => { l.focus = ev.target.value } }) : null,
-    el(
-      'div',
-      { class: 'row' },
-      button('둘러보기 바꾸기', () => { state.look = { on: 'keep', every: '', days: 'keep', focusMode: 'keep', focus: '' }; void act('둘러보기', () => orca.plugin.request('bot.lookAround', ask, MID)) }, { disabled: none }),
-      el('span', { class: 'small muted' }, '지금 값은 Orca의 봇 설정(일정)에서 확인하세요.')
-    )
-  )
-}
-
 function info(label, ...value) {
   return el('div', { class: 'info' }, el('span', { class: 'muted' }, label), el('div', {}, ...value))
 }
@@ -667,8 +633,7 @@ function botView() {
       ),
       d.skills.length ? info('skills', d.skills.join(', ')) : null,
       d.connectors.length ? info('연결된 서비스', d.connectors.join(', ')) : null,
-      toolsPart(d),
-      lookPart(d)
+      toolsPart(d)
     ),
     saveBar()
   )

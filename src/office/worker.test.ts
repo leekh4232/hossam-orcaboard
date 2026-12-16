@@ -558,14 +558,10 @@ test('0.8.0 MEMORY.md: forgot이 true가 아니면 실패로 알리고 더할 �
   assert.equal(files.get(MEMORY_PATH), '# Memory\n- 첫 사실\n')
 })
 
-test('0.8.0 둘러보기·봇 도구: 고른 것만 Orca 명령으로 넘김', async () => {
+test('0.8.0 봇 도구: 고른 것만 Orca 명령으로 넘김. 0.9.2 둘러보기 요청은 없음', async () => {
   const { worker, calls } = await start([], DETAIL_ANSWERS)
-  const look = await worker.request('bot.lookAround', { bot: '개발팀장', on: true, every: 'every-2h', weekdaysOnly: null, focus: '' })
-  assert.equal(look.ok, true, look.message)
-  assert.deepEqual(calls.at(-1), ['bot', 'look-around', 'set', '--bot', '개발팀장', '--on', '--every', 'every-2h', '--focus', ''])
-  const before = calls.length
-  assert.equal((await worker.request('bot.lookAround', { bot: '개발팀장', on: null, every: null, weekdaysOnly: null, focus: null })).message, '바꿀 것이 없습니다.')
-  assert.equal(calls.slice(before).some((c) => c[1] === 'look-around'), false)
+  await assert.rejects(worker.request('bot.lookAround', { bot: '개발팀장', on: true, every: 'every-2h', weekdaysOnly: null, focus: '' }))
+  assert.equal(calls.some((c) => c[1] === 'look-around'), false)
   assert.equal((await worker.request('bot.tools.add', { bot: '개발팀장', source: 'https://mcp.example/x', name: 'x' })).ok, true)
   assert.deepEqual(calls.at(-1), ['bot', 'tools', 'add', 'https://mcp.example/x', '--bot', '개발팀장', '--name', 'x'])
   assert.equal((await worker.request('bot.tools.rm', { bot: '개발팀장', name: 'docs' })).ok, true)

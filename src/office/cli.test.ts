@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { allowOwnLogs, createRun, refusal } from './cli'
+import { allowOwnLogs, createRun, GUARDED_COMMANDS, refusal } from './cli'
 
 test('허용 목록: 읽기와 기록되는 쓰기만 통과', () => {
   for (const args of [
@@ -103,7 +103,7 @@ test('봇 화면 열기: bot chats 목록과 open만, 봇 화면 열기에서만
   assert.ok(refusal(['bot', 'chats', '--all'], { purpose: 'open-bot' }))
 })
 
-test('0.8.0 봇 상세: 도구 더하기·빼기, 둘러보기, 메모리 줄 지우기는 각 경로에서만', () => {
+test('0.8.0 봇 상세: 도구 더하기·빼기, 메모리 줄 지우기는 각 경로에서만. 0.9.2 둘러보기는 어떤 용도로도 막음', () => {
   const add = ['bot', 'tools', 'add', 'npx -y some-mcp', '--name', 'n', '--bot', 'b']
   const rm = ['bot', 'tools', 'rm', 'n', '--bot', 'b']
   for (const args of [add, rm]) {
@@ -113,9 +113,8 @@ test('0.8.0 봇 상세: 도구 더하기·빼기, 둘러보기, 메모리 줄 �
   }
   assert.match(refusal([...rm, '--environment', 'x'], { purpose: 'tools' }) ?? '', /받지 않는 인자/)
   const look = ['bot', 'look-around', 'set', '--bot', 'b', '--on', '--every', 'every-4h', '--weekdays-only', '--focus', '']
-  assert.match(refusal(look) ?? '', /동작에서만/)
-  assert.equal(refusal(look, { purpose: 'look-around' }), null)
-  assert.match(refusal(['bot', 'look-around', 'reset', '--bot', 'b'], { purpose: 'look-around' }) ?? '', /허용 목록에 없는/)
+  for (const purpose of [undefined, 'bot', 'tools'] as const) assert.match(refusal(look, { purpose }) ?? '', /허용 목록에 없는/)
+  assert.equal('bot look-around' in GUARDED_COMMANDS, false)
   const forget = ['bot', 'memory', 'forget', '--bot', 'b', '--fact', '- 줄']
   assert.equal(refusal(forget, { purpose: 'memory' }), null)
   assert.match(refusal(forget, { purpose: 'tools' }) ?? '', /동작에서만/)

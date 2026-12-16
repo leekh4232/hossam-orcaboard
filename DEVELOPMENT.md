@@ -148,7 +148,7 @@
 
 ### 탭
 
-- 조직: 봇 프로필 카드(아바타·이름·역할·하는 일·AI·모델·강도). 카드를 누르면 봇 상세: 모델·추론 강도·사무실 지침 드롭다운, SOUL.md 편집, MEMORY.md 줄 지우기·고치기·더하기, 하단 저장 줄(바뀐 것만 저장, 「취소」, 저장하지 않고 나가면 경고), 하는 일·진행 중 항목·맡은 자동화·skills·연결된 서비스·도구·둘러보기. 「Orca에서 열기 ↗」(0.7.0까지 「상세 설정 ↗」)는 그 봇의 Home 대화를 앞에 띄움. 「봇 추가」는 본뜰 봇의 설정으로 양식을 채우고, Orca에서 같은 이름으로 만든 봇에 「설정 복사」. 「자동화 n개 ›」에서 자동화 AI·모델·강도
+- 조직: 봇 프로필 카드(아바타·이름·역할·하는 일·AI·모델·강도). 카드를 누르면 봇 상세: 모델·추론 강도·사무실 지침 드롭다운, SOUL.md 편집, MEMORY.md 줄 지우기·고치기·더하기, 하단 저장 줄(바뀐 것만 저장, 「취소」, 저장하지 않고 나가면 경고), 하는 일·진행 중 항목·맡은 자동화·skills·연결된 서비스·도구(0.9.2에서 둘러보기를 뺌). 「Orca에서 열기 ↗」(0.7.0까지 「상세 설정 ↗」)는 그 봇의 Home 대화를 앞에 띄움. 「봇 추가」는 본뜰 봇의 설정으로 양식을 채우고, Orca에서 같은 이름으로 만든 봇에 「설정 복사」. 「자동화 n개 ›」에서 자동화 AI·모델·강도
 - 프로젝트: 두 줄 목록, 체크한 것을 「숨김」「숨김 해제」「삭제」(삭제는 Orca 등록 해제, 폴더와 파일은 그대로). 일하는 워커·열린 항목·자동화·고정·보호 목록이 있으면 막고 까닭을 보임
 - 워커: AI별 5시간·주간 사용률과 경고, 끝난 워커만 있던 워크스페이스 정리(워커 터미널을 놓고 상태를 `completed`로, 워크트리·파일은 지우지 않음)
 - 백업·복원: 봇·자동화·프로젝트·사무실 설정을 zip 파일 하나로 내보내고(`orcaboard-backup-<컴퓨터>-<YYYYMMDD-HHMM>.zip`, 0.8.7까지는 `hom-backup-<컴퓨터>-<YYYYMMDD-HHMM>/` 폴더), 다른 컴퓨터에서 해시 검사와 비교 뒤 고른 것만 적용. 적용 전 상태를 복구 지점으로 남김. 토큰·비밀번호·MCP env·headers 값·대화 기록·항목은 담지 않음. 경로 칸 아래 「찾아보기」로 폴더나 zip 파일을 고름(아래 「백업·복원 찾아보기」, 「백업 zip」)
@@ -203,13 +203,13 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 | 연결된 서비스(커넥터) | `bot list`의 `linked` | 읽기만 |
 | 도구 | `bot tools`, `bot tools add`·`rm` | 바꿈 |
 | skills | 봇 홈의 `skills/` | 읽기만 |
-| 둘러보기 | `bot look-around set`(지금 값을 읽는 명령 없음) | 바꾸기만 |
+| 둘러보기 | 0.9.2에서 뺌. `bot look-around`는 허용 목록에 없어 부를 수 없음. 봇에 이미 설정된 값은 그대로임 | 다루지 않음 |
 | 알림·권한·컴퓨터·오래됨 기간·공유·연결된 프로젝트·메모리 관리·요청할 수 있는 사람 | 공식 방법 없음 | 보이지 않음 |
 
 - 화면에 띄운 SOUL.md·MEMORY.md의 해시(`soulHash`, `memoryHash`)를 저장 요청에 함께 보냄. 지금 파일과 다르면 쓰지 않고 `changed`로 알림. 패널은 새로 읽은 글을 보이고 고친 SOUL.md 글은 「저장하지 못한 내 SOUL.md 글」 상자에 남김
 - 편집 글의 지침 구간이 지금 파일의 구간과 다르면 쓰지 않음
 - `forget`은 셸을 거치지 않고 인자 배열로 넘기며, 결과의 `forgot`이 true가 아니면 실패. 다른 방법으로 지운 줄은 Orca가 턴 끝에 되살림
-- 둘러보기·도구는 누르면 바로 적용함
+- 도구는 누르면 바로 적용함
 - 패널은 숨으면 닫혀(`whenHidden: close`) 저장하지 않은 편집을 storage의 `draft`에 둠. 다시 열 때 해시가 같으면 되살리고, 다르면 SOUL.md 글만 상자에 남김
 
 ### 카드의 워커 줄 0.8.0
@@ -258,7 +258,7 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - `src/tab.ts`: 대시보드를 Orca 내장 브라우저 탭으로 열고 앞으로 보이는 명령
 - `src/server.ts`: 대시보드를 내보내는 로컬 웹 서버. 토큰 확인, SSE 연결로 닫힘 감지
 - `src/office/`: 사무실 관리 탭의 worker(옛 HOM). `worker.ts`가 요청 처리와 타이머(사용량 1분, 미사용 1시간, 새 폴더 10분, 자동 내보내기 1시간), `import.ts`가 HOM 자료 가져오기, `profile.ts`가 guides.json. 두 쪽이 같은 이름을 쓰던 요청은 사무실 쪽을 `office.usage.read`, `office.avatar.read`로 바꿈
-- `src/update.ts`: 0.9.0 자동 업데이트. 켜고 60초 뒤와 6시간마다 `https://api.github.com/repos/leekh4232/hossam-orcaboard/releases/latest`를 읽음(User-Agent `hossam-orcaboard-updater`, 다른 값은 보내지 않음). `orca plugin list --json`에서 자기 설치(`findSelf`)의 key와 출처를 찾아 Git·카탈로그면 `orca plugin update <key> --json`을 분리된 자식 프로세스로 실행함. `--approve`는 넣지 않으며 exit 3(`approval_required`)이면 「승인 필요」로 알림. 폴더 설치는 안내만, 개발판은 하지 않음. 실패하면 같은 버전을 6·12·24·48시간 간격으로만 다시 시도. 바뀐 뒤 처음 켜질 때 알림
+- `src/update.ts`: 0.9.0 자동 업데이트. 0.9.2부터 켜고 60초 뒤 한 번(`start(true)`, 되풀이 타이머 없음)과 「업데이트 확인」 단추(`update.check` → `check(true)`)를 누를 때만 `https://api.github.com/repos/leekh4232/hossam-orcaboard/releases/latest`를 읽음(User-Agent `hossam-orcaboard-updater`, 다른 값은 보내지 않음). `orca plugin list --json`에서 자기 설치(`findSelf`)의 key와 출처를 찾아 Git·카탈로그면 `orca plugin update <key> --json`을 분리된 자식 프로세스로 실행함. `--approve`는 넣지 않으며 exit 3(`approval_required`)이면 「승인 필요」로 알림. 폴더 설치는 안내만, 개발판은 하지 않음. 실패하면 같은 버전은 6·12·24·48시간이 지난 뒤의 켤 때만 저절로 다시 시도하고, 누르면 바로 다시 시도. 바쁘면 30초마다 잠금만 다시 보며 GitHub에 다시 묻지 않고, 6시간(`BUSY_LIMIT_MS`)이 지나면 설치하지 않았다고 남김. 설치를 시작해 아직 새 버전으로 켜지지 않았으면(`pending`이 30분 안) 켤 때의 확인은 설치를 되풀이하지 않음. 자동 업데이트 설정을 꺼도 누르면 설치함. 같은 때 두 번 누르면 한 확인을 함께 기다림. 단추(`panel/appbar.js`의 `checkButton`)는 확인 중·설치 대기·설치 중에는 `aria-disabled`. 바뀐 뒤 처음 켜질 때 알림
 - `src/busy.ts`: 백업·복원·설정 쓰기·동기화가 진행 중인지 세는 카운터. 업데이트는 0이 될 때까지 미루고, 업데이트 중에는 새 쓰기를 거절함
 - `src/instance.ts`: 같은 컴퓨터에 설치가 둘(`local.`·`leekh4232.` 등) 켜졌을 때 `~/.orca/hossam-orcaboard/instance.json`을 먼저 잡은 쪽만 자동 업데이트·자동 내보내기·동기화를 맡음. 각 설치는 1분마다 `instances/<key>.json`을 적고, 3분 넘게 소식이 없으면 다른 설치가 이어받음. 두 패널 모두에 겹침 경고를 보임. 0.8.9 이하는 이 파일을 모름
 - `src/office/pairing.ts`: 말머리를 뺀 이름으로 봇 짝 추천(`recommendTarget`). 복구 대상 고르기와 동기화 봇 짝이 같이 씀

@@ -1,5 +1,6 @@
-// 자동 업데이트(0.9.0). 켤 때와 6시간마다 GitHub의 최신 릴리스를 확인하고, 새 버전이면 Orca 공식 명령
-// `orca plugin update <플러그인 key>`로 설치한다. 설치 폴더를 직접 덮어쓰지 않는다.
+// 자동 업데이트(0.9.0). 새 버전이면 Orca 공식 명령 `orca plugin update <플러그인 key>`로 설치한다. 설치 폴더를 직접 덮어쓰지 않는다.
+// - 0.9.2부터 GitHub의 최신 릴리스는 플러그인이 켜질 때(Orca 실행) 한 번과 주인이 「업데이트 확인」을 누를 때만 묻는다.
+//   0.9.0~0.9.1의 6시간마다 묻는 타이머는 없앴다
 // - 승인 지문(--approve)은 절대 넣지 않는다. 새 권한이 필요한 버전은 Orca가 approval_required로 거절하고 지금 버전을 그대로 둔다
 // - 설치 명령은 워커와 떨어진 프로세스(detached)로 띄운다. 설치가 끝나면 Orca가 이 워커를 새 버전으로 다시 켜는데,
 //   그때 명령이 함께 꺼지지 않게 하려는 것이다. 설치 자체는 Orca 본체가 내려받아 확인한 뒤 한 번에 바꾼다
@@ -16,7 +17,10 @@ import { findSelf, type ListedPlugin } from './tab'
 export const REPOSITORY = 'leekh4232/hossam-orcaboard'
 const LATEST_URL = `https://api.github.com/repos/${REPOSITORY}/releases/latest`
 export const STATE_KEY = 'update'
-export const CHECK_MS = 6 * 3_600_000
+/** 실패한 버전을 켤 때 저절로 다시 시도하기까지의 첫 간격(retryAfter). 0.9.1까지는 묻는 간격이기도 했음 */
+export const RETRY_BASE_MS = 6 * 3_600_000
+/** 작업이 끝나기를 이만큼 기다려도 끝나지 않으면 설치하지 않고 「업데이트 확인」을 누르라고 알린다 */
+export const BUSY_LIMIT_MS = 6 * 3_600_000
 /** 켠 직후에는 Orca와 다른 시작 작업이 바쁘므로 조금 뒤에 확인한다 */
 export const FIRST_CHECK_MS = 60_000
 /** 작업이 끝나기를 기다리며 다시 보는 간격 */
@@ -26,9 +30,9 @@ export const PENDING_STALE_MS = 30 * 60_000
 /** 설치했다는 답을 받고도 워커가 다시 켜지지 않으면 이만큼 뒤에 잠금을 푼다 */
 const RESTART_WAIT_MS = 2 * 60_000
 
-/** 실패한 같은 버전을 자동으로 다시 시도하기까지 기다리는 시간. 6시간, 12시간, 24시간, 그 뒤로는 48시간 */
+/** 실패한 같은 버전을 켤 때 저절로 다시 시도하기까지 기다리는 시간. 6시간, 12시간, 24시간, 그 뒤로는 48시간. 누르면 바로 다시 시도함 */
 export function retryAfter(count: number): number {
-  return Math.min(CHECK_MS * 2 ** Math.max(0, count - 1), 48 * 3_600_000)
+  return Math.min(RETRY_BASE_MS * 2 ** Math.max(0, count - 1), 48 * 3_600_000)
 }
 
 /** 'v0.10.2'·'0.9.0' 꼴의 버전 비교. a가 새것이면 양수. 숫자가 아닌 꼬리(-beta 등)는 무시한다 */
@@ -211,7 +215,7 @@ export function appInfo(manifest: { name: string; version: string }, state: Upda
       const f = state.latest ? state.failures[state.latest] : undefined
       const next = f ? new Date(f.at + retryAfter(f.count)) : null
       const when = next ? `${next.getMonth() + 1}월 ${next.getDate()}일 ${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}` : ''
-      detail = `${v(state.latest)} 설치에 실패해 지금 버전을 그대로 씁니다. ${state.message}${when ? ` ${when} 뒤에 다시 시도합니다. 누르면 지금 다시 시도합니다.` : ''}`
+      detail = `${v(state.latest)} 설치에 실패해 지금 버전을 그대로 씁니다. ${state.message}${when ? ` ${when} 뒤에 Orca를 켜면 다시 시도합니다.` : ''} 「업데이트 확인」을 누르면 지금 다시 시도합니다.`
       break
     }
     case 'waiting':
@@ -221,7 +225,7 @@ export function appInfo(manifest: { name: string; version: string }, state: Upda
       detail = `${v(state.latest)}을 설치하는 중입니다.`
       break
     case 'installed':
-      detail = `${v(state.latest)}을 설치했습니다. Orca가 새 버전으로 다시 켭니다.`
+      detail = `${v(state.latest)}을 설치했습니다. Orca가 새 버전으로 다시 켭니다.${state.message ? ` ${state.message}` : ''}`
       break
     case 'offline':
       detail = '최신 릴리스를 확인하지 못했습니다. 네트워크를 확인한 뒤 다시 눌러 주세요.'
@@ -260,6 +264,8 @@ export type UpdaterDeps = {
   post: (info: AppInfo) => void
   log: (message: string) => void
   sleep: (ms: number) => Promise<void>
+  /** 켤 때 한 번 확인할 때 쓰는 타이머(시험은 가짜 시계). 없으면 setTimeout */
+  later?: (run: () => void, ms: number) => () => void
   /** 같은 컴퓨터에 이 플러그인이 둘 켜졌을 때 자동 설치를 맡았는지와 알림(없으면 늘 맡음) */
   instance?: { active(): boolean; note(): string | null }
   /** 동기화 문제 한 줄 */
@@ -270,16 +276,22 @@ export type Updater = {
   info(): Promise<AppInfo>
   /** manual: 주인이 눌렀음. 실패·승인 필요로 쉬던 버전도 다시 시도함(승인 지문은 여전히 넣지 않음) */
   check(manual: boolean): Promise<AppInfo>
-  /** 켤 때 한 번: 지난 업데이트 결과를 정리하고 타이머를 켬 */
-  start(timers: boolean): Promise<void>
+  /** 켤 때 한 번: 지난 업데이트 결과를 정리하고, firstCheck면 조금 뒤 한 번만 확인함(되풀이하는 타이머는 없음) */
+  start(firstCheck: boolean): Promise<void>
   stop(): void
 }
 
 export function createUpdater(deps: UpdaterDeps): Updater {
   const { manifest } = deps
   let running: Promise<AppInfo> | null = null
-  let timers: ReturnType<typeof setInterval>[] = []
-  let firstTimer: ReturnType<typeof setTimeout> | null = null
+  let cancelFirst: (() => void) | null = null
+  const later =
+    deps.later ??
+    ((run: () => void, ms: number) => {
+      const timer = setTimeout(run, ms) as unknown as { unref?: () => void }
+      timer.unref?.()
+      return () => clearTimeout(timer as unknown as ReturnType<typeof setTimeout>)
+    })
 
   const load = async () => readState(await deps.storage.get(STATE_KEY))
   const save = async (state: UpdateState) => {
@@ -296,14 +308,21 @@ export function createUpdater(deps: UpdaterDeps): Updater {
   }
 
   async function install(state: UpdateState, latest: string, key: string) {
-    // 중간에 끊기면 안 되는 일이 끝날 때까지 기다린다. 기다리는 동안 다음 차례(6시간)가 오면 그쪽에 맡긴다
-    const until = deps.now() + CHECK_MS
+    // 중간에 끊기면 안 되는 일이 끝날 때까지 기다린다. 기다리는 동안 GitHub에 다시 묻지 않고 잠금만 다시 본다.
+    // 6시간이 지나도 끝나지 않으면 설치하지 않고 그렇다고 알린다(다음 확인은 켤 때나 누를 때)
+    const until = deps.now() + BUSY_LIMIT_MS
     while (!deps.busy.lock()) {
       if (state.status !== 'waiting') {
         state.status = 'waiting'
+        state.message = ''
         await save(state)
       }
-      if (deps.now() >= until) return
+      if (deps.now() >= until) {
+        state.status = 'available'
+        state.message = '백업·복원 같은 작업이 끝나지 않아 설치하지 않았습니다. 작업이 끝난 뒤 「업데이트 확인」을 누르면 설치합니다.'
+        await save(state)
+        return
+      }
       await deps.sleep(BUSY_WAIT_MS)
     }
     state.status = 'installing'
@@ -390,9 +409,14 @@ export function createUpdater(deps: UpdaterDeps): Updater {
       state.status = 'available'
       state.message = '설치 출처를 알 수 없어 자동으로 설치하지 않았습니다.'
       await tell(state.message)
-    } else if (!auto) {
+    } else if (!manual && state.pending?.to === target && deps.now() - state.pending.at < PENDING_STALE_MS) {
+      // 설치를 시작했는데 아직 새 버전으로 켜지지 않았다(다시 켜지는 중). 켤 때의 확인이 설치를 되풀이하지 않게 한다
+      state.status = 'installed'
+      state.message = '아직 새 버전으로 다시 켜지지 않아 설치를 되풀이하지 않았습니다.'
+    } else if (!auto && !manual) {
+      // 0.9.2: 자동 업데이트를 꺼 두어도 「업데이트 확인」을 누르면 설치한다
       state.status = 'available'
-      await tell(`자동 업데이트가 꺼져 있습니다. 터미널에서 orca plugin update ${found.pluginKey}로 올릴 수 있습니다.`)
+      await tell(`자동 업데이트가 꺼져 있습니다. 「업데이트 확인」을 누르거나 터미널에서 orca plugin update ${found.pluginKey}로 올릴 수 있습니다.`)
     } else if (!manual && deps.instance && !deps.instance.active()) {
       // 다른 설치가 자동 작업을 맡고 있으면 이쪽은 스스로 설치하지 않는다(직접 누르면 설치함)
       state.status = 'available'
@@ -448,22 +472,18 @@ export function createUpdater(deps: UpdaterDeps): Updater {
   return {
     info,
     check,
-    async start(withTimers) {
+    async start(firstCheck) {
       try {
         await settle()
       } catch (error) {
         deps.log(`업데이트 상태 정리 실패: ${error}`)
       }
-      if (!withTimers) return
-      const tick = () => void check(false).catch((error) => deps.log(`업데이트 확인 실패: ${error}`))
-      firstTimer = setTimeout(tick, FIRST_CHECK_MS)
-      timers = [setInterval(tick, CHECK_MS)]
+      if (!firstCheck || cancelFirst) return
+      // 켜질 때 한 번만 묻는다. 그 뒤로는 「업데이트 확인」을 누를 때만 묻는다
+      cancelFirst = later(() => void check(false).catch((error) => deps.log(`업데이트 확인 실패: ${error}`)), FIRST_CHECK_MS)
     },
     stop() {
-      if (firstTimer) clearTimeout(firstTimer)
-      for (const t of timers) clearInterval(t)
-      timers = []
-      firstTimer = null
+      cancelFirst?.()
     }
   }
 }

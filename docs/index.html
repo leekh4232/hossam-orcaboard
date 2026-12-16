@@ -312,7 +312,7 @@
             <li>동시 워커 경고 기준(기본 0, 제한 없음)</li>
             <li>미사용 판정 시간(기본 24시간)과 자동 등록 해제·새 폴더 자동 등록(기본 꺼짐)</li>
             <li>보호 목록, 백업 폴더, 자동 내보내기 주기(기본 0, 꺼짐)</li>
-            <li>자동 업데이트(기본 켜짐). 끄면 새 버전을 알리기만 함</li>
+            <li>자동 업데이트(기본 켜짐). 끄면 켤 때 새 버전을 알리기만 하고, 「업데이트 확인」을 누를 때만 설치함</li>
           </ul>
         </div>
       </div>
@@ -324,13 +324,13 @@
             <li><b>드롭다운 셋</b>모델, 추론 강도, 사무실 지침(팀장·비서실장·빼기). 지금 값에 ✓가 붙습니다.</li>
             <li><b>SOUL.md</b>봇의 지침 글을 고칩니다. 사무실 지침 구간은 점선 상자에 읽기 전용으로 보이고 드롭다운으로만 바뀝니다.</li>
             <li><b>MEMORY.md</b>줄마다 고치기·지우기를 하고 아래 칸에 더할 줄을 적습니다. 지우기는 되돌리지 못합니다.</li>
-            <li><b>아래 표</b>하는 일, 진행 중 항목, 맡은 자동화, skills, 연결된 서비스, 봇 자신의 도구, 둘러보기입니다.</li>
+            <li><b>아래 표</b>하는 일, 진행 중 항목, 맡은 자동화, skills, 연결된 서비스, 봇 자신의 도구입니다. 둘러보기는 0.9.2부터 Orca의 봇 설정에서 바꿉니다.</li>
             <li><b>변경 저장</b>바꾼 것이 있으면 아래에 저장 줄이 붙습니다. 화면에 띄운 뒤 파일이 밖에서 바뀌었으면 덮어쓰지 않습니다.</li>
           </ul>
         </div>
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="assets/bot-dark.webp">
-          <img class="shot" src="assets/bot-light.webp" width="800" height="3370" loading="lazy" alt="봇 상세. 모델, 추론 강도, 사무실 지침 드롭다운 아래에 SOUL.md 편집 칸과 읽기 전용인 사무실 지침 구간, MEMORY.md 줄 목록, 하는 일·진행 중 항목·맡은 자동화·skills·연결된 서비스·도구·둘러보기가 있음">
+          <img class="shot" src="assets/bot-light.webp" width="800" height="3370" loading="lazy" alt="봇 상세. 모델, 추론 강도, 사무실 지침 드롭다운 아래에 SOUL.md 편집 칸과 읽기 전용인 사무실 지침 구간, MEMORY.md 줄 목록, 하는 일·진행 중 항목·맡은 자동화·skills·연결된 서비스·도구가 있음">
         </picture>
       </div>
     </div>
@@ -427,7 +427,7 @@
       </div>
       <div class="upgrade">
         <h3>자동 업데이트</h3>
-        <p>0.9.0부터 켤 때와 6시간마다 GitHub 최신 릴리스를 확인하고 <code>orca plugin update</code>로 스스로 올립니다. 새 권한이 필요한 버전은 설치하지 않고 알리며, 승인은 직접 합니다. 0.8.9 이하는 한 번 직접 <code>orca plugin update leekh4232.hossam-orcaboard</code>를 실행합니다. 폴더(<code>local.</code>)로 설치했으면 <code>orca plugin disable local.hossam-orcaboard</code>, 위 설치 명령, 새 패널 확인, <code>orca plugin uninstall local.hossam-orcaboard</code> 순서로 바꿉니다. 자료 폴더와 설정은 이어집니다.</p>
+        <p>0.9.0부터 <code>orca plugin update</code>로 스스로 올립니다. 0.9.2부터 GitHub 최신 릴리스는 Orca를 켤 때 한 번과 오른쪽 위 「업데이트 확인」을 누를 때만 확인하고, 누르면 새 버전을 바로 설치합니다. 새 권한이 필요한 버전은 설치하지 않고 알리며, 승인은 직접 합니다. 0.8.9 이하는 한 번 직접 <code>orca plugin update leekh4232.hossam-orcaboard</code>를 실행합니다. 폴더(<code>local.</code>)로 설치했으면 <code>orca plugin disable local.hossam-orcaboard</code>, 위 설치 명령, 새 패널 확인, <code>orca plugin uninstall local.hossam-orcaboard</code> 순서로 바꿉니다. 자료 폴더와 설정은 이어집니다.</p>
       </div>
       <div class="upgrade">
         <h3>0.8.9로 올릴 때</h3>

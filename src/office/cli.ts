@@ -31,7 +31,7 @@ const READ_ONLY_EXACT = new Set(['bot tools', 'google status', 'mcp list', 'stat
 /** 기록을 남기고 되돌릴 수 있는 쓰기 명령 */
 export const WRITE_COMMANDS = ['repo hide', 'repo unhide', 'plugin open'] as const
 
-export type Purpose = 'avatar' | 'unregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory' | 'cleanup' | 'open-bot' | 'look-around' | 'tools' | 'sync'
+export type Purpose = 'avatar' | 'unregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory' | 'cleanup' | 'open-bot' | 'tools' | 'sync'
 
 /**
  * 정해진 적용 경로에서만 여는 쓰기 명령과, 그 경로에서 받는 인자.
@@ -55,8 +55,6 @@ export const GUARDED_COMMANDS: Record<string, { purposes: Purpose[]; flags: stri
   'drive read': { purposes: ['sync'], flags: ['--download', '--out'] },
   'drive mkdir': { purposes: ['sync'], flags: ['--in'] },
   'drive upload': { purposes: ['sync'], flags: ['--folder'] },
-  // 0.8.0 봇 상세의 둘러보기 바꾸기
-  'bot look-around': { purposes: ['look-around'], flags: ['--bot', '--on', '--off', '--every', '--weekdays-only', '--every-day', '--focus'] },
   // 0.3.0 워커 정리: 끝난 워커 터미널 해제와 워크스페이스 상태 바꾸기(파일은 그대로)
   'orchestration worker-release': { purposes: ['cleanup'], flags: ['--dispatch'] },
   'worktree set': { purposes: ['cleanup'], flags: ['--worktree', '--workspace-status'] },
@@ -79,11 +77,10 @@ const PURPOSE_LABEL: Record<string, string> = {
   'automations edit': '자동화 AI 적용',
   'automations create': '백업 복원(꺼진 자동화 만들기)',
   'bot memory': '복원 되돌리기나 봇 상세의 MEMORY.md 줄 지우기',
-  'bot look-around': '봇 상세의 둘러보기 바꾸기',
   'orchestration worker-release': '워커 정리',
   'worktree set': '워커 정리',
   'bot chats': '봇 화면 열기',
-  'plugin logs': '원격 봇 그림 읽기',
+  'plugin logs': '원격 봇 그림·사용량 읽기',
   'drive list': '동기화(Google Drive)',
   'drive read': '동기화(Google Drive)',
   'drive mkdir': '동기화(Google Drive)',
@@ -122,9 +119,8 @@ export function refusal(args: readonly string[], context: RunContext = {}): stri
     }
     if (command === 'bot chats' && args[2] !== undefined && args[2] !== 'open' && !args[2].startsWith('--')) return '허용 목록에 없는 명령입니다: orca bot chats ' + args[2]
     if (command === 'plugin logs' && (ownPluginKey === null || args[2] !== ownPluginKey)) return '이 플러그인 자신의 기록만 읽을 수 있습니다: orca plugin logs ' + (args[2] ?? '')
-    if (command === 'plugin logs' && !(args.length === 3 || (args.length === 5 && args[3] === '--environment'))) return '원격 봇 그림 읽기는 --environment 하나만 받습니다.'
+    if (command === 'plugin logs' && !(args.length === 3 || (args.length === 5 && args[3] === '--environment'))) return '원격 봇 그림·사용량 읽기는 --environment 하나만 받습니다.'
     if (command === 'bot memory' && args[2] !== 'forget') return '허용 목록에 없는 명령입니다: orca bot memory ' + (args[2] ?? '')
-    if (command === 'bot look-around' && args[2] !== 'set') return '허용 목록에 없는 명령입니다: orca bot look-around ' + (args[2] ?? '')
     if (command === 'project setup-delete' && context.verified !== true) {
       return '0단계 검증 통과 표시가 없어 등록 해제를 할 수 없습니다.'
     }

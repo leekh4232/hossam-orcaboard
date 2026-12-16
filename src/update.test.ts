@@ -4,8 +4,10 @@ import { createBusy } from './busy'
 import {
   appInfo,
   compareVersions,
+  BUSY_LIMIT_MS,
   createUpdater,
   emptyState,
+  FIRST_CHECK_MS,
   installedKey,
   installOf,
   parseRun,
@@ -73,7 +75,7 @@ type Harness = ReturnType<typeof harness>
 function harness(options: { install?: Install; latest?: string | null | Error; auto?: boolean; runs?: UpdateRun[]; state?: Partial<UpdateState>; version?: string; instance?: { active(): boolean; note(): string | null } } = {}) {
   const store = new Map<string, unknown>()
   if (options.state) store.set(STATE_KEY, { ...emptyState(), ...options.state })
-  const calls = { spawn: [] as string[], notify: [] as string[], posts: 0, sleeps: 0, records: [] as string[] }
+  const calls = { spawn: [] as string[], notify: [] as string[], posts: 0, sleeps: 0, records: [] as string[], fetches: 0, timers: [] as { run: () => void; ms: number }[] }
   const runs = [...(options.runs ?? [{ code: 0, text: JSON.stringify({ ok: true, result: { version: '0.9.1' } }) }])]
   let now = 1_000_000
   const busy = createBusy()
@@ -93,6 +95,7 @@ function harness(options: { install?: Install; latest?: string | null | Error; a
     autoEnabled: async () => options.auto ?? true,
     now: () => now,
     fetchLatest: async () => {
+      calls.fetches++
       if (h.latest instanceof Error) throw h.latest
       return h.latest
     },
@@ -110,7 +113,12 @@ function harness(options: { install?: Install; latest?: string | null | Error; a
       now += ms
       h.onSleep?.()
     },
-    instance: options.instance
+    instance: options.instance,
+    // 가짜 시계: 걸어 둔 타이머를 기록만 하고, 시험이 직접 부른다
+    later: (run, ms) => {
+      calls.timers.push({ run, ms })
+      return () => undefined
+    }
   })
   return h
 }
@@ -288,4 +296,91 @@ test('같은 컴퓨터의 다른 설치가 자동 작업을 맡으면 스스로 
   const manual = await h.updater.check(true)
   assert.equal(spawned(h), 1)
   assert.equal(manual.status, 'installed')
+})
+
+// ── 0.9.2 새 버전 확인은 켤 때 한 번과 「업데이트 확인」을 누를 때만 ──
+
+test('0.9.2 켤 때 한 번만 묻고, 시간이 지나도 다시 묻지 않는다', async () => {
+  const h = harness({ latest: 'v0.9.0' })
+  await h.updater.start(true)
+  assert.deepEqual(h.calls.timers.map(({ ms }) => ms), [FIRST_CHECK_MS])
+  assert.equal(h.calls.fetches, 0)
+  h.calls.timers[0].run()
+  await h.updater.check(false)
+  assert.equal(h.calls.fetches, 1)
+  // 며칠이 지나도 되풀이하는 타이머가 없다. 같은 실행에서 start를 또 불러도 다시 걸지 않는다
+  h.tick(7 * 24 * 3_600_000)
+  await h.updater.start(true)
+  assert.equal(h.calls.timers.length, 1)
+  assert.equal(h.calls.fetches, 1)
+  // 시험 화면처럼 start(false)면 묻지 않는다
+  const quiet = harness()
+  await quiet.updater.start(false)
+  assert.equal(quiet.calls.timers.length, 0)
+})
+
+test('0.9.2 「업데이트 확인」을 누르면 묻고, 새 버전이면 다시 묻지 않고 바로 설치한다', async () => {
+  const latest = harness({ latest: 'v0.9.0' })
+  assert.equal((await latest.updater.check(true)).label, '최신')
+  assert.equal(latest.calls.fetches, 1)
+  const h = harness()
+  const info = await h.updater.check(true)
+  assert.equal(h.calls.fetches, 1)
+  assert.deepEqual(h.calls.spawn, ['plugin update leekh4232.hossam-orcaboard --json'])
+  assert.equal(info.status, 'installed')
+  assert.match(info.detail, /v0\.9\.1을 설치했습니다/)
+  // 자동 업데이트를 꺼 두어도 누르면 설치한다
+  const off = harness({ auto: false })
+  assert.equal((await off.updater.check(true)).status, 'installed')
+  assert.equal(spawned(off), 1)
+})
+
+test('0.9.2 누른 결과: 승인 필요는 까닭과 승인 방법을, 실패는 까닭을 적고 지금 버전을 둔다', async () => {
+  const approval = harness({ runs: [{ code: 3, text: JSON.stringify({ ok: false, error: { code: 'approval_required', message: 'x' } }) }] })
+  const asked = await approval.updater.check(true)
+  assert.equal(asked.label, '승인 필요')
+  assert.match(asked.detail, /새 권한이 필요해 설치하지 않았습니다/)
+  assert.match(asked.detail, /orca plugin update leekh4232\.hossam-orcaboard/)
+  assert.ok(!approval.calls.spawn.join(' ').includes('--approve'))
+  const failed = harness({ runs: [{ code: 1, text: JSON.stringify({ ok: false, error: { message: 'network down' } }) }] })
+  const info = await failed.updater.check(true)
+  assert.equal(info.label, '실패')
+  assert.match(info.detail, /network down/)
+  assert.match(info.detail, /「업데이트 확인」을 누르면 지금 다시 시도합니다/)
+  assert.equal(failed.busy.locked(), false)
+})
+
+test('0.9.2 두 번 눌러도 한 번만 묻고 한 번만 설치한다', async () => {
+  const h = harness()
+  const [a, b] = await Promise.all([h.updater.check(true), h.updater.check(true)])
+  assert.equal(h.calls.fetches, 1)
+  assert.equal(spawned(h), 1)
+  assert.equal(a.status, 'installed')
+  assert.equal(b.status, 'installed')
+})
+
+test('0.9.2 스스로 업데이트해 다시 켜지는 중이면 켤 때의 확인이 설치를 되풀이하지 않는다', async () => {
+  const h = harness({ state: { ran: '0.9.0', pending: { from: '0.9.0', to: '0.9.1', at: 1_000_000 - 60_000 }, status: 'installed', latest: '0.9.1' } })
+  await h.updater.start(true)
+  h.calls.timers[0].run()
+  const info = await h.updater.check(false)
+  assert.equal(spawned(h), 0)
+  assert.equal(info.status, 'installed')
+  // 새 버전으로 켜진 뒤의 확인은 최신으로 끝난다
+  const after = harness({ version: '0.9.1', state: { ran: '0.9.0', pending: { from: '0.9.0', to: '0.9.1', at: 1_000_000 - 60_000 }, status: 'installed', latest: '0.9.1' } })
+  await after.updater.start(true)
+  assert.equal((await after.updater.check(false)).label, '최신')
+  assert.equal(spawned(after), 0)
+})
+
+test('0.9.2 바쁠 때는 GitHub에 다시 묻지 않고 기다리며, 끝내 끝나지 않으면 설치하지 않았다고 알린다', async () => {
+  const h = harness()
+  const job = h.busy.run(() => new Promise<void>(() => undefined))
+  void job
+  const info = await h.updater.check(false)
+  assert.equal(h.calls.fetches, 1)
+  assert.equal(spawned(h), 0)
+  assert.ok(h.calls.sleeps >= BUSY_LIMIT_MS / 30_000)
+  assert.equal(info.status, 'available')
+  assert.match(info.detail, /작업이 끝나지 않아 설치하지 않았습니다/)
 })

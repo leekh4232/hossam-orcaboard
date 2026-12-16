@@ -107,9 +107,8 @@ export type JournalAction =
   | 'worker-cleanup'
   | 'worker-cleanup-undo'
   | 'bot-copy'
-  /** 봇 상세의 MEMORY.md 줄 더하기·지우기, 둘러보기, 봇 도구(0.8.0). 되돌리기는 하지 않는다 */
+  /** 봇 상세의 MEMORY.md 줄 더하기·지우기, 봇 도구(0.8.0). 되돌리기는 하지 않는다. 0.9.2에서 둘러보기를 뺌 */
   | 'memory-edit'
-  | 'look-around'
   | 'tool-add'
   | 'tool-rm'
   /** 0.8.9 켤 때 한 번: SOUL.md 구간 표시를 새 표시로(change는 soul, 되돌리지 않음), 자료 폴더 옮김 */
@@ -383,16 +382,6 @@ export type BotSave = {
   memoryHash?: string
 }
 
-/** 둘러보기 바꾸기. null은 바꾸지 않음. 지금 값을 읽는 공식 명령이 없어 화면은 지금 값을 보이지 않는다 */
-export type LookAround = {
-  bot: string
-  on: boolean | null
-  every: 'every-4h' | 'every-2h' | 'twice-daily' | 'mornings' | null
-  weekdaysOnly: boolean | null
-  /** 볼 것. 빈 글이면 지움(무엇이든 주인을 기다리는 것을 봄) */
-  focus: string | null
-}
-
 /**
  * 저장 결과. detail은 저장 뒤 상세(저장한 값이 바로 보이게 settleLaunches를 거침). 읽지 못하면 null.
  * failed: 실패한 쪽(model = 모델·강도, soul = SOUL.md·지침, memory = MEMORY.md). 패널은 이 쪽만 저장 전 값으로 되돌림.
@@ -452,8 +441,6 @@ declare module 'orca' {
     'bot.save': { input: BotSave; output: BotSaveResult }
     /** 「Orca에서 열기」: Orca에 봇 설정 화면 주소가 없어 그 봇의 Home 대화를 Orca 창 앞에 띄움 */
     'bot.open': { input: { bot: string }; output: Outcome }
-    /** 둘러보기 바꾸기(orca bot look-around set). 바로 적용하고 기록에 남긴다 */
-    'bot.lookAround': { input: LookAround; output: Outcome }
     /** 봇 자신의 도구 더하기(orca bot tools add)와 빼기(orca bot tools rm). 바로 적용하고 기록에 남긴다 */
     'bot.tools.add': { input: { bot: string; source: string; name: string | null }; output: Outcome }
     'bot.tools.rm': { input: { bot: string; name: string }; output: Outcome }

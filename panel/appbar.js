@@ -1,5 +1,7 @@
 // @ts-check
 // 오른쪽 위 이름·버전과 자동 업데이트 상태(0.9.0). 작업 현황 패널(사무실 관리 탭 포함)과 대시보드가 함께 쓴다.
+// 0.9.2: 상태 옆 「업데이트 확인」 단추. 누르면 새 버전을 묻고, 있으면 다시 묻지 않고 바로 설치한다(이 컴퓨터의 플러그인만).
+// 상태를 누르면 설명만 펼치고 닫는다.
 // 이름과 버전은 worker가 매니페스트(orca-plugin.json)에서 읽어 보낸 값이다. 여기에는 버전 숫자를 적지 않는다.
 /** @typedef {import('../src/update').AppInfo} AppInfo */
 
@@ -19,15 +21,30 @@ export function appBarText(info) {
     version,
     label: info.label,
     tone: toneOf(info.status),
-    title: `${info.name} ${version} · ${info.label}. ${info.detail} 누르면 지금 확인합니다.`
+    title: `${info.name} ${version} · ${info.label}. ${info.detail}`
   }
 }
 
+/** 확인이나 설치가 도는 동안의 상태. 이때는 단추를 다시 누를 수 없다 */
+const BUSY = ['checking', 'waiting', 'installing']
+
 /**
- * 줄을 그린다. 상태를 누르면 지금 확인하고 설명을 펼친다.
+ * 「업데이트 확인」 단추의 글과 누를 수 있는지. 도는 동안에는 누를 수 없다.
+ * 설치 대기·설치 중은 옆 상태 글이 이미 적으므로 단추 글은 그대로 두고 흐리게만 한다
+ * @param {AppInfo} info @param {boolean} checking 이 화면에서 눌러 결과를 기다리는 중
+ * @returns {{ text: string, disabled: boolean }}
+ */
+export function checkButton(info, checking) {
+  if (BUSY.includes(info.status) && info.status !== 'checking') return { text: '업데이트 확인', disabled: true }
+  if (checking || info.status === 'checking') return { text: '확인 중', disabled: true }
+  return { text: '업데이트 확인', disabled: false }
+}
+
+/**
+ * 줄을 그린다. 상태를 누르면 설명을 펼치거나 닫고, 「업데이트 확인」을 누르면 지금 확인한다.
  * @param {HTMLElement} box
  * @param {AppInfo | null} info
- * @param {{ open: boolean, checking: boolean, onCheck: () => void, onClose: () => void }} on
+ * @param {{ open: boolean, checking: boolean, onCheck: () => void, onToggle: () => void, onClose: () => void }} on
  */
 export function drawAppBar(box, info, on) {
   if (!info) {
@@ -46,12 +63,21 @@ export function drawAppBar(box, info, on) {
   const name = make('span', 'app-name', text.name)
   name.title = text.name
   const version = make('span', 'app-version', text.version)
-  const state = /** @type {HTMLButtonElement} */ (make('button', `app-state ${text.tone}`, on.checking ? '확인 중' : text.label))
+  const state = /** @type {HTMLButtonElement} */ (make('button', `app-state ${text.tone}`, text.label))
   state.type = 'button'
   state.title = text.title
   state.setAttribute('aria-expanded', String(on.open))
-  state.addEventListener('click', on.onCheck)
-  row.append(name, version, state)
+  state.addEventListener('click', on.onToggle)
+  const look = checkButton(info, on.checking)
+  const check = /** @type {HTMLButtonElement} */ (make('button', 'app-check', look.text))
+  check.type = 'button'
+  check.title = '새 버전을 확인하고, 있으면 바로 설치합니다(이 컴퓨터의 플러그인만)'
+  // disabled는 키보드 초점을 잃게 하므로 aria-disabled로 막는다
+  if (look.disabled) check.setAttribute('aria-disabled', 'true')
+  check.addEventListener('click', () => {
+    if (!look.disabled) on.onCheck()
+  })
+  row.append(name, version, state, check)
   const nodes = [row]
   // 같은 컴퓨터에 이 플러그인이 둘 켜져 있으면 늘 한 줄로 알림
   if (info.duplicate) nodes.push(make('p', 'app-warn', info.duplicate))
@@ -90,13 +116,17 @@ export function startAppBar(box, ask) {
   let info = null
   let open = false
   let checking = false
-  const draw = () => drawAppBar(box, info, { open, checking, onCheck: check, onClose })
+  const draw = () => drawAppBar(box, info, { open, checking, onCheck: check, onToggle, onClose })
   const onClose = () => {
     open = false
     draw()
   }
+  const onToggle = () => {
+    open = !open
+    draw()
+  }
   async function check() {
-    if (checking) return
+    if (checking || (info && checkButton(info, false).disabled)) return
     open = true
     checking = true
     draw()

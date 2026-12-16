@@ -47,7 +47,6 @@ import type {
   BackupInfo,
   BotDetail,
   BotSaveResult,
-  LookAround,
   BotForm,
   ChangePlan,
   CleanupRow,
@@ -167,7 +166,6 @@ export const WRITE_HANDLERS = new Set([
   'changes.apply',
   'soul.apply',
   'bot.save',
-  'bot.lookAround',
   'bot.tools.add',
   'bot.tools.rm',
   'bot.copy',
@@ -845,34 +843,22 @@ export function activateWith(deps: Deps) {
       return { outcome: { name: label, ok: entry.ok, message: entry.message }, changed: changedOutside }
     }
 
-    // 둘러보기 바꾸기(orca bot look-around set). 지금 값을 읽는 공식 명령이 없어 고른 것만 넘긴다
-    orca.panels.handle('bot.lookAround', async ({ bot: name, on, every, weekdaysOnly, focus }: LookAround) => {
-      await botByName(name)
-      const args = ['bot', 'look-around', 'set', '--bot', name]
-      if (on !== null) args.push(on ? '--on' : '--off')
-      if (every !== null) args.push('--every', every)
-      if (weekdaysOnly !== null) args.push(weekdaysOnly ? '--weekdays-only' : '--every-day')
-      if (focus !== null) args.push('--focus', focus.trim())
-      return simpleBotWrite('look-around', name, `${name} · 둘러보기`, args, 'look-around', '둘러보기를 바꿨습니다. 지금 값은 Orca의 봇 설정에서 확인하세요.', args.length === 5)
-    })
-
     orca.panels.handle('bot.tools.add', async ({ bot: name, source, name: toolName }) => {
       await botByName(name)
       const src = source.trim()
       if (!src) throw new Error('더할 도구의 주소나 명령을 적어 주세요.')
       const args = ['bot', 'tools', 'add', src, '--bot', name]
       if (toolName && toolName.trim()) args.push('--name', toolName.trim())
-      return simpleBotWrite('tool-add', name, `${name} · 도구`, args, 'tools', `도구를 더했습니다: ${toolName?.trim() || src}`, false)
+      return simpleBotWrite('tool-add', name, `${name} · 도구`, args, 'tools', `도구를 더했습니다: ${toolName?.trim() || src}`)
     })
 
     orca.panels.handle('bot.tools.rm', async ({ bot: name, name: toolName }) => {
       await botByName(name)
-      return simpleBotWrite('tool-rm', name, `${name} · 도구`, ['bot', 'tools', 'rm', toolName, '--bot', name], 'tools', `도구를 뺐습니다: ${toolName}`, false)
+      return simpleBotWrite('tool-rm', name, `${name} · 도구`, ['bot', 'tools', 'rm', toolName, '--bot', name], 'tools', `도구를 뺐습니다: ${toolName}`)
     })
 
     /** Orca 명령 하나로 끝나는 봇 설정 쓰기. 되돌리기 없이 기록만 남김 */
-    const simpleBotWrite = async (action: JournalAction, name: string, label: string, args: string[], purpose: 'look-around' | 'tools', message: string, empty: boolean): Promise<Outcome> => {
-      if (empty) return { name: label, ok: true, message: '바꿀 것이 없습니다.' }
+    const simpleBotWrite = async (action: JournalAction, name: string, label: string, args: string[], purpose: 'tools', message: string): Promise<Outcome> => {
       const entry = baseSoulEntry(action, name, null)
       try {
         await deps.run(args, { purpose })
