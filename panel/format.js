@@ -81,6 +81,25 @@ export function sentText({ queued, opened, note, computer }) {
   return opened ? how : `${how} 대화는 열지 못했습니다. (${note})`
 }
 
+/** 0.9.11 종료 단추 이름. 둘이 한눈에 갈리게 「완료」·「취소」를 앞에 둔다 */
+export const STOP_LABELS = /** @type {const} */ ({ done: '완료로 종료', canceled: '취소로 종료' })
+
+/**
+ * 0.9.11 「완료로 종료」·「취소로 종료」를 둘 카드인지. 열린 항목 카드이고 봇을 알아 답글을 보낼 수 있어야 한다.
+ * 항목 없는 대화 카드(닫을 항목이 없음), 끝낸 작업, 항목은 닫히고 실행 항목만 남은 대표 카드에는 두지 않는다
+ * @param {{ id: string, status?: string, replyBlocked?: string | null, closed?: boolean }} task
+ */
+export function canStop(task) {
+  const open = ['planned', 'in_progress', 'waiting', 'needs_you'].includes(task.status ?? '')
+  return open && !task.id.startsWith('chat:') && !task.replyBlocked && !task.closed
+}
+
+/** 0.9.11 종료 요청을 마친 뒤의 알림. 한 일만 적고 항목이 닫혔다고 쓰지 않는다 @param {{ stopped: number, queued: boolean }} result */
+export function stoppedText({ stopped, queued }) {
+  const asked = `봇에게 종료 요청 보냄${queued ? '(대화가 하던 일을 마친 뒤 읽음)' : ''}. 항목은 봇이 닫습니다`
+  return stopped ? `워커 ${stopped}개 멈춤, ${asked}` : asked
+}
+
 /**
  * 답글 글 칸의 키. 메인 채팅 입력 칸처럼 Enter는 보내기, Shift+Enter는 줄바꿈, Esc는 취소.
  * 한글 조합 중의 Enter(isComposing, keyCode 229)는 조합을 끝내는 키라 보내지 않는다

@@ -1,6 +1,8 @@
 // @ts-check
 import { assert, test } from 'orca/testing'
 import {
+  canStop,
+  stoppedText,
   numbered,
   replyKey,
   holdCards,
@@ -539,4 +541,19 @@ test('답글 글 칸에 쓰는 동안만 카드 목록을 다시 그리지 않�
   assert.equal(holdCards({ action: 'reply', task: 't1' }, open, null), false)
   assert.equal(holdCards({}, open, null), false)
   assert.equal(holdCards(null, open, null), false)
+})
+
+test('0.9.11 종료 단추는 봇을 아는 열린 항목 카드에만 둔다', () => {
+  for (const status of ['planned', 'in_progress', 'waiting', 'needs_you']) {
+    assert.equal(canStop({ id: 'u1', status, replyBlocked: null, closed: false }), true)
+  }
+  assert.equal(canStop({ id: 'u1', status: 'done', replyBlocked: null }), false)
+  assert.equal(canStop({ id: 'chat:c1', replyBlocked: null }), false)
+  assert.equal(canStop({ id: 'u1', status: 'in_progress', replyBlocked: '윈도우의 Orca에서 답하세요' }), false)
+  assert.equal(canStop({ id: 'u1', status: 'in_progress', replyBlocked: null, closed: true }), false)
+})
+
+test('0.9.11 종료 알림은 한 일만 적고 항목이 닫혔다고 쓰지 않는다', () => {
+  assert.equal(stoppedText({ stopped: 2, queued: false }), '워커 2개 멈춤, 봇에게 종료 요청 보냄. 항목은 봇이 닫습니다')
+  assert.equal(stoppedText({ stopped: 0, queued: true }), '봇에게 종료 요청 보냄(대화가 하던 일을 마친 뒤 읽음). 항목은 봇이 닫습니다')
 })

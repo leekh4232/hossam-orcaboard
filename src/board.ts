@@ -378,6 +378,21 @@ function openTask(
   }
 }
 
+/** 한 컴퓨터에서 지금 일하는 워커의 dispatch id와 worker-list의 agent. 종료 단추(src/stop.ts)도 쓴다 */
+export async function readLive(runOrca: RunOrca, on: string[], signal?: AbortSignal) {
+  const live = new Map<string, string | null>()
+  let cursor: string | null | undefined
+  do {
+    const more = cursor ? ['--cursor', cursor] : []
+    const page = (await runOrca(['orchestration', 'worker-list', ...more, ...on], signal)) as Workers
+    for (const { dispatchId, liveness, agent } of page.workers) {
+      if (liveness === 'live') live.set(dispatchId, agent ?? null)
+    }
+    cursor = page.nextCursor
+  } while (cursor)
+  return live
+}
+
 /**
  * 작업을 맡은 봇의 대화를 Orca 가운데 화면에 연다. 항목을 만든 대화를 모르면 그 봇의 홈 대화를 연다.
  * 패널은 화면에 보낸 id만 보낸다. 명령에 넣는 값은 모두 마지막으로 읽은 자료에서 꺼낸다.
@@ -470,21 +485,6 @@ export function createBoardReader(
       if (signal?.aborted) throw error
       return none
     }
-  }
-
-  /** 한 컴퓨터에서 지금 일하는 워커의 dispatch id와 worker-list의 agent */
-  async function readLive(on: string[], signal?: AbortSignal) {
-    const live = new Map<string, string | null>()
-    let cursor: string | null | undefined
-    do {
-      const more = cursor ? ['--cursor', cursor] : []
-      const page = (await runOrca(['orchestration', 'worker-list', ...more, ...on], signal)) as Workers
-      for (const { dispatchId, liveness, agent } of page.workers) {
-        if (liveness === 'live') live.set(dispatchId, agent ?? null)
-      }
-      cursor = page.nextCursor
-    } while (cursor)
-    return live
   }
 
   /** 일하는 워커의 AI. 읽지 못한 워커는 null */
@@ -623,7 +623,7 @@ export function createBoardReader(
       const refs = items.filter(({ status }) => status !== 'done').flatMap(workingDispatches)
       if (!refs.length) return ais
       const key = on.join(' ')
-      if (!liveOn.has(key)) liveOn.set(key, readLive(on, signal).catch(() => null))
+      if (!liveOn.has(key)) liveOn.set(key, readLive(runOrca, on, signal).catch(() => null))
       const live = await liveOn.get(key)
       const runners = new Map<string, Runner | null>()
       if (live) {
@@ -792,7 +792,7 @@ export function createBoardReader(
             if (task.chatAt.kind === 'item' && owner.botId) {
               talkable.set(item.uid, { botId: owner.botId, chatId: item.chat?.id ?? null })
             }
-            replyable.set(item.uid, replyTarget(item, computer, bot.server?.on ?? null))
+            replyable.set(item.uid, { ...replyTarget(item, computer, bot.server?.on ?? null), dispatches: workingDispatches(item) })
             // 다른 컴퓨터 봇의 답 대기 카드를 누르면 이 컴퓨터의 Orca에 그 항목을 연다.
             if (task.answerAt?.kind === 'remote' && owner.botId) {
               askable.set(item.uid, { botId: owner.botId, number: item.number })

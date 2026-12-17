@@ -986,12 +986,14 @@ test('답글 아이콘은 모든 상태의 항목 카드와 끝낸 작업, 다�
   const { open, done } = await createBoardReader(run, undefined, undefined, undefined, undefined, replying)(NOW)
   assert.deepEqual(open.map(({ id, number }) => [id, number]).sort(), [['r9', 9], ['u1', 1], ['u2', 2], ['u3', 3], ['u4', 4], ['u5', 5], ['u6', 6]])
   assert.deepEqual(done.map(({ id, number }) => [id, number]), [['u7', 7]])
-  for (const id of ['u1', 'u2', 'u3', 'u4', 'u7']) {
-    assert.deepEqual(replying.get(id), { number: Number(id.slice(1)), botId: BOT, chatId: CHAT, computer: null, on: null })
+  // 남은 항목에는 종료 단추가 멈출 dispatch 목록(0.9.11)이 붙고, 끝낸 작업에는 없다
+  for (const id of ['u1', 'u2', 'u3', 'u4']) {
+    assert.deepEqual(replying.get(id), { number: Number(id.slice(1)), botId: BOT, chatId: CHAT, computer: null, on: null, dispatches: [] })
   }
+  assert.deepEqual(replying.get('u7'), { number: 7, botId: BOT, chatId: CHAT, computer: null, on: null })
   // 대화 id를 모르거나 모양이 다르면 null로 두고 봇의 홈 대화로 보낸다
-  assert.deepEqual(replying.get('u5'), { number: 5, botId: BOT, chatId: null, computer: null, on: null })
-  assert.deepEqual(replying.get('u6'), { number: 6, botId: BOT, chatId: null, computer: null, on: null })
+  assert.deepEqual(replying.get('u5'), { number: 5, botId: BOT, chatId: null, computer: null, on: null, dispatches: [] })
+  assert.deepEqual(replying.get('u6'), { number: 6, botId: BOT, chatId: null, computer: null, on: null, dispatches: [] })
   // 다른 컴퓨터 항목은 그 컴퓨터의 --environment 값으로 보낸다
   const far = replying.get('r9')
   assert.equal(far?.number, 9)
@@ -999,6 +1001,23 @@ test('답글 아이콘은 모든 상태의 항목 카드와 끝낸 작업, 다�
   assert.equal(far?.on, 'windows')
   assert.ok(far?.computer)
   assert.ok(open.every((task) => task.replyBlocked === null))
+})
+
+test('종료 단추의 대상 워커는 그 항목의 dispatch 링크(처음 맡긴 일과 이어서 맡긴 일)뿐이다', async () => {
+  const BOT = '11111111-2222-3333-4444-555555555555'
+  const mine = { owner: { name: '팀장', botId: BOT } }
+  const { run } = fakeOrca({
+    open: [
+      item(1, 'in_progress', { ...mine, links: [{ kind: 'dispatch', ref: 'c0', latest: 'c1' }, { kind: 'url', ref: 'c9' }] }),
+      item(2, 'needs_you', { ...mine, links: [{ kind: 'dispatch', ref: 'c2' }], question: { eventId: 'e2', text: '물음' } })
+    ],
+    done: [item(3, 'done', { ...mine, closedAt: NOW - MIN, links: [{ kind: 'dispatch', ref: 'c3' }] })]
+  })
+  const replying: Replying = new Map()
+  await createBoardReader(run, undefined, undefined, undefined, undefined, replying)(NOW)
+  assert.deepEqual(replying.get('u1')?.dispatches, ['c1', 'c0'])
+  assert.deepEqual(replying.get('u2')?.dispatches, ['c2'])
+  assert.equal(replying.get('u3')?.dispatches, undefined)
 })
 
 test('사건이 한 쪽(50건)을 넘는 항목은 --after로 끝까지 읽어 마지막 needs_you의 질문 열쇠를 잃지 않는다', async () => {

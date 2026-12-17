@@ -81,6 +81,8 @@ export type OpenTask = {
   closed: boolean
   /** 대표 카드에 묶인 실행 항목이 답을 기다려 「내 답을 기다리는 일」에 따로 나온 것이면 그 대표 카드. 아니면 null */
   rep: { id: string; number: number; title: string; bot: string } | null
+  /** 0.9.11 이 컴퓨터에서 「완료로 종료」·「취소로 종료」를 눌러 봇에게 닫기를 요청했지만 아직 열린 항목. 요청하지 않았으면 없음 */
+  stopAsked?: import('./stop').StopKind
 }
 
 /** 대표 카드의 「추가 전달」 한 줄. folded면 따로 카드·완료 이력에 두지 않은 것이다 */
@@ -308,6 +310,8 @@ declare module 'orca' {
     'answered.set': { input: { id: string; on: boolean }; output: null }
     /** 답글 아이콘의 글 칸에서 「보내기」. 항목이면 [항목 #N에 이어서]를 앞에 붙여 그 대화에 보내고, 이 컴퓨터의 대화면 채팅창에 연다 */
     'reply.send': { input: { id: string; text: string }; output: import('./reply').ReplyResult }
+    /** 0.9.11 「완료로 종료」·「취소로 종료」. 그 항목의 살아 있는 워커를 멈춘 뒤 담당 봇에게 항목을 닫으라고 보낸다. 항목은 봇이 닫는다. 실패하면 어디까지 했는지 던진다 */
+    'task.stop': { input: { id: string; kind: import('./stop').StopKind }; output: import('./stop').StopResult }
     /** 봇마다 한 번만 묻는다. 그림을 찾지 못하면 null */
     'avatar.read': { input: { id: string }; output: Avatar | null }
     /** 이 컴퓨터에서 쓰는 AI가 없으면 ais가 빈 목록 */

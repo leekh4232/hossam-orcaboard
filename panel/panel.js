@@ -4,6 +4,7 @@ import {
   askedText,
   avatarStore,
   AVATAR_EVERY_MS,
+  canStop,
   cardPress,
   choices,
   clock,
@@ -21,6 +22,8 @@ import {
   holdCards,
   sentText,
   staleText,
+  STOP_LABELS,
+  stoppedText,
   startOfDay,
   summary,
   waitTree,
@@ -129,6 +132,10 @@ const replyPlaces = new Map()
 let place = ''
 /** 답글을 보내는 중인 작업 id. 보내는 동안 잠가 같은 글이 두 번 가지 않게 한다 @type {string | null} */
 let sending = null
+/** 0.9.11 종료 확인 줄을 연 카드와 고른 방법. 확인 줄은 누른 자리(place)에만 그린다 @type {{ id: string, kind: 'done' | 'canceled', place: string } | null} */
+let stopAsk = null
+/** 0.9.11 종료를 실행하는 중인 작업 id. 그동안 종료 단추를 잠근다 @type {string | null} */
+let stopping = null
 
 /**
  * 항목 제목과 질문은 글자로만 넣는다(innerHTML을 쓰지 않음).
@@ -289,7 +296,7 @@ function drawWaitingChat(chat) {
 /**
  * 작업 상자. 상자 어디를 눌러도 맡은 봇의 대화를 연다(워커 줄과 같은 짜임: 줄은 열기, 단추는 대시보드).
  * 둘째 줄 오른쪽 끝의 「대시보드」 단추는 타임라인을 연다. 제목이 키보드 초점을 받는 단추다
- * @param {{ id: string, labels: Labels, number?: number }} task @param {string} plain 제목. 항목 번호는 여기서 앞에 붙인다
+ * @param {{ id: string, labels: Labels, number?: number, status?: string, replyBlocked?: string | null, closed?: boolean, stopAsked?: 'done' | 'canceled' }} task @param {string} plain 제목. 항목 번호는 여기서 앞에 붙인다
  * @param {import('../src/protocol').AnswerAt | null} at 대화를 열 곳
  * @param {string} className @param {(Node | null)[]} side 제목 옆 @param {boolean} dashboard 「대시보드」 단추를 둘지
  * @param {...(Node | null)} body
@@ -315,10 +322,20 @@ function taskBox(task, plain, at, className, side, dashboard, ...body) {
       'labels',
       ...drawLabels(task.labels),
       // 오른쪽 단추는 한 묶음으로 둬 줄이 넘쳐도 함께 다음 줄 오른쪽 끝으로 간다
-      el('span', 'actions', replyButton(task, title), dashboard ? markButton(task, title) : null, dashboard ? dashboardButton(id, title) : null)
+      el(
+        'span',
+        'actions',
+        replyButton(task, title),
+        stopButton(task, title, 'done'),
+        stopButton(task, title, 'canceled'),
+        dashboard ? markButton(task, title) : null,
+        dashboard ? dashboardButton(id, title) : null
+      )
     ),
     ...body,
+    task.stopAsked ? el('p', 'warn stop-asked', `종료 요청함(${STOP_LABELS[task.stopAsked]}). 봇이 아직 항목을 닫지 않았습니다`) : null,
     replyForm(task, title),
+    stopForm(task, title),
     elsewhere ? el('p', 'elsewhere', elsewhere) : null,
     drawOpened(id)
   )
@@ -510,6 +527,84 @@ async function sendReply(id) {
   sending = null
   // 보내지 못하면 글 칸에 초점이 남아 있어도 까닭을 보인다
   draw(true)
+}
+
+/**
+ * 0.9.11 답글 아이콘 오른쪽의 「완료로 종료」·「취소로 종료」. 누르면 카드 아래에 확인 줄만 펼치고 아무것도 실행하지 않는다.
+ * 누른 것은 상자로 전하지 않아 대화를 열지 않는다
+ * @param {{ id: string, status?: string, replyBlocked?: string | null, closed?: boolean }} task @param {string} title @param {'done' | 'canceled'} kind
+ */
+function stopButton(task, title, kind) {
+  if (!canStop(task)) return null
+  const label = STOP_LABELS[kind]
+  const button = el('button', `open-button stop ${kind}`, label)
+  button.setAttribute('type', 'button')
+  button.setAttribute('aria-label', `${label}: ${title}`)
+  button.title = `${label}: 이 카드의 워커를 멈추고 봇에게 항목을 ${kind === 'done' ? '완료' : '취소'}로 닫으라고 보냅니다. 누르면 먼저 확인합니다`
+  if (stopping === task.id) button.setAttribute('aria-disabled', 'true')
+  button.dataset.task = task.id
+  button.dataset.action = 'stop'
+  const here = place
+  button.addEventListener('click', (event) => {
+    event.stopPropagation()
+    if (stopping) return
+    stopAsk = { id: task.id, kind, place: here }
+    draw()
+  })
+  return button
+}
+
+/** 0.9.11 종료 확인 줄. 「종료하기」를 눌러야 실행하고 「그만두기」는 접기만 한다 @param {{ id: string }} task @param {string} title */
+function stopForm(task, title) {
+  if (stopAsk?.id !== task.id || stopAsk.place !== place) return null
+  const { kind } = stopAsk
+  const busy = stopping === task.id
+  const go = el('button', `open-button stop-go ${kind}`, busy ? '종료하는 중' : `${STOP_LABELS[kind]}하기`)
+  go.setAttribute('type', 'button')
+  go.setAttribute('aria-label', `${STOP_LABELS[kind]}하기: ${title}`)
+  go.toggleAttribute('disabled', busy)
+  go.addEventListener('click', () => void stopTask(task.id, kind))
+  const back = el('button', 'reply-cancel', '그만두기')
+  back.setAttribute('type', 'button')
+  back.toggleAttribute('disabled', busy)
+  back.addEventListener('click', () => {
+    stopAsk = null
+    draw()
+  })
+  const form = el(
+    'div',
+    'stop-form',
+    el(
+      'p',
+      '',
+      `「${STOP_LABELS[kind]}」: 이 항목에 연결된 살아 있는 워커를 멈추고, 담당 봇에게 더 진행하지 말고 항목을 ${kind === 'done' ? '완료' : '취소'}로 닫으라고 보냅니다. 워커의 작업공간과 브랜치는 지우지 않습니다.`
+    ),
+    el('div', 'reply-actions', go, back)
+  )
+  form.addEventListener('click', (event) => event.stopPropagation())
+  return form
+}
+
+/** @param {string} id @param {'done' | 'canceled'} kind */
+async function stopTask(id, kind) {
+  if (stopping) return
+  stopping = id
+  opened = null
+  draw()
+  /** @type {Opened} */
+  let result
+  try {
+    result = { id, text: stoppedText(await orca.plugin.request('task.stop', { id, kind })), failed: false }
+    stopAsk = null
+  } catch (error) {
+    result = { id, text: /** @type {Error} */ (error).message, failed: true }
+  }
+  opened = result
+  openStatus.textContent = result.text
+  stopping = null
+  draw(true)
+  // 「종료 요청함」 표시가 바로 보이게 현황을 다시 읽는다
+  if (!result.failed) void refresh()
 }
 
 /** 「답했음」으로 내린 카드의 상태 글(0.9.6) */

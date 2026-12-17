@@ -490,6 +490,27 @@ body {
 #board-root .labels .actions > * {
   margin-left: 0;
 }
+/* 0.9.11 「완료로 종료」·「취소로 종료」. 답글 아이콘 오른쪽에 작게 둔다. 누르면 카드 아래에 확인 줄(.stop-form)을 펼친다 */
+#board-root .labels .stop {
+  padding: 1px 8px;
+  font-size: 12px;
+  border-color: var(--orca-border);
+  color: var(--orca-foreground);
+}
+#board-root .stop-form {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 12px;
+  cursor: default;
+}
+#board-root .stop-form p {
+  margin: 0;
+}
+#board-root .stop-asked {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
 #board-root .task:not(.asking) .open-button.mark {
   border-color: var(--orca-border);
   color: var(--orca-foreground);

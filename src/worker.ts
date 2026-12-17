@@ -9,6 +9,7 @@ import { createAnswered } from './answered'
 import { createAvatarReader } from './avatars'
 import { computerName, createBoardReader, openChat, openRemoteItem, openWorker, type Known, type Opening, type Remote, type Talking } from './board'
 import { sendReply, type Replying } from './reply'
+import { applyStopAsked, stopTask, type StopKind } from './stop'
 import { findAssets, openUrl, runOrca } from './cli'
 import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { createFinder } from './find'
@@ -225,7 +226,9 @@ export function activateAll(
 
   // 0.9.6 「답했음」: 주인이 이 컴퓨터에서 내린 답 대기 카드를 표시해 보낸다. 패널·흐름 보기·조직 탭이 같은 자료를 읽는다
   const answered = createAnswered(orca.storage)
-  const readMarked = async (now: number, signal?: AbortSignal) => answered.apply(await readBoard(now, signal))
+  // 0.9.11 종료를 요청했지만 아직 열린 카드. worker 메모리에만 둔다
+  const stopAsked = new Map<string, StopKind>()
+  const readMarked = async (now: number, signal?: AbortSignal) => applyStopAsked(await answered.apply(await readBoard(now, signal)), stopAsked)
   orca.panels.handle('board.read', (_input, { signal }) => readMarked(Date.now(), signal))
   // 항목에는 쓰지 않고 플러그인 저장소에만 적는다. 다는 열쇠는 마지막으로 읽은 그 작업의 것이다
   orca.panels.handle('answered.set', async ({ id, on }) => {
@@ -268,6 +271,13 @@ export function activateAll(
       await openBoard()
     })
   )
+
+  // 0.9.11 「완료로 종료」·「취소로 종료」. 워커 멈춤 → 봇에게 닫기 요청. 다른 컴퓨터 봇은 그 컴퓨터에서 한다(--environment)
+  orca.panels.handle('task.stop', async ({ id, kind }) => {
+    const result = await stopTask(runOrca, replying, id, kind)
+    stopAsked.set(id, kind)
+    return result
+  })
 
   // 다른 컴퓨터 봇의 답 대기 카드를 누름(0.9.2). 운영체제의 열기 명령으로 orca:// 주소를 넘겨
   // 이 컴퓨터의 Orca에 그 항목을 연다. 답은 주인이 Orca의 답 단추로 하며, 여기서는 아무것도 보내지 않는다.

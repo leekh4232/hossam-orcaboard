@@ -15,6 +15,8 @@ export type ReplyTarget = {
   computer: string | null
   /** 다른 컴퓨터 봇이면 CLI의 --environment 값 */
   on: string | null
+  /** 0.9.11 남은 항목 카드에만 있음: 그 항목에 연결된 dispatch id. 「완료로 종료」·「취소로 종료」가 멈출 워커를 이것으로만 고른다 */
+  dispatches?: string[]
 }
 
 export type Replying = Map<string, ReplyTarget>
