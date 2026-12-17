@@ -645,7 +645,8 @@ function cards(answers: Record<string, unknown> = {}) {
     return data[line]
   }
   const talking: Talking = new Map()
-  return { run, calls, state, talking, read: createBoardReader(run, undefined, talking) }
+  const replying: Replying = new Map()
+  return { run, calls, state, talking, replying, read: createBoardReader(run, undefined, talking, undefined, undefined, replying) }
 }
 
 test('항목이 아닌 답 대기도 봇의 대화면 id로 찾아 보인다', async () => {
@@ -705,7 +706,7 @@ test('마지막으로 읽은 대기 대화만 연다', async () => {
 })
 
 test('항목 없이 일하는 봇의 대화는 대화 작업으로 넣고, 마지막 요청을 제목으로 쓴다', async () => {
-  const { run, calls, talking, read } = cards({
+  const { run, calls, talking, replying, read } = cards({
     'agent list --environment windows': { agents: [agent('w1', 'working')] },
     'bot chats --bot b1': {
       chats: [
@@ -739,6 +740,10 @@ test('항목 없이 일하는 봇의 대화는 대화 작업으로 넣고, 마�
   assert.deepEqual(talking.get('chat:c1'), { botId: 'b1', chatId: 'c1' })
   await openChat(run, talking, 'chat:c3', '새로고침해 주세요')
   assert.ok(calls.includes('bot chats open c3 --bot b1 --focus'))
+  // 0.9.12 일하는 대화 작업만 종료 단추(chatWork)를 받는다. 답을 기다리는 대화는 받지 않는다
+  assert.deepEqual(replying.get('chat:c3'), { number: null, botId: 'b1', chatId: 'c3', computer: null, on: null, chatWork: true })
+  assert.deepEqual(replying.get('chat:w1'), { number: null, botId: 'b2', chatId: 'w1', computer: '윈도우', on: 'windows', chatWork: true })
+  assert.equal(replying.get('chat:c1')?.chatWork, undefined)
 })
 
 test('진행 중 항목과 이어진 대화는 대화 작업으로 한 번 더 넣지 않는다', async () => {

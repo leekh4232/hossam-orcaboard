@@ -2,7 +2,8 @@
 // 플러그인은 항목을 닫을 수 없다(Orca는 봇 자신의 대화에서 부른 bot item done·cancel만 받음). 그래서
 // ① 그 항목에 연결된 dispatch 가운데 살아 있는 워커만 worker-stop으로 멈추고 ② 답글과 같은 길로 담당 봇에게 닫기를 지시한다.
 // 항목은 봇이 닫으므로 봇이 따르지 않으면 열린 채 남는다. 워커 멈춤이 하나라도 실패하면 봇에게 보내지 않는다.
-import { readLive } from './board'
+// 0.9.12 항목 없는 대화 작업 카드도 같다. 닫을 항목이 없어 ① 그 대화가 맡긴 살아 있는 워커만 멈추고 ② 그 대화에 종료를 알린다.
+import { readLive, readLiveWorkers } from './board'
 import type { RunOrca } from './cli'
 import { sendReply, type Replying } from './reply'
 import type { Board, OpenTask } from './protocol'
@@ -28,39 +29,72 @@ export function closeCommand(kind: StopKind, number: number): string {
     : `orca bot item cancel ${number} --reason "${STOP_REASON}" --force`
 }
 
-/** 봇에게 가는 글(머리말 [항목 #N에 이어서]는 sendReply가 붙임) */
-export function stopText(kind: StopKind, number: number, stopped: number): string {
+/**
+ * 봇에게 가는 글(머리말 [항목 #N에 이어서]는 sendReply가 붙임).
+ * number가 null이면 대화 작업 카드의 글이다(0.9.12). 닫을 항목이 없어 닫기 명령을 넣지 않는다
+ */
+export function stopText(kind: StopKind, number: number | null, stopped: number): string {
+  const chat = number === null
   return [
-    `주인이 작업보드에서 이 작업을 「${NAMES[kind]}」로 종료했습니다.${stopped ? ` 이 항목에 연결된 워커 ${stopped}개는 작업보드가 멈췄습니다.` : ''}`,
+    `주인이 작업보드에서 이 ${chat ? '대화 ' : ''}작업을 「${NAMES[kind]}」로 종료했습니다.${stopped ? ` 이 ${chat ? '대화가 맡긴' : '항목에 연결된'} 워커 ${stopped}개는 작업보드가 멈췄습니다.` : ''}`,
     '- 워커를 다시 시작하지 말고, 시험·검증·남은 단계도 더 진행하지 마세요.',
-    `- 지금 이 항목을 닫으세요: ${closeCommand(kind, number)}`,
+    ...(chat ? [] : [`- 지금 이 항목을 닫으세요: ${closeCommand(kind, number)}`]),
     '- 워커의 작업공간과 브랜치는 지우지 말고 그대로 두세요. 커밋하지 않은 변경도 그대로 둡니다.',
-    '- 닫은 뒤 주인에게는 한두 줄로만 알리세요.'
+    `- ${chat ? '' : '닫은 뒤 '}주인에게는 한두 줄로만 알리세요.`
   ].join('\n')
+}
+
+/** dispatch-show의 dispatch 가운데 쓰는 값. 이름은 Orca가 준 그대로다 */
+type Shown = { id?: string; creator_orca_session_id?: string | null; origin_ref?: string | null }
+
+/**
+ * 0.9.12 대화 작업 카드: 그 대화가 맡긴 살아 있는 워커. 워커마다 dispatch-show로 맡긴 대화(creator_orca_session_id)를 보고,
+ * 보여 준 dispatch가 그 워커 자신이고 맡긴 대화가 이 대화일 때만 고른다. 항목에 이어진 워커(origin_ref가 bot-item)는 그 항목 카드의 것이라 고르지 않는다.
+ * 이름이나 프로젝트로는 고르지 않으며, 하나라도 읽지 못하면 던진다(아무것도 멈추지 않음)
+ */
+async function chatWorkers(runOrca: RunOrca, chatId: string, on: string[]): Promise<string[]> {
+  const workers = await readLiveWorkers(runOrca, on)
+  const creator = chatId.toLowerCase()
+  const mine = await Promise.all(
+    workers.map(async ({ dispatchId, taskId }) => {
+      if (!taskId) return []
+      const { dispatch } = (await runOrca(['orchestration', 'dispatch-show', '--task', taskId, ...on])) as { dispatch?: Shown | null }
+      const linked =
+        dispatch?.id === dispatchId &&
+        dispatch.creator_orca_session_id?.toLowerCase() === creator &&
+        !dispatch.origin_ref?.startsWith('bot-item:')
+      return linked ? [dispatchId] : []
+    })
+  )
+  return mine.flat()
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /**
  * @param id 패널이 보낸 작업 id. 명령에 넣는 값은 마지막으로 읽은 자료(replying)에서만 꺼낸다
- * 멈출 워커는 그 항목의 dispatch 링크(replying의 dispatches)로만 정하고, 이름이나 프로젝트로 고르지 않는다
+ * 멈출 워커는 그 항목의 dispatch 링크(replying의 dispatches), 대화 작업 카드면 그 대화가 맡긴 워커로만 정하고, 이름이나 프로젝트로 고르지 않는다
  */
 export async function stopTask(runOrca: RunOrca, replying: Replying, id: unknown, kind: unknown): Promise<StopResult> {
   if (kind !== 'done' && kind !== 'canceled') throw new Error('종료 방법을 알 수 없습니다.')
   const target = typeof id === 'string' ? replying.get(id) : undefined
-  if (!target?.dispatches || target.number === null) throw new Error('지금 종료할 수 있는 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+  const chatId = target?.chatWork ? target.chatId : null
+  if (!target || (chatId === null && (!target.dispatches || target.number === null))) {
+    throw new Error('지금 종료할 수 있는 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+  }
   if (!target.botId) throw new Error('이 작업의 봇을 몰라 종료할 수 없습니다.')
   const on = target.on ? ['--environment', target.on] : []
+  const dispatches = target.dispatches ?? []
 
   let refs: string[] = []
-  if (target.dispatches.length) {
-    let live: Map<string, string | null>
-    try {
-      live = await readLive(runOrca, on)
-    } catch (error) {
-      throw new Error(`워커 목록을 읽지 못해 아무것도 하지 않았습니다. (${message(error)})`)
+  try {
+    if (chatId !== null) refs = await chatWorkers(runOrca, chatId, on)
+    else if (dispatches.length) {
+      const live = await readLive(runOrca, on)
+      refs = dispatches.filter((ref) => live.has(ref))
     }
-    refs = target.dispatches.filter((ref) => live.has(ref))
+  } catch (error) {
+    throw new Error(`워커 목록을 읽지 못해 아무것도 하지 않았습니다. (${message(error)})`)
   }
 
   // 워커마다 따로 멈추고, 하나가 실패해도 나머지는 멈춘다
@@ -83,7 +117,7 @@ export async function stopTask(runOrca: RunOrca, replying: Replying, id: unknown
 }
 
 /**
- * 종료를 요청했지만 아직 열린 카드에 「종료 요청함」을 입힌다. 이번에 읽은 남은 작업에 없는 기록(닫힘)은 지운다.
+ * 종료를 요청했지만 아직 열린 카드(0.9.12부터 일하는 대화 작업 카드 포함)에 「종료 요청함」을 입힌다. 이번에 읽은 남은 작업에 없는 기록(닫힘)은 지운다.
  * 기록은 worker 메모리에만 있어 Orca를 다시 켜면 사라진다
  */
 export function applyStopAsked(board: Board, asked: Map<string, StopKind>): Board {
@@ -96,6 +130,11 @@ export function applyStopAsked(board: Board, asked: Map<string, StopKind>): Boar
     return kind ? { ...task, stopAsked: kind, members } : { ...task, members }
   }
   const open = board.open.map(mark)
+  const workingChats = board.workingChats.map((chat) => {
+    seen.add(chat.id)
+    const kind = asked.get(chat.id)
+    return kind ? { ...chat, stopAsked: kind } : chat
+  })
   for (const id of [...asked.keys()]) if (!seen.has(id)) asked.delete(id)
-  return { ...board, open }
+  return { ...board, open, workingChats }
 }

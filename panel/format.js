@@ -86,17 +86,22 @@ export const STOP_LABELS = /** @type {const} */ ({ done: '완료로 종료', can
 
 /**
  * 0.9.11 「완료로 종료」·「취소로 종료」를 둘 카드인지. 열린 항목 카드이고 봇을 알아 답글을 보낼 수 있어야 한다.
- * 항목 없는 대화 카드(닫을 항목이 없음), 끝낸 작업, 항목은 닫히고 실행 항목만 남은 대표 카드에는 두지 않는다
- * @param {{ id: string, status?: string, replyBlocked?: string | null, closed?: boolean }} task
+ * 0.9.12부터 일하는 대화 작업 카드(chatWork)에도 둔다. 답을 기다리는 대화 카드, 끝낸 작업, 항목은 닫히고 실행 항목만 남은 대표 카드에는 두지 않는다
+ * @param {{ id: string, status?: string, replyBlocked?: string | null, closed?: boolean, chatWork?: boolean }} task
  */
 export function canStop(task) {
-  const open = ['planned', 'in_progress', 'waiting', 'needs_you'].includes(task.status ?? '')
-  return open && !task.id.startsWith('chat:') && !task.replyBlocked && !task.closed
+  const open = task.id.startsWith('chat:')
+    ? task.chatWork === true
+    : ['planned', 'in_progress', 'waiting', 'needs_you'].includes(task.status ?? '')
+  return open && !task.replyBlocked && !task.closed
 }
 
-/** 0.9.11 종료 요청을 마친 뒤의 알림. 한 일만 적고 항목이 닫혔다고 쓰지 않는다 @param {{ stopped: number, queued: boolean }} result */
-export function stoppedText({ stopped, queued }) {
-  const asked = `봇에게 종료 요청 보냄${queued ? '(대화가 하던 일을 마친 뒤 읽음)' : ''}. 항목은 봇이 닫습니다`
+/**
+ * 0.9.11 종료 요청을 마친 뒤의 알림. 한 일만 적고 항목이 닫혔다고 쓰지 않는다. 대화 작업(0.9.12)은 닫을 항목이 없다
+ * @param {{ stopped: number, queued: boolean }} result @param {boolean} [chat] 대화 작업 카드인지
+ */
+export function stoppedText({ stopped, queued }, chat = false) {
+  const asked = `봇에게 종료 요청 보냄${queued ? '(대화가 하던 일을 마친 뒤 읽음)' : ''}${chat ? '' : '. 항목은 봇이 닫습니다'}`
   return stopped ? `워커 ${stopped}개 멈춤, ${asked}` : asked
 }
 

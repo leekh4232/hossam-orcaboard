@@ -296,7 +296,7 @@ function drawWaitingChat(chat) {
 /**
  * 작업 상자. 상자 어디를 눌러도 맡은 봇의 대화를 연다(워커 줄과 같은 짜임: 줄은 열기, 단추는 대시보드).
  * 둘째 줄 오른쪽 끝의 「대시보드」 단추는 타임라인을 연다. 제목이 키보드 초점을 받는 단추다
- * @param {{ id: string, labels: Labels, number?: number, status?: string, replyBlocked?: string | null, closed?: boolean, stopAsked?: 'done' | 'canceled' }} task @param {string} plain 제목. 항목 번호는 여기서 앞에 붙인다
+ * @param {{ id: string, labels: Labels, number?: number, status?: string, replyBlocked?: string | null, closed?: boolean, chatWork?: boolean, stopAsked?: 'done' | 'canceled' }} task @param {string} plain 제목. 항목 번호는 여기서 앞에 붙인다
  * @param {import('../src/protocol').AnswerAt | null} at 대화를 열 곳
  * @param {string} className @param {(Node | null)[]} side 제목 옆 @param {boolean} dashboard 「대시보드」 단추를 둘지
  * @param {...(Node | null)} body
@@ -333,7 +333,9 @@ function taskBox(task, plain, at, className, side, dashboard, ...body) {
       )
     ),
     ...body,
-    task.stopAsked ? el('p', 'warn stop-asked', `종료 요청함(${STOP_LABELS[task.stopAsked]}). 봇이 아직 항목을 닫지 않았습니다`) : null,
+    task.stopAsked
+      ? el('p', 'warn stop-asked', `종료 요청함(${STOP_LABELS[task.stopAsked]}). ${task.chatWork ? '대화가 아직 일하고 있습니다' : '봇이 아직 항목을 닫지 않았습니다'}`)
+      : null,
     replyForm(task, title),
     stopForm(task, title),
     elsewhere ? el('p', 'elsewhere', elsewhere) : null,
@@ -532,7 +534,7 @@ async function sendReply(id) {
 /**
  * 0.9.11 답글 아이콘 오른쪽의 「완료로 종료」·「취소로 종료」. 누르면 카드 아래에 확인 줄만 펼치고 아무것도 실행하지 않는다.
  * 누른 것은 상자로 전하지 않아 대화를 열지 않는다
- * @param {{ id: string, status?: string, replyBlocked?: string | null, closed?: boolean }} task @param {string} title @param {'done' | 'canceled'} kind
+ * @param {{ id: string, status?: string, replyBlocked?: string | null, closed?: boolean, chatWork?: boolean }} task @param {string} title @param {'done' | 'canceled'} kind
  */
 function stopButton(task, title, kind) {
   if (!canStop(task)) return null
@@ -540,7 +542,9 @@ function stopButton(task, title, kind) {
   const button = el('button', `open-button stop ${kind}`, label)
   button.setAttribute('type', 'button')
   button.setAttribute('aria-label', `${label}: ${title}`)
-  button.title = `${label}: 이 카드의 워커를 멈추고 봇에게 항목을 ${kind === 'done' ? '완료' : '취소'}로 닫으라고 보냅니다. 누르면 먼저 확인합니다`
+  button.title = task.chatWork
+    ? `${label}: 이 대화가 맡긴 워커를 멈추고 대화에 더 진행하지 말라고 보냅니다. 누르면 먼저 확인합니다`
+    : `${label}: 이 카드의 워커를 멈추고 봇에게 항목을 ${kind === 'done' ? '완료' : '취소'}로 닫으라고 보냅니다. 누르면 먼저 확인합니다`
   if (stopping === task.id) button.setAttribute('aria-disabled', 'true')
   button.dataset.task = task.id
   button.dataset.action = 'stop'
@@ -554,7 +558,7 @@ function stopButton(task, title, kind) {
   return button
 }
 
-/** 0.9.11 종료 확인 줄. 「종료하기」를 눌러야 실행하고 「그만두기」는 접기만 한다 @param {{ id: string }} task @param {string} title */
+/** 0.9.11 종료 확인 줄. 「종료하기」를 눌러야 실행하고 「그만두기」는 접기만 한다 @param {{ id: string, chatWork?: boolean }} task @param {string} title */
 function stopForm(task, title) {
   if (stopAsk?.id !== task.id || stopAsk.place !== place) return null
   const { kind } = stopAsk
@@ -577,7 +581,9 @@ function stopForm(task, title) {
     el(
       'p',
       '',
-      `「${STOP_LABELS[kind]}」: 이 항목에 연결된 살아 있는 워커를 멈추고, 담당 봇에게 더 진행하지 말고 항목을 ${kind === 'done' ? '완료' : '취소'}로 닫으라고 보냅니다. 워커의 작업공간과 브랜치는 지우지 않습니다.`
+      task.chatWork
+        ? `「${STOP_LABELS[kind]}」: 이 대화가 맡긴 살아 있는 워커를 멈추고, 이 대화에 더 진행하지 말라고 보냅니다. 워커의 작업공간과 브랜치는 지우지 않습니다.`
+        : `「${STOP_LABELS[kind]}」: 이 항목에 연결된 살아 있는 워커를 멈추고, 담당 봇에게 더 진행하지 말고 항목을 ${kind === 'done' ? '완료' : '취소'}로 닫으라고 보냅니다. 워커의 작업공간과 브랜치는 지우지 않습니다.`
     ),
     el('div', 'reply-actions', go, back)
   )
@@ -594,7 +600,7 @@ async function stopTask(id, kind) {
   /** @type {Opened} */
   let result
   try {
-    result = { id, text: stoppedText(await orca.plugin.request('task.stop', { id, kind })), failed: false }
+    result = { id, text: stoppedText(await orca.plugin.request('task.stop', { id, kind }), id.startsWith('chat:')), failed: false }
     stopAsk = null
   } catch (error) {
     result = { id, text: /** @type {Error} */ (error).message, failed: true }
@@ -957,7 +963,8 @@ function drawWorker(task, worker, now) {
 /** 항목 없이 대화에서 일하는 봇. 항목이 없어 대시보드는 없다 @param {WorkingChat} chat @param {number} now */
 function drawWorkingChat(chat, now) {
   return taskBox(
-    chat,
+    // 0.9.12 일하는 대화 작업이라 종료 단추를 둔다(canStop)
+    { ...chat, chatWork: true },
     chat.title,
     chat.answerAt,
     'task',

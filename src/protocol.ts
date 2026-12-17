@@ -145,6 +145,8 @@ export type WorkingChat = {
   labels: Labels
   answerAt: AnswerAt
   ai: Ai
+  /** 0.9.12 이 컴퓨터에서 종료를 요청했지만 아직 일하는 대화 */
+  stopAsked?: import('./stop').StopKind
 }
 
 export type OfflineComputer = {
@@ -310,7 +312,7 @@ declare module 'orca' {
     'answered.set': { input: { id: string; on: boolean }; output: null }
     /** 답글 아이콘의 글 칸에서 「보내기」. 항목이면 [항목 #N에 이어서]를 앞에 붙여 그 대화에 보내고, 이 컴퓨터의 대화면 채팅창에 연다 */
     'reply.send': { input: { id: string; text: string }; output: import('./reply').ReplyResult }
-    /** 0.9.11 「완료로 종료」·「취소로 종료」. 그 항목의 살아 있는 워커를 멈춘 뒤 담당 봇에게 항목을 닫으라고 보낸다. 항목은 봇이 닫는다. 실패하면 어디까지 했는지 던진다 */
+    /** 0.9.11 「완료로 종료」·「취소로 종료」. 그 항목의 살아 있는 워커를 멈춘 뒤 담당 봇에게 항목을 닫으라고 보낸다. 항목은 봇이 닫는다. 0.9.12부터 일하는 대화 작업 카드는 그 대화가 맡긴 워커를 멈추고 그 대화에 종료를 알린다. 실패하면 어디까지 했는지 던진다 */
     'task.stop': { input: { id: string; kind: import('./stop').StopKind }; output: import('./stop').StopResult }
     /** 봇마다 한 번만 묻는다. 그림을 찾지 못하면 null */
     'avatar.read': { input: { id: string }; output: Avatar | null }

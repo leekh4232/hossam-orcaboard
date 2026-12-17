@@ -6,6 +6,7 @@ import { applyStopAsked, closeCommand, STOP_REASON, stopTask, stopText } from '.
 
 const BOT = '11111111-2222-3333-4444-555555555555'
 const CHAT = '22222222-3333-4444-8555-666666666666'
+const OTHER = '33333333-4444-5555-8666-777777777777'
 
 const replying = (): Replying =>
   new Map([
@@ -14,11 +15,25 @@ const replying = (): Replying =>
     ['r7', { number: 7, botId: BOT, chatId: CHAT, computer: '윈도우', on: 'windows', dispatches: ['c7'] }],
     ['done', { number: 9, botId: BOT, chatId: CHAT, computer: null, on: null }],
     ['chat:c1', { number: null, botId: BOT, chatId: CHAT, computer: null, on: null }],
+    ['chat:w', { number: null, botId: BOT, chatId: CHAT, computer: null, on: null, chatWork: true }],
+    ['chat:r', { number: null, botId: BOT, chatId: CHAT, computer: '윈도우', on: 'windows', chatWork: true }],
     ['nobot', { number: 5, botId: null, chatId: null, computer: null, on: null, dispatches: ['c5'] }]
   ])
 
-/** live: 살아 있는 워커. failStop: 멈추지 못할 워커. fail: 실패시킬 명령 앞 두 낱말 */
-function fake({ live = ['c1', 'x9', 'c7'], failStop = [] as string[], fail = '' } = {}) {
+/**
+ * 대화 작업(0.9.12)용 dispatch-show 답. 열쇠는 task id. a1·a2는 이 대화가 맡긴 워커, b1은 다른 대화, i1은 이 대화가 항목에 이어 맡긴 워커,
+ * s1은 task의 지금 dispatch가 살아 있는 워커와 다름
+ */
+const SHOWN: Record<string, { id: string; creator_orca_session_id: string | null; origin_ref: string | null }> = {
+  ta1: { id: 'a1', creator_orca_session_id: CHAT.toUpperCase(), origin_ref: null },
+  ta2: { id: 'a2', creator_orca_session_id: CHAT, origin_ref: null },
+  tb1: { id: 'b1', creator_orca_session_id: OTHER, origin_ref: null },
+  ti1: { id: 'i1', creator_orca_session_id: CHAT, origin_ref: 'bot-item:44444444-5555-6666-8777-888888888888' },
+  ts1: { id: 's0', creator_orca_session_id: CHAT, origin_ref: null }
+}
+
+/** live: 살아 있는 워커(dispatch id, 대화 작업이면 task id도). failStop: 멈추지 못할 워커. fail: 실패시킬 명령 앞 두 낱말 */
+function fake({ live = ['c1', 'x9', 'c7'] as (string | [string, string | null])[], failStop = [] as string[], fail = '' } = {}) {
   const calls: string[][] = []
   const run = async (args: string[]) => {
     calls.push(args)
@@ -26,9 +41,11 @@ function fake({ live = ['c1', 'x9', 'c7'], failStop = [] as string[], fail = '' 
     if (fail && head === fail) throw new Error('거절됨')
     if (head === 'orchestration worker-list') {
       // 두 쪽으로 나눠 이어 읽는지도 본다
-      const workers = [...live.map((dispatchId) => ({ dispatchId, liveness: 'live' })), { dispatchId: 'c0', liveness: 'exited' }]
+      const rows = live.map((row) => (typeof row === 'string' ? { dispatchId: row, taskId: null } : { dispatchId: row[0], taskId: row[1] }))
+      const workers = [...rows.map((row) => ({ ...row, liveness: 'live' })), { dispatchId: 'c0', taskId: 'ta1', liveness: 'exited' }]
       return args.includes('--cursor') ? { workers: workers.slice(1), nextCursor: null } : { workers: workers.slice(0, 1), nextCursor: 'p2' }
     }
+    if (head === 'orchestration dispatch-show') return { dispatch: SHOWN[args[3]] ?? null }
     if (head === 'orchestration worker-stop') {
       if (failStop.includes(args[3])) throw new Error('stop_unknown')
       return { state: 'stopped' }
@@ -104,7 +121,7 @@ test('다른 컴퓨터 봇의 작업은 모든 명령을 그 컴퓨터(--environ
   for (const call of calls) assert.deepEqual(call.slice(-2), ['--environment', 'windows'])
 })
 
-test('대화 카드, 끝낸 작업, 봇을 모르는 작업, 모르는 id나 방법은 아무것도 부르지 않고 거절한다', async () => {
+test('답을 기다리는 대화 카드, 끝낸 작업, 봇을 모르는 작업, 모르는 id나 방법은 아무것도 부르지 않고 거절한다', async () => {
   const { run, calls } = fake()
   await assert.rejects(stopTask(run, replying(), 'chat:c1', 'done'), /종료할 수 있는 작업이 아닙니다/)
   await assert.rejects(stopTask(run, replying(), 'done', 'done'), /종료할 수 있는 작업이 아닙니다/)
@@ -114,9 +131,75 @@ test('대화 카드, 끝낸 작업, 봇을 모르는 작업, 모르는 id나 방
   assert.equal(calls.length, 0)
 })
 
+// 0.9.12 대화 작업 카드
+const CHAT_LIVE: [string, string | null][] = [
+  ['a1', 'ta1'],
+  ['a2', 'ta2'],
+  ['b1', 'tb1'],
+  ['i1', 'ti1'],
+  ['s1', 'ts1'],
+  ['n1', null],
+  ['u1', 'tu1']
+]
+
+test('대화 작업의 글은 항목 닫기 명령 없이 종료와 남길 것만 알린다', () => {
+  const text = stopText('done', null, 2)
+  assert.ok(text.includes('이 대화 작업을 「완료」로 종료'))
+  assert.ok(text.includes('이 대화가 맡긴 워커 2개는 작업보드가 멈췄습니다'))
+  assert.ok(text.includes('워커를 다시 시작하지 말고, 시험·검증·남은 단계도 더 진행하지 마세요'))
+  assert.ok(text.includes('작업공간과 브랜치는 지우지 말고'))
+  assert.ok(text.includes('커밋하지 않은 변경도 그대로'))
+  assert.ok(text.includes('주인에게는 한두 줄로만'))
+  assert.ok(!text.includes('bot item'))
+  assert.ok(!text.includes('닫으세요'))
+  assert.ok(stopText('canceled', null, 0).includes('「취소」로 종료'))
+  assert.ok(!stopText('canceled', null, 0).includes('워커 0개'))
+})
+
+test('대화 작업은 그 대화가 맡긴 살아 있는 워커만 멈춘 뒤 머리말 없이 그 대화에 보낸다', async () => {
+  const { run, calls } = fake({ live: CHAT_LIVE })
+  assert.deepEqual(await stopTask(run, replying(), 'chat:w', 'canceled'), { stopped: 2, queued: false })
+  // 다른 대화(b1), 항목에 이어진 워커(i1), 지금 dispatch가 다른 워커(s1), task를 모르는 워커(n1), 맡긴 곳을 모르는 워커(u1)는 멈추지 않는다
+  const stopped = calls.filter((call) => call[1] === 'worker-stop').map((call) => call[3])
+  assert.deepEqual(stopped.sort(), ['a1', 'a2'])
+  // task를 모르는 워커는 묻지도 않는다
+  assert.deepEqual(calls.filter((call) => call[1] === 'dispatch-show').map((call) => call[3]).sort(), ['ta1', 'ta2', 'tb1', 'ti1', 'ts1', 'tu1'])
+  const order = names(calls)
+  assert.ok(order.lastIndexOf('orchestration worker-stop') < order.indexOf('agent send'))
+  const sent = calls.find((call) => call[1] === 'send')
+  assert.equal(sent?.[2], `orca_session_id:${CHAT}`)
+  assert.equal(sent?.[3], stopText('canceled', null, 2))
+  assert.ok(!calls.some((call) => call[0] === 'bot' && call[1] === 'item'))
+})
+
+test('대화 작업에 맡긴 워커가 없으면 아무것도 멈추지 않고 글만 보낸다', async () => {
+  const { run, calls } = fake({ live: [['b1', 'tb1']] })
+  assert.deepEqual(await stopTask(run, replying(), 'chat:w', 'done'), { stopped: 0, queued: false })
+  assert.ok(!calls.some((call) => call[1] === 'worker-stop'))
+  assert.equal(calls.find((call) => call[1] === 'send')?.[3], stopText('done', null, 0))
+})
+
+test('대화 작업의 워커 연결을 하나라도 읽지 못하면 아무것도 하지 않는다', async () => {
+  const { run, calls } = fake({ live: CHAT_LIVE, fail: 'orchestration dispatch-show' })
+  await assert.rejects(stopTask(run, replying(), 'chat:w', 'done'), /워커 목록을 읽지 못해 아무것도 하지 않았습니다/)
+  assert.ok(!calls.some((call) => call[1] === 'worker-stop' || call[0] === 'agent'))
+})
+
+test('대화 작업도 워커를 하나라도 멈추지 못하면 보내지 않는다', async () => {
+  const { run, calls } = fake({ live: CHAT_LIVE, failStop: ['a2'] })
+  await assert.rejects(stopTask(run, replying(), 'chat:w', 'done'), /워커 2개 가운데 1개를 멈췄고 1개는 멈추지 못했습니다\. 봇에게 종료 요청은 보내지 않았습니다/)
+  assert.ok(!calls.some((call) => call[0] === 'agent'))
+})
+
+test('다른 컴퓨터 봇의 대화 작업은 모든 명령을 그 컴퓨터(--environment)에서 한다', async () => {
+  const { run, calls } = fake({ live: CHAT_LIVE })
+  assert.deepEqual(await stopTask(run, replying(), 'chat:r', 'done'), { stopped: 2, queued: false })
+  for (const call of calls) assert.deepEqual(call.slice(-2), ['--environment', 'windows'])
+})
+
 test('「종료 요청함」은 아직 열린 카드(실행 항목 포함)에만 입히고 닫힌 작업의 기록은 지운다', () => {
   const task = (id: string, members: OpenTask['members'] = []) => ({ id, members }) as unknown as OpenTask
-  const board = { open: [task('a', [{ task: task('m'), closedAt: null }]), task('b')], done: [] } as unknown as Board
+  const board = { open: [task('a', [{ task: task('m'), closedAt: null }]), task('b')], workingChats: [], done: [] } as unknown as Board
   const asked = new Map([
     ['a', 'done' as const],
     ['m', 'canceled' as const],
@@ -129,4 +212,17 @@ test('「종료 요청함」은 아직 열린 카드(실행 항목 포함)에만
   assert.deepEqual([...asked.keys()], ['a', 'm'])
   // 기록이 없으면 받은 보드를 그대로 돌려준다
   assert.equal(applyStopAsked(board, new Map()), board)
+})
+
+test('「종료 요청함」은 아직 일하는 대화 작업 카드에도 입히고, 남은 작업에서 빠진 대화의 기록은 지운다', () => {
+  const chat = (id: string) => ({ id }) as unknown as Board['workingChats'][number]
+  const board = { open: [], workingChats: [chat('chat:a'), chat('chat:b')], done: [] } as unknown as Board
+  const asked = new Map([
+    ['chat:a', 'canceled' as const],
+    ['chat:gone', 'done' as const]
+  ])
+  const out = applyStopAsked(board, asked)
+  assert.equal(out.workingChats[0].stopAsked, 'canceled')
+  assert.equal(out.workingChats[1].stopAsked, undefined)
+  assert.deepEqual([...asked.keys()], ['chat:a'])
 })

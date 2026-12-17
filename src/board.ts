@@ -32,7 +32,7 @@ export type Item = {
 }
 
 type Workers = {
-  workers: { dispatchId: string; workspace: string | null; liveness?: string; agent?: string | null }[]
+  workers: { dispatchId: string; taskId?: string | null; workspace: string | null; liveness?: string; agent?: string | null }[]
   nextCursor?: string | null
 }
 
@@ -378,19 +378,24 @@ function openTask(
   }
 }
 
-/** 한 컴퓨터에서 지금 일하는 워커의 dispatch id와 worker-list의 agent. 종료 단추(src/stop.ts)도 쓴다 */
-export async function readLive(runOrca: RunOrca, on: string[], signal?: AbortSignal) {
-  const live = new Map<string, string | null>()
+/** 한 컴퓨터에서 지금 일하는 워커의 dispatch id, task id, worker-list의 agent. 대화 카드 종료(src/stop.ts)는 task id로 맡긴 대화를 찾는다 */
+export async function readLiveWorkers(runOrca: RunOrca, on: string[], signal?: AbortSignal) {
+  const live: { dispatchId: string; taskId: string | null; agent: string | null }[] = []
   let cursor: string | null | undefined
   do {
     const more = cursor ? ['--cursor', cursor] : []
     const page = (await runOrca(['orchestration', 'worker-list', ...more, ...on], signal)) as Workers
-    for (const { dispatchId, liveness, agent } of page.workers) {
-      if (liveness === 'live') live.set(dispatchId, agent ?? null)
+    for (const { dispatchId, taskId, liveness, agent } of page.workers) {
+      if (liveness === 'live') live.push({ dispatchId, taskId: taskId ?? null, agent: agent ?? null })
     }
     cursor = page.nextCursor
   } while (cursor)
   return live
+}
+
+/** 한 컴퓨터에서 지금 일하는 워커의 dispatch id와 worker-list의 agent. 종료 단추(src/stop.ts)도 쓴다 */
+export async function readLive(runOrca: RunOrca, on: string[], signal?: AbortSignal) {
+  return new Map((await readLiveWorkers(runOrca, on, signal)).map(({ dispatchId, agent }) => [dispatchId, agent]))
 }
 
 /**
@@ -864,7 +869,8 @@ export function createBoardReader(
         if (working && (busyChats.has(chat.id) || busyBots.has(bot.id))) continue
         const id = `chat:${chat.id}`
         if (!computer) talkable.set(id, { botId: bot.id, chatId: chat.id })
-        replyable.set(id, { number: null, botId: bot.id, chatId: chat.id, computer, on: bot.server?.on ?? null })
+        // 0.9.12 일하는 대화 작업 카드만 「완료로 종료」·「취소로 종료」를 받는다
+        replyable.set(id, { number: null, botId: bot.id, chatId: chat.id, computer, on: bot.server?.on ?? null, ...(working ? { chatWork: true } : {}) })
         const labels = { bot: botLabel(bot.name, computer), botId: bot.id, projects: [] }
         const answerAt: AnswerAt = computer ? { kind: 'computer', name: computer } : { kind: 'chat' }
         // 대화는 Orca가 AI 이름만 알려 준다. 모델과 추론 강도는 모른다.

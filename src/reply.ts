@@ -17,6 +17,8 @@ export type ReplyTarget = {
   on: string | null
   /** 0.9.11 남은 항목 카드에만 있음: 그 항목에 연결된 dispatch id. 「완료로 종료」·「취소로 종료」가 멈출 워커를 이것으로만 고른다 */
   dispatches?: string[]
+  /** 0.9.12 일하는 대화 작업 카드에만 있음. 종료 단추가 멈출 워커는 이 대화가 맡긴 것(dispatch의 creator_orca_session_id)으로만 고른다 */
+  chatWork?: true
 }
 
 export type Replying = Map<string, ReplyTarget>

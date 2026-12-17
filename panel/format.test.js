@@ -553,7 +553,20 @@ test('0.9.11 종료 단추는 봇을 아는 열린 항목 카드에만 둔다', 
   assert.equal(canStop({ id: 'u1', status: 'in_progress', replyBlocked: null, closed: true }), false)
 })
 
+test('0.9.12 종료 단추는 일하는 대화 작업 카드에도 두고, 답을 기다리는 대화 카드에는 두지 않는다', () => {
+  assert.equal(canStop({ id: 'chat:c1', replyBlocked: null, chatWork: true }), true)
+  assert.equal(canStop({ id: 'chat:c1', chatWork: true }), true)
+  assert.equal(canStop({ id: 'chat:c1', replyBlocked: null }), false)
+  // 항목 카드는 chatWork가 있어도 상태로만 본다
+  assert.equal(canStop({ id: 'u1', status: 'done', chatWork: true }), false)
+})
+
 test('0.9.11 종료 알림은 한 일만 적고 항목이 닫혔다고 쓰지 않는다', () => {
   assert.equal(stoppedText({ stopped: 2, queued: false }), '워커 2개 멈춤, 봇에게 종료 요청 보냄. 항목은 봇이 닫습니다')
   assert.equal(stoppedText({ stopped: 0, queued: true }), '봇에게 종료 요청 보냄(대화가 하던 일을 마친 뒤 읽음). 항목은 봇이 닫습니다')
+})
+
+test('0.9.12 대화 작업의 종료 알림에는 「항목은 봇이 닫습니다」가 없다', () => {
+  assert.equal(stoppedText({ stopped: 1, queued: false }, true), '워커 1개 멈춤, 봇에게 종료 요청 보냄')
+  assert.equal(stoppedText({ stopped: 0, queued: true }, true), '봇에게 종료 요청 보냄(대화가 하던 일을 마친 뒤 읽음)')
 })
