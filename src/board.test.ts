@@ -90,7 +90,7 @@ test('질문과 기다린 시각, 기다리는 까닭을 정리한다', async ()
   const { open } = await createBoardReader(run)(NOW)
   const [waiting, asking] = open
   assert.equal(waiting.waitsOn, 'CI 결과')
-  assert.deepEqual(waiting.labels, { bot: '팀장', botId: 'b1', projects: [] })
+  assert.deepEqual(waiting.labels, { bot: '팀장', botId: 'b1', projects: [], listed: [] })
   assert.equal(waiting.minutes, 60)
   assert.equal(asking.question, '이대로 할까요? / 언제 할까요?')
   assert.equal(asking.askedAt, NOW - 9 * MIN)
@@ -242,10 +242,13 @@ test('워커가 일한 프로젝트를 찾고, 한 번 찾으면 다시 묻지 �
     const { open, done } = await read(now)
     assert.deepEqual(open[0].labels.projects, ['soriamp', 'old-app'])
     assert.deepEqual(open[1].labels.projects, [])
-    assert.deepEqual(done[0].labels, { bot: '팀장', botId: 'b1', projects: ['old-app'] })
+    // 0.9.10 Orca에서 지운 저장소(old-app)는 목록에 올리지 않는다
+    assert.deepEqual(done[0].labels, { bot: '팀장', botId: 'b1', projects: ['old-app'], listed: [] })
+    assert.deepEqual(open[0].labels.listed, ['soriamp'])
   }
   // 프로젝트는 다시 묻지 않는다. 워커 목록은 지금 일하는 워커를 알려고 새로 읽을 때마다 한 번씩 읽는다.
-  assert.equal(calls.filter((call) => call.startsWith('repo list')).length, 1)
+  // 등록된 프로젝트(repo list)는 0.9.10부터 읽을 때마다 한 번씩 읽는다
+  assert.equal(calls.filter((call) => call.startsWith('repo list')).length, 2)
   assert.equal(calls.filter((call) => call.startsWith('orchestration worker-list')).length, 3)
 })
 
@@ -375,6 +378,23 @@ test('단계마다 적힌 예상 시간을 함께 보낸다', async () => {
     { name: '고치기', state: 'now', estimate: 40 },
     { name: '확인', state: 'left', estimate: null }
   ])
+})
+
+test('목록 이름은 그 컴퓨터에 등록된 프로젝트만 남기고, 등록 목록을 못 읽은 컴퓨터는 적힌 이름 그대로 둔다', async () => {
+  const description = '프로젝트: soriamp, 옛이름'
+  const { run, calls } = fakeOrca({
+    roster: { bots: [local, remote], unreachable: [] },
+    open: [item(1, 'in_progress', { description }), item(2, 'in_progress', { description: '프로젝트: 옛이름' })],
+    // 다른 컴퓨터는 repo list도 bot item list와 같은 답을 받아 repos가 없다: 읽지 못한 것으로 본다
+    remote: () => ({ items: [item(3, 'in_progress', { description: '프로젝트: 원격앱' })], events: [] })
+  })
+  const { open } = await createBoardReader(run)(NOW)
+  const listed = Object.fromEntries(open.map(({ id, labels }) => [id, labels.listed]))
+  const projects = Object.fromEntries(open.map(({ id, labels }) => [id, labels.projects]))
+  assert.deepEqual(listed, { u1: ['soriamp'], u2: [], u3: ['원격앱'] })
+  // 카드에 보이는 이름은 그대로다
+  assert.deepEqual(projects, { u1: ['soriamp', '옛이름'], u2: ['옛이름'], u3: ['원격앱'] })
+  assert.ok(calls.includes('repo list --environment windows'))
 })
 
 test('프로젝트를 찾지 못해도 작업은 보이고, 다음에 다시 묻는다', async () => {

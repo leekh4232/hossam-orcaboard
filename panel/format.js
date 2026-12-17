@@ -334,6 +334,18 @@ export function summary(board) {
 
 /** 「프로젝트 없음」을 고른 값. 전체는 null이다 */
 export const NO_PROJECT = ''
+/** 0.9.10 「기타」를 고른 값. 적힌 이름에서 `*`를 지우므로 프로젝트 이름과 겹치지 않는다 */
+export const OTHER_PROJECT = '*'
+
+/**
+ * 0.9.10 프로젝트 목록과 필터에 쓰는 이름. 등록된 이름이 없는 작업은 「기타」, 이름이 없으면 「프로젝트 없음」
+ * @param {import('../src/protocol').Labels} labels @returns {string[]}
+ */
+function listedOf(labels) {
+  if (!labels.projects.length) return [NO_PROJECT]
+  const listed = labels.listed ?? labels.projects
+  return listed.length ? listed : [OTHER_PROJECT]
+}
 /** 자동 새로고침 주기(초). 0은 끔 */
 export const PERIODS = [
   { value: 5, label: '5초' },
@@ -367,10 +379,7 @@ export function parseView(stored) {
 export function filterBoard(board, view) {
   const matches = (/** @type {import('../src/protocol').Labels} */ labels) =>
     (view.bot === null || labels.bot === view.bot) &&
-    (view.project === null ||
-      (view.project === NO_PROJECT
-        ? !labels.projects.length
-        : labels.projects.includes(view.project)))
+    (view.project === null || listedOf(labels).includes(view.project))
   // 대표 카드는 자기나 묶인 실행 항목 가운데 하나라도 맞으면 보인다
   /** @param {{ labels: import('../src/protocol').Labels, members?: unknown }} task */
   const chosen = ({ labels, members }) =>
@@ -394,15 +403,19 @@ export function choices(board, view) {
     ...board.open.flatMap((task) => [task.labels, ...(task.members ?? []).map((member) => member.task.labels)]),
     ...[...board.waitingChats, ...board.workingChats, ...board.done].map((task) => task.labels)
   ]
+  /** @param {string} name */
+  const nameOf = (name) => (name === OTHER_PROJECT ? '기타' : name || '프로젝트 없음')
   /** @param {string[]} found @param {string | null} picked */
   const list = (found, picked) => {
-    const names = [...new Set(found)].sort((a, b) => a.localeCompare(b, 'ko'))
+    // 「기타」와 「프로젝트 없음」은 이름 뒤에 이 차례로 둔다
+    const last = [OTHER_PROJECT, NO_PROJECT]
+    const names = [...new Set(found)].sort((a, b) => last.indexOf(a) - last.indexOf(b) || a.localeCompare(b, 'ko'))
     const all = [
       { value: /** @type {string | null} */ (null), label: '전체' },
-      ...names.map((name) => ({ value: name, label: name || '프로젝트 없음' }))
+      ...names.map((name) => ({ value: name, label: nameOf(name) }))
     ]
     if (picked !== null && !names.includes(picked)) {
-      all.push({ value: picked, label: `${picked || '프로젝트 없음'} (작업 없음)` })
+      all.push({ value: picked, label: `${nameOf(picked)} (작업 없음)` })
     }
     return all
   }
@@ -411,10 +424,7 @@ export function choices(board, view) {
       labels.map(({ bot }) => bot),
       view.bot
     ),
-    projects: list(
-      labels.flatMap(({ projects }) => (projects.length ? projects : [NO_PROJECT])),
-      view.project
-    )
+    projects: list(labels.flatMap(listedOf), view.project)
   }
 }
 

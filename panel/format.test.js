@@ -21,6 +21,7 @@ import {
   filterBoard,
   NO_PROJECT,
   offlineText,
+  OTHER_PROJECT,
   parseView,
   PERIODS,
   range,
@@ -162,8 +163,53 @@ test('선택지는 자료에 있는 것만 보이되, 고른 값은 사라져도
   )
   assert.deepEqual(
     projects.map(({ label }) => label),
-    ['전체', '프로젝트 없음', 'blog', 'soriamp']
+    ['전체', 'blog', 'soriamp', '프로젝트 없음']
   )
+})
+
+// 0.9.10: 목록에는 그 컴퓨터에 등록된 이름(labels.listed)만 올리고, 등록된 이름이 없는 작업은 「기타」에 넣는다
+test('프로젝트 목록은 등록된 이름, 기타, 프로젝트 없음 차례이고 어느 작업도 빠지지 않는다', () => {
+  /** @param {string} id @param {string[]} projects @param {string[]} [listed] */
+  const tagged = (id, projects, listed) =>
+    task({ id, labels: { bot: '팀장', botId: null, projects, ...(listed ? { listed } : {}) } })
+  /** @type {import('../src/protocol').Board} */
+  const board = {
+    readAt: NOW,
+    offline: [],
+    ...NO_CHATS,
+    open: [
+      tagged('e', ['옛이름'], []), // 등록되지 않은 이름만 있음: 기타
+      tagged('f', ['소리앱', '지운앱'], ['소리앱']), // 등록된 이름에만 넣음
+      tagged('g', ['원격앱']), // 등록 목록을 못 읽은 컴퓨터: 적힌 이름 그대로
+      tagged('h', [], []), // 이름 없음
+      { ...tagged('i', ['대표앱'], []), members: [{ task: tagged('j', ['가나앱'], ['가나앱']), closedAt: null }] }
+    ],
+    done: [{ id: 'k', number: 9, replyBlocked: null, title: '끝', labels: { bot: '팀장', botId: null, projects: ['옛이름'], listed: [] }, closedAt: NOW, minutes: 1 }]
+  }
+  const { projects } = choices(board, ALL)
+  assert.deepEqual(
+    projects.map(({ label }) => label),
+    ['전체', '가나앱', '소리앱', '원격앱', '기타', '프로젝트 없음']
+  )
+  /** @param {string | null} project */
+  const shown = (project) => {
+    const { open, done } = filterBoard(board, { ...ALL, project })
+    return [...open, ...done].map(({ id }) => id).join('')
+  }
+  assert.equal(shown(null), 'efghik')
+  assert.equal(shown(OTHER_PROJECT), 'eik')
+  assert.equal(shown('소리앱'), 'f')
+  assert.equal(shown('지운앱'), '')
+  assert.equal(shown('원격앱'), 'g')
+  assert.equal(shown('가나앱'), 'i') // 대표 카드는 묶인 실행 항목의 프로젝트로도 보인다
+  assert.equal(shown(NO_PROJECT), 'h')
+  // 목록의 어느 칸에도 들지 않는 작업이 없다
+  const seen = new Set(projects.slice(1).flatMap(({ value }) => shown(value).split('')))
+  assert.deepEqual([...seen].sort().join(''), 'efghik')
+  // 고른 「기타」나 이름이 목록에서 사라지면 (작업 없음)으로 남긴다
+  const empty = { ...board, open: [], done: [] }
+  assert.deepEqual(choices(empty, { ...ALL, project: OTHER_PROJECT }).projects.map(({ label }) => label), ['전체', '기타 (작업 없음)'])
+  assert.deepEqual(choices(board, { ...ALL, project: '지운앱' }).projects.at(-1)?.label, '지운앱 (작업 없음)')
 })
 
 test('저장된 값이 깨졌으면 기본값을 쓴다', () => {

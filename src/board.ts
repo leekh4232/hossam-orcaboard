@@ -7,6 +7,7 @@ import { applyGroups, createHandoffReader, mentionedMessages, planGroups, type L
 import { estimate, firstLine, minutesIn, parseSteps, WORKING, type ItemEvent } from './steps'
 
 type Bot = { id: string; name: string; server?: { name: string; on: string } }
+type Repo = { id: string; displayName: string }
 
 export type Item = {
   uid: string
@@ -503,10 +504,7 @@ export function createBoardReader(
     }
   }
 
-  async function findProjects(refs: Set<string>, on: string[], signal?: AbortSignal) {
-    const { repos } = (await runOrca(['repo', 'list', ...on], signal)) as {
-      repos: { id: string; displayName: string }[]
-    }
+  async function findProjects(refs: Set<string>, on: string[], repos: Repo[], signal?: AbortSignal) {
     const names = new Map(repos.map((repo) => [repo.id, repo.displayName]))
     let cursor: string | null | undefined
     do {
@@ -686,27 +684,47 @@ export function createBoardReader(
       return out
     }
 
+    // 0.9.10 등록된 프로젝트는 읽을 때마다 컴퓨터마다 한 번만 읽는다. 읽지 못하면 null
+    const reposOn = new Map<string, Promise<Repo[] | null>>()
+    function reposOf(on: string[]) {
+      const key = on.join(' ')
+      if (!reposOn.has(key)) {
+        const read = runOrca(['repo', 'list', ...on], signal).then((out) => {
+          const { repos } = out as { repos?: unknown }
+          return Array.isArray(repos) ? (repos as Repo[]) : null
+        })
+        reposOn.set(key, read.catch(() => null))
+      }
+      return reposOn.get(key)!
+    }
+
     function learnProjects(items: Item[], on: string[]): Promise<void> {
       const computer = on.join(' ')
       const turn = (asked.get(computer) ?? Promise.resolve()).then(async () => {
         const refs = new Set(items.flatMap(dispatches).filter((ref) => !projectOf.has(ref)))
+        if (!refs.size) return
         // 프로젝트 이름을 몰라도 작업은 보여야 하므로 실패는 넘기고 다음 갱신에 다시 묻는다.
-        if (refs.size) await findProjects(refs, on, signal).catch(() => undefined)
+        const repos = await reposOf(on)
+        if (repos) await findProjects(refs, on, repos, signal).catch(() => undefined)
       })
       asked.set(computer, turn)
       return turn
     }
 
-    function labelsOf(item: Item, computer: string | null): Labels {
+    /** registered는 그 컴퓨터에 등록된 프로젝트 이름. 읽지 못했으면 null */
+    function labelsOf(item: Item, computer: string | null, registered: Set<string> | null): Labels {
       const name = item.assignee?.kind === 'owner' ? '주인' : item.assignee?.name
       const botId = item.assignee?.kind === 'bot' ? item.assignee.botId : item.owner.botId
       const written = writtenProjects(item.description)
       const worked = dispatches(item).flatMap((ref) => projectOf.get(ref) ?? [])
+      const projects = written.length ? written : [...new Set(worked)]
       return {
         bot: botLabel(name ?? item.owner.name ?? '봇', computer),
         // 0.9.2 다른 컴퓨터의 봇도 id를 넘겨 그 컴퓨터가 남긴 그림을 찾는다(그림을 찾는 데만 씀)
         botId: (item.assignee?.kind !== 'owner' && botId) || null,
-        projects: written.length ? written : [...new Set(worked)]
+        projects,
+        // 0.9.10 목록에는 등록된 이름만 올린다. 등록 목록을 못 읽은 컴퓨터는 적힌 이름 그대로 둔다
+        listed: registered ? projects.filter((name) => registered.has(name)) : projects
       }
     }
 
@@ -716,11 +734,13 @@ export function createBoardReader(
         list(bot, ['--status', 'done'], since, signal)
       ])
       const items = [...openItems, ...doneItems.filter((item) => (item.closedAt ?? 0) >= since)]
-      const [, ais, workers] = await Promise.all([
+      const [, ais, workers, repos] = await Promise.all([
         learnProjects(items, bot.server ? ['--environment', bot.server.on] : []),
         learnAis(openItems, bot.server ? ['--environment', bot.server.on] : [], computer),
-        learnWorkers(openItems, bot.server ? ['--environment', bot.server.on] : [], computer)
+        learnWorkers(openItems, bot.server ? ['--environment', bot.server.on] : [], computer),
+        reposOf(bot.server ? ['--environment', bot.server.on] : [])
       ])
+      const registered = repos ? new Set(repos.map(({ displayName }) => displayName)) : null
       // CLI를 항목마다 한 번씩 띄우므로 봇마다 네 개씩만 동시에 읽는다.
       const queue = items.values()
       const readEvents = async () => {
@@ -741,7 +761,7 @@ export function createBoardReader(
           kept.set(item.uid, entry)
           numbered.set(`${computer ?? ''}#${item.number}`, item.uid)
           const { events } = entry
-          const labels = labelsOf(item, computer)
+          const labels = labelsOf(item, computer, registered)
           for (const ref of dispatches(item)) {
             owners.set(ref, (owners.get(ref) ?? new Set()).add(item.uid))
           }

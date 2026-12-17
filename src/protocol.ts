@@ -17,6 +17,11 @@ export type Labels = {
   botId: string | null
   /** 알 수 없으면 빈 목록 */
   projects: string[]
+  /**
+   * 0.9.10 작업 현황 프로젝트 목록과 필터에 쓰는 이름. projects 가운데 그 작업이 속한 컴퓨터의 Orca에 등록된 이름만 남긴다.
+   * 그 컴퓨터의 등록 목록을 읽지 못했으면 projects 그대로다. projects가 있는데 비었으면 「기타」다. 없으면 projects를 쓴다
+   */
+  listed?: string[]
 }
 
 /**
