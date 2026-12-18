@@ -1,6 +1,6 @@
 // 사무실 지침 문안과 조직 정책. 사람마다 다른 자료라 코드에 넣지 않고 사용자 파일에서 읽는다.
 // 파일: ~/.orca/hossam-orcaboard/guides.json. 없거나 읽지 못하면 지침은 일반 예시 문안이다.
-// 이 파일은 백업·복원으로 옮겨지지 않는다(컴퓨터마다 따로 둔다).
+// 백업에는 settings/guides.json으로 담기고, 복원하면 그 컴퓨터의 이 경로에 쓴다(restore.ts의 GUIDES_REL).
 import { readFile } from 'node:fs/promises'
 
 /**
