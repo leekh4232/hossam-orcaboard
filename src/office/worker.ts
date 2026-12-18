@@ -393,6 +393,17 @@ export function activateWith(deps: Deps) {
       return guides
     }
 
+    /**
+     * 총괄 팀장은 한 명만 둔다. 이 컴퓨터 봇 가운데 다른 봇이 이미 총괄 팀장(옛 비서실장 구간 포함)이면 막는다.
+     * 다른 컴퓨터 봇은 SOUL.md를 읽지 않아(readGuides) 셀 수 없다
+     */
+    const refuseSecondChief = async (botId: string) => {
+      const bots = await readBots()
+      const guides = await readGuides(bots)
+      const other = bots.find((b) => b.id !== botId && roleFromGuide(guides.get(b.id)) === '총괄 팀장')
+      if (other) throw new Error(`「${other.name}」 봇이 이미 총괄 팀장입니다. 총괄 팀장은 한 명만 둘 수 있어 저장하지 않았습니다. 그 봇의 지침을 먼저 바꿔 주세요.`)
+    }
+
     // ── 봇·자동화·새 폴더 미리보기 ─────────────────────────────
 
     const rowsOf = async (pending: Pending) => {
@@ -532,6 +543,7 @@ export function activateWith(deps: Deps) {
 
     orca.panels.handle('soul.preview', async ({ bot: name, role }) => {
       const { bot } = await botByName(name)
+      if (role === '총괄 팀장') await refuseSecondChief(bot.id)
       const path = await soulPath(bot.id)
       const before = await deps.soul.read(path)
       const { next, mode } = applyBlock(before, soulBlock(role, await settings()))
@@ -707,11 +719,12 @@ export function activateWith(deps: Deps) {
     })
 
     /** 하는 일 문단과 지침 구간을 바꾼 SOUL.md */
-    const nextSoul = async (before: string, purpose: string | null, guide: GuideChoice) => {
+    const nextSoul = async (botId: string, before: string, purpose: string | null, guide: GuideChoice) => {
       let next = before
       if (purpose !== null && purpose.trim() && purpose.trim() !== soulPurpose(before)) next = setSoulPurpose(next, purpose)
       if (guide === 'none') next = removeBlock(next)
       else if (guide !== 'keep' && guideRoleOf(next) !== guide) {
+        if (guide === '총괄 팀장') await refuseSecondChief(botId)
         const s = await settings()
         // 사람마다 다른 문안은 guides.json에 있다. 그 파일이 없는 컴퓨터에서 이미 있는 구간을 예시 문안으로 조용히 덮지 않는다.
         if (!s.sections && findBlock(next)) throw new Error(`이 컴퓨터에 지침 문안 파일(${PROFILE_NAME})이 없어 이미 있는 지침 구간을 예시 문안으로 바꾸지 않습니다. 파일을 두거나 SOUL.md 칸에서 직접 고쳐 주세요.`)
@@ -777,7 +790,7 @@ export function activateWith(deps: Deps) {
         // 지침 구간은 「사무실 지침」 드롭다운으로만 바꿈. 편집 글의 구간이 지금 파일과 다르면 쓰지 않음
         if (typeof soul === 'string' && blockOf(soul) !== blockOf(before)) throw new Error('SOUL.md 칸에서 사무실 지침 구간이 바뀌어 저장하지 않았습니다. 그 구간은 「사무실 지침」 드롭다운으로만 바꿉니다.')
         // 편집 칸 글이 먼저, 그 위에 하는 일·지침 드롭다운. 한 번에 써서 기록 하나로 되돌림
-        next = await nextSoul(typeof soul === 'string' ? soul : before, purpose, guide)
+        next = await nextSoul(bot.id, typeof soul === 'string' ? soul : before, purpose, guide)
       } catch (error) {
         outcomes.push({ name: `${name} · SOUL.md`, ok: false, message: error instanceof Error ? error.message : String(error) })
         failed.push('soul')
@@ -882,7 +895,7 @@ export function activateWith(deps: Deps) {
     // 주인이 Orca에서 같은 이름으로 봇을 만든 뒤 「설정 복사」를 누르면 SOUL.md·skills·모델을 씀
     orca.panels.handle('bot.template', async ({ source }) => {
       const d = await botDetail(source)
-      return { source, name: '', purpose: d.purpose, agent: d.agent, model: d.model, effort: d.effort, guide: d.guide === '총괄 팀장' || d.guide === '팀원' ? d.guide : 'keep', soul: d.soul, skills: d.skills }
+      return { source, name: '', purpose: d.purpose, agent: d.agent, model: d.model, effort: d.effort, guide: d.guide === '총괄 팀장' || d.guide === '팀원' ? d.guide : ('keep' as const), soul: d.soul, skills: d.skills }
     })
 
     orca.panels.handle('bot.copy', async (form: BotForm) => {
@@ -901,7 +914,9 @@ export function activateWith(deps: Deps) {
       })
       // SOUL.md: 양식 글에서 제목을 새 이름으로, 하는 일·지침 구간을 양식대로
       let soul = form.soul.replace(/^# .*$/m, `# ${name}`)
-      soul = await nextSoul(soul, form.purpose, form.guide)
+      soul = await nextSoul(target.id, soul, form.purpose, form.guide)
+      // 「그대로」로 복사해도 원본이 총괄 팀장이면 새 봇도 총괄 팀장이 되므로 따로 막음
+      if (roleFromGuide(guideRoleOf(soul)) === '총괄 팀장') await refuseSecondChief(target.id)
       const nowSoul = await fs.read(join(home, 'SOUL.md'))
       planned.push(mk('SOUL.md', { type: 'files', bot: name, home, files: [{ rel: 'SOUL.md', data: toBytes(soul), beforeHash: nowSoul ? hashBytes(nowSoul) : null }] }))
       for (const skill of form.skills) {

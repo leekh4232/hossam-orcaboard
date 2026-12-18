@@ -27,6 +27,8 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
   const writes: string[] = []
   const backups: string[] = []
   const fs = memoryFs(files)
+  // 봇 id → 홈. 시험에서 봇을 더할 수 있게 돌려줌
+  const homes = new Map([['b2', '/home/me/.orca/bots/bot-1']])
   const activate = activateWith({
     run: orca.run,
     now: () => NOW,
@@ -35,7 +37,7 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
     workspaceRoot: '/home/me/workspace',
     scan: async ({ repos, dismissed }) => candidates.filter((c) => !repos.some((r) => r.path === c.path) && !dismissed.includes(c.path)),
     soul: {
-      home: async (botId) => (botId === 'b2' ? '/home/me/.orca/bots/bot-1' : null),
+      home: async (botId) => homes.get(botId) ?? null,
       read: async (path) => files.get(path) ?? '',
       write: async (path, text, botIds) => {
         assert.ok(botIds.has('b2'))
@@ -64,7 +66,7 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
   const worker = await mountWorker({ default: activate }, { host })
   // 켤 때 하는 일(자료 폴더 알림·구간 표시 바꾸기)이 끝난 뒤 시험을 시작함
   await ready
-  return { worker, host, calls: orca.calls, copied, files, writes, backups, orgFiles, fs }
+  return { worker, host, calls: orca.calls, copied, files, writes, backups, orgFiles, fs, homes }
 }
 
 type Worker = Awaited<ReturnType<typeof start>>['worker']
@@ -216,6 +218,30 @@ test('SOUL.md: 미리보기 뒤 파일이 바뀌면 반영하지 않음', async 
   // 팀장(lead) 지침은 새로 지정하지 못함
   await assert.rejects(worker.request('soul.preview', { bot: '개발팀장', role: '팀장' as never }), /새로 지정할 수 없습니다/)
 
+})
+
+test('총괄 팀장은 한 명만: 이 컴퓨터의 다른 봇이 총괄 팀장(옛 비서실장 구간 포함)이면 저장하지 않음', async () => {
+  const { worker } = await start()
+  // 총괄 팀장이 없으면 지정됨
+  const { outcomes: first } = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '총괄 팀장' })
+  assert.ok(first.every((o) => o.ok), JSON.stringify(first))
+  assert.equal((await worker.request('bot.read', { bot: '개발팀장' })).role, '총괄 팀장')
+  // 같은 봇을 다시 저장하는 것은 막지 않음
+  const { outcomes: again } = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'keep' })
+  assert.ok(again.every((o) => o.ok), JSON.stringify(again))
+
+  const { worker: w2, files: f2, homes: h2 } = await start()
+  h2.set('b1', '/home/me/.orca/bots/bot-0')
+  f2.set('/home/me/.orca/bots/bot-0/SOUL.md', '# 봇\n\n<!-- 사무실 지침 시작 -->\n\n## 사무실 지침(비서실장)\n\n- 옛 지침\n\n<!-- 사무실 지침 끝 -->\n')
+  const kept = f2.get(SOUL_PATH)
+  const { outcomes: refused } = await w2.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '총괄 팀장' })
+  assert.deepEqual(refused.map((o) => o.ok), [false])
+  assert.match(refused[0].message, /「비서실장」 봇이 이미 총괄 팀장입니다/)
+  assert.equal(f2.get(SOUL_PATH), kept)
+  await assert.rejects(w2.request('soul.preview', { bot: '개발팀장', role: '총괄 팀장' }), /이미 총괄 팀장/)
+  // 팀원은 그대로 지정됨
+  const { outcomes: member } = await w2.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '팀원' })
+  assert.ok(member.every((o) => o.ok), JSON.stringify(member))
 })
 
 // ── 0.3.0 ─────────────────────────────────────────────────────
@@ -438,7 +464,7 @@ test('봇 설정 0.5.0: Orca 실제 모델·강도·항목 수, SOUL.md 편집�
   await worker.request('bot.save', { bot: '개발팀장', model: 'claude-opus-5-5', effort: 'high', purpose: null, guide: 'keep' })
   assert.equal(calls.slice(before).some((c) => c[1] === 'set'), false)
   // 지침을 넣은 뒤, 편집 글 + 「없음」을 저장하면 구간이 빠지고 편집 글이 남음
-  await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '팀장' })
+  await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '팀원' })
   const withBlock = files.get(SOUL_PATH)!
   const { outcomes: out } = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'none', soul: withBlock + '\n덧붙인 줄\n' })
   assert.equal(out.length, 1, JSON.stringify(out))
@@ -459,14 +485,14 @@ test('0.6.0 재현: bot set 직후 Orca 저장소가 아직 이전 값이어도 
   // Orca가 profile-state.db에 늦게 쓰는 경우: 저장 뒤에도 한동안 이전 값을 돌려줌
   let db = new Map([['b2', { model: 'claude-opus-5-5', effort: 'high' }]])
   const { worker } = await start([], CLI_ANSWERS, { launches: async () => db, openItems: async () => null })
-  const saved = await worker.request('bot.save', { bot: '개발팀장', model: 'claude-sonnet-5-5', effort: 'low', purpose: null, guide: '팀장' })
+  const saved = await worker.request('bot.save', { bot: '개발팀장', model: 'claude-sonnet-5-5', effort: 'low', purpose: null, guide: '팀원' })
   // 저장 결과에 저장 뒤 상세가 함께 옴(패널은 다시 읽지 않고 이 값을 씀)
   assert.deepEqual(saved.failed, [])
-  assert.deepEqual([saved.detail?.model, saved.detail?.effort, saved.detail?.guide], ['claude-sonnet-5-5', 'low', '팀장'])
+  assert.deepEqual([saved.detail?.model, saved.detail?.effort, saved.detail?.guide], ['claude-sonnet-5-5', 'low', '팀원'])
   const d = await worker.request('bot.read', { bot: '개발팀장' })
-  assert.deepEqual([d.model, d.effort, d.guide], ['claude-sonnet-5-5', 'low', '팀장'])
+  assert.deepEqual([d.model, d.effort, d.guide], ['claude-sonnet-5-5', 'low', '팀원'])
   const card = (await worker.request('org.read')).bots.find((b) => b.name === '개발팀장')!
-  assert.deepEqual([card.model, card.effort, card.role, d.role], ['claude-sonnet-5-5', 'low', '팀장', '팀장'])
+  assert.deepEqual([card.model, card.effort, card.role, d.role], ['claude-sonnet-5-5', 'low', '팀원', '팀원'])
   // 저장소가 따라오면 그 값을 그대로 씀. 그 뒤 Orca에서 다른 값으로 바꾸면 그 값을 믿음
   db = new Map([['b2', { model: 'claude-sonnet-5-5', effort: 'low' }]])
   assert.equal((await worker.request('bot.read', { bot: '개발팀장' })).model, 'claude-sonnet-5-5')
@@ -479,14 +505,14 @@ test('0.6.0 저장: 실패한 쪽만 failed로 알리고, 옛 지침 안내는 �
   const db = new Map([['b2', { model: 'claude-opus-5-5', effort: 'high' }]])
   const { worker, files, writes } = await start([], CLI_ANSWERS, { launches: async () => db, openItems: async () => null })
   // 목록에 없는 강도 → 모델만 실패, 지침은 저장됨
-  const bad = await worker.request('bot.save', { bot: '개발팀장', model: 'claude-sonnet-5-5', effort: 'medium', purpose: null, guide: '팀장' })
+  const bad = await worker.request('bot.save', { bot: '개발팀장', model: 'claude-sonnet-5-5', effort: 'medium', purpose: null, guide: '팀원' })
   assert.deepEqual(bad.failed, ['model'])
-  assert.deepEqual([bad.detail?.model, bad.detail?.guide], ['claude-opus-5-5', '팀장'])
+  assert.deepEqual([bad.detail?.model, bad.detail?.guide], ['claude-opus-5-5', '팀원'])
   // 옛 안내로 바꿔 둠: 안내만 다르면 쓰지 않음
   const OLD = '<!-- 이 구간은 Hossam Office Manager가 관리합니다. 고치려면 HOM 지침 탭에서 반영하세요. -->'
   files.set(SOUL_PATH, files.get(SOUL_PATH)!.replace(/<!-- 이 구간은[^\n]*-->/, OLD))
   const n = writes.length
-  const keep = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '팀장' })
+  const keep = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '팀원' })
   assert.deepEqual(keep.outcomes.map((o) => o.message), ['바꿀 것이 없습니다.'])
   assert.equal(writes.length, n)
   // 편집 글을 바꿔 저장하면 안내도 새 문구로
@@ -500,7 +526,7 @@ test('지침 문안 파일이 없으면 이미 있는 지침 구간을 예시 �
   const block = '<!-- HOM 지침 시작 -->\n<!-- 안내 -->\n\n## 사무실 지침(팀장)\n\n- 주인이 쓴 지침\n\n<!-- HOM 지침 끝 -->'
   files.set(SOUL_PATH, `${SOUL_TEXT}\n${block}\n`)
   const before = files.get(SOUL_PATH)
-  const saved = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '비서실장' })
+  const saved = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '총괄 팀장' })
   assert.deepEqual(saved.failed, ['soul'])
   assert.match(saved.outcomes[0].message, /guides\.json/)
   assert.equal(files.get(SOUL_PATH), before)
@@ -531,7 +557,7 @@ test('0.8.0 봇 상세: 연결된 서비스·도구를 읽고, 밖에서 바뀐 
   assert.equal(files.get(SOUL_PATH), SOUL_TEXT + '밖에서 더한 줄\n')
   assert.equal(late.detail!.soul, SOUL_TEXT + '밖에서 더한 줄\n')
   // 지침 구간 안을 고친 글은 거절
-  await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '팀장' })
+  await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '팀원' })
   const d2 = await worker.request('bot.read', { bot: '개발팀장' })
   const edited = d2.soul.replace('<!-- 사무실 지침 끝 -->', '고친 줄\n<!-- 사무실 지침 끝 -->')
   const refused = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: 'keep', soul: edited, soulHash: d2.soulHash })
