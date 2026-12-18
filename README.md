@@ -19,7 +19,7 @@ Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 �
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/account-dark.webp">
-  <img src="docs/assets/account-light.webp" width="600" alt="Hossam OrcaBoard 패널 오른쪽 위의 Hossam OrcaBoard v0.9.6과 최신 표시, 업데이트 확인 단추. 아래 AI별 남은 사용량은 AI와 예시 계정마다 한 칸씩이고, 5시간 남은 양이 16%인 칸은 점선 테두리와 적게 남음, 7%인 칸은 실선 테두리와 거의 없음으로 강조됨">
+  <img src="docs/assets/account-light.webp" width="600" alt="Hossam OrcaBoard 패널 오른쪽 위의 Hossam OrcaBoard v0.9.15와 최신 표시, 업데이트 확인 단추. 아래 AI 사용량 탭은 Claude와 Codex 섹션으로 나뉘고, 예시 계정마다 쓰는 컴퓨터 표시와 5시간·주간 남은 양 고리가 있으며, 5시간 남은 양이 16%인 칸은 점선 테두리와 적게 남음, 7%인 칸은 실선 테두리와 거의 없음으로 강조됨">
 </picture>
 
 - Hossam OrcaBoard 패널(작업 현황·사무실 관리 탭)과 대시보드의 오른쪽 위에 `Hossam OrcaBoard v0.9.6`처럼 이름과 지금 버전, 상태(최신, 새 버전 있음, 승인 필요, 실패 등), 「업데이트 확인」 단추를 보임. 좁으면 이름만 줄이고 버전·상태·단추는 남김
@@ -46,7 +46,7 @@ Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 �
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/panel-dark.webp">
-  <img src="docs/assets/panel-light.webp" width="400" alt="Hossam OrcaBoard 패널. 위에서부터 이름·버전 줄, 탭 줄, 새로고침과 거르기, 요약 네 칸과 단계 막대, AI별 남은 사용량, 내 답을 기다리는 일, 흐름 보기 단추가 있는 남은 작업, 오늘 끝낸 작업">
+  <img src="docs/assets/panel-light.webp" width="400" alt="Hossam OrcaBoard 패널. 위에서부터 이름·버전 줄, 탭 줄, 새로고침과 거르기, 요약 네 칸과 단계 막대, 내 답을 기다리는 일, 흐름 보기 단추가 있는 남은 작업, 오늘 끝낸 작업">
 </picture>
 
 화면은 위에서 아래로 이렇게 읽습니다.
@@ -191,6 +191,11 @@ Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 �
 
 패널 탭 줄의 둘째 탭입니다(작업 현황 바로 다음). 이 컴퓨터와 연결된 컴퓨터의 Orca에 등록된 AI 계정(Claude, Codex)을 지금 쓰지 않는 계정까지 모두 보이고, 계정마다 5시간·주간 제한이 얼마나 남았는지와 어느 컴퓨터가 쓰는지 적습니다. 그래서 계정을 바꿔도 되는지 바꾸기 전에 판단할 수 있습니다.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/usage-dark.webp">
+  <img src="docs/assets/usage-light.webp" width="400" alt="AI 사용량 탭. Claude 계정 3개와 Codex 계정 3개 섹션이 있고, 예시 계정마다 이 컴퓨터·다른 컴퓨터에서 사용 중 표시, 쓰는 계정은 큰 고리, 쓰지 않는 계정은 작은 고리, 다시 로그인해야 하는 계정은 까닭 한 줄, 이 컴퓨터에서 쓰기 단추가 있음">
+</picture>
+
 - AI 공급자(Claude, Codex)마다 섹션을 나누고, 섹션 머리글에 공급자 이름과 계정 수를 적음. 섹션 안에서는 계정마다 한 칸이고 칸 머리에 이메일을 적음
 - 같은 계정은 컴퓨터가 몇 대든 한 칸임. 같은 계정인지는 Orca가 계정을 구분하는 규칙대로 봄(원본 계정 id인 Claude `organizationUuid`, Codex `providerAccountId`·`workspaceAccountId`가 양쪽에 있으면 같아야 하고, 없으면 이메일로 봄)
 - 쓰는 컴퓨터마다 「● 이 컴퓨터에서 사용 중」(채운 아이콘·굵은 글), 「○ 맥에서 사용 중」(빈 아이콘) 표시를 붙임
@@ -271,7 +276,7 @@ Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 �
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/org-dark.webp">
-  <img src="docs/assets/org-light.webp" width="400" alt="조직 탭. 위에 정렬과 봇 추가 단추, 봇 4개의 카드에 왼쪽 위 바쁨·보통·한가함 라벨, 그림, 이름, 역할, 하는 일, AI와 모델과 추론 강도가 있고 아래에 자동화 3개 링크가 있음">
+  <img src="docs/assets/org-light.webp" width="400" alt="조직 탭. 위에 정렬과 봇 추가 단추, 봇 4개의 카드에 왼쪽 위 바쁨·보통·한가함 라벨, 그림, 이름, 총괄 팀장·팀원 역할, 하는 일, AI와 모델과 추론 강도, 열린 항목 수와 항목마다 제목과 진행률이 있고 아래에 자동화 3개 링크가 있음">
 </picture>
 
 - 봇 카드: 그림(없으면 이름 첫 글자), 이름, 역할(총괄 팀장·팀원·봇), 하는 일(SOUL.md 첫 문단), 「AI · 모델 / 추론 강도」. 멈춘 봇은 이름 뒤에 「(멈춤)」이 붙음
@@ -287,7 +292,7 @@ Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 �
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bot-dark.webp">
-  <img src="docs/assets/bot-light.webp" width="400" alt="봇 상세. 모델, 추론 강도, 사무실 지침 드롭다운 아래에 SOUL.md 편집 칸과 읽기 전용인 사무실 지침 구간, MEMORY.md 줄 목록, 하는 일·진행 중 항목·맡은 자동화·skills·연결된 서비스·도구가 있음">
+  <img src="docs/assets/bot-light.webp" width="400" alt="봇 상세. 모델, 추론 강도, 팀원 지침을 고른 사무실 지침 드롭다운 아래에 SOUL.md 편집 칸과 읽기 전용인 사무실 지침(팀원) 구간, MEMORY.md 줄 목록, 하는 일·진행 중 항목·맡은 자동화·skills·연결된 서비스·도구가 있음">
 </picture>
 
 - 맨 위: 봇 그림, 이름, 역할과 AI 배지, 「Orca에서 열기 ↗」(그 봇의 Home 대화를 엶. 봇 설정은 그 화면의 봇 메뉴에 있음)
