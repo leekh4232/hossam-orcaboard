@@ -26,6 +26,8 @@
           <label>프로젝트 <select id="project"></select></label>
         </div>
       </header>
+      <!-- 0.9.24 머리(버전 줄·탭 줄·새로고침 줄)는 그대로 두고 이 칸만 스크롤된다 -->
+      <div class="tab-body">
       <p id="problem" class="warn" role="alert" hidden></p>
       <p id="stale" class="warn" role="status" hidden></p>
       <p id="offline" class="warn" role="status" hidden></p>
@@ -48,6 +50,7 @@
           <div id="done" hidden></div>
         </section>
       </main>
+      </div>
     </div>
     <!-- 0.9.15 AI 사용량 탭. 계정 칸과 확인 줄은 panel.js가 그린다. 새로고침 단추는 다시 그리지 않는다 -->
     <div id="usage-root" hidden>
@@ -57,8 +60,10 @@
           <button id="usage-refresh" type="button">새로고침</button>
         </div>
       </header>
+      <div class="tab-body">
       <p id="usage-status" role="status"></p>
       <section id="usage" aria-label="AI별 남은 사용량"></section>
+      </div>
     </div>
     <div id="office-root" hidden>
       <div id="result" role="status" hidden></div>

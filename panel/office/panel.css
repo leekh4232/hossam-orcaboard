@@ -158,13 +158,6 @@ nav#tabs {
   /* 0.9.0 탭이 늘어 좁은 패널에서 페이지가 옆으로 넘치지 않게, 탭 줄만 옆으로 밀어 봄 */
   overflow-x: auto;
   scrollbar-width: none;
-  /* 0.9.23 내용을 내려도 탭 줄이 위에 남게 고정함. 아래 여백(12px)도 그림자로 덮어 내용이 비치지 않게 함 */
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  height: var(--tabs-h);
-  background: var(--orca-background);
-  box-shadow: 0 12px 0 var(--orca-background);
 }
 nav#tabs button {
   flex: 0 0 auto;
@@ -176,7 +169,6 @@ nav#tabs button {
   border-radius: 0;
   background: none;
   padding: 6px 10px;
-  line-height: 20px;
   color: var(--orca-muted-foreground);
 }
 nav#tabs button:focus-visible {
