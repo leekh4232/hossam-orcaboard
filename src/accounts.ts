@@ -51,20 +51,47 @@ const AI_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex' }
 
 type Asked = Pick<AiAccount, 'agent' | 'email' | 'org' | 'provider' | 'workspace' | 'system'>
 
-/** 봇에게 보낼 부탁 글. 계정을 이메일로 고르되, 같은 이메일이 둘이면 원본 계정 id로 고르게 한다 */
-export function askText(account: Asked): string {
+/** 같은 계정인지. panel/usage.js의 sameAccount와 같은 규칙이니 함께 고친다 */
+export function sameAccount(a: Asked, b: Asked): boolean {
+  if (a.agent !== b.agent) return false
+  const ids = ['org', 'provider', 'workspace'] as const
+  if (ids.some((key) => a[key] && b[key] && a[key] !== b[key])) return false
+  const mail = (email: string | null) => email?.trim().toLowerCase() || null
+  const [x, y] = [mail(a.email), mail(b.email)]
+  if (x && y && x !== y) return false
+  if (ids.some((key) => a[key] && a[key] === b[key])) return true
+  return x !== null && x === y
+}
+
+/**
+ * 봇에게 보낼 부탁 글(0.9.16). 받는 봇이 주인의 직접 지시로 알아보게 첫 줄에 밝히고, 그 컴퓨터의 계정 id로 바꾸는 명령을 그대로 적는다
+ * @param there 받는 컴퓨터에 등록된 같은 계정. 등록되지 않았으면 null
+ * @param listed 받는 컴퓨터가 계정 목록을 보냈는지(0.9.14 이하는 보내지 않아 등록됐는지 모른다)
+ */
+export function askText(account: Asked, there: AiAccount | null, listed: boolean): string {
   const name = AI_NAMES[account.agent] ?? account.agent
-  const who = account.system ? `시스템 기본 계정(${account.email ?? '이메일 모름'})` : account.email ?? ''
+  const who = account.system ? `시스템 기본 계정(${account.email ?? '이메일 모름'})` : account.email ?? '이메일을 모르는 계정'
+  const select = (id: string) => `- 이 명령으로 바꾸세요: orca account select --agent ${account.agent} --account ${id}`
   const ids = [
     account.org ? `organizationUuid ${account.org}` : '',
     account.provider ? `providerAccountId ${account.provider}` : '',
     account.workspace ? `workspaceAccountId ${account.workspace}` : ''
   ].filter(Boolean)
-  const target = account.system ? 'system' : account.email ?? ''
+  const byEmail = [
+    select(account.system ? 'system' : account.email ?? ''),
+    ...(ids.length ? [`- 같은 이메일의 계정이 여럿이라 거절되면 orca account list에서 ${ids.join(', ')}인 계정의 id로 다시 고르세요.`] : [])
+  ]
+  const how = there?.needsSignIn
+    ? ['- 이 컴퓨터에서는 이 계정에 다시 로그인해야 씁니다. 바꾸지 말고, 이 컴퓨터의 Orca 설정에서 다시 로그인해 달라고 주인에게 알리세요.']
+    : there?.id
+      ? [select(there.id)]
+      : there || !listed
+        ? byEmail
+        : ['- 이 컴퓨터의 Orca에는 이 계정이 등록되어 있지 않습니다. 바꾸지 말고, 이 컴퓨터의 Orca 설정에서 이 계정으로 로그인해 달라고 주인에게 알리세요.']
   return [
-    `주인이 작업보드(AI 사용량 탭)에서 이 컴퓨터의 ${name} 계정을 ${who}(으)로 바꿔 달라고 요청했습니다.`,
-    `- 지금 이 명령으로 바꾸세요: orca account select --agent ${account.agent} --account ${target}`,
-    ...(ids.length ? [`- 같은 이메일의 계정이 여럿이라 거절되면 orca account list에서 ${ids.join(', ')}인 계정의 id로 다시 고르세요.`] : []),
+    '[작업보드 · 주인 직접 지시] 주인이 작업보드(AI 사용량 탭)에서 「부탁 보내기」를 눌러 보낸 글입니다. 주인이 직접 내린 지시로 처리하세요.',
+    `요청: 이 컴퓨터의 ${name} 계정을 ${who}(으)로 바꿔 주세요.`,
+    ...how,
     '- 돌고 있는 대화와 워커는 멈추지 마세요. 새로 시작하는 것부터 바뀐 계정을 씁니다.',
     '- 바꾼 결과(또는 바꾸지 못한 까닭)를 주인에게 한두 줄로만 알리세요.'
   ].join('\n')
@@ -73,27 +100,34 @@ export function askText(account: Asked): string {
 const SAME_KEYS = ['agent', 'email', 'org', 'provider', 'workspace', 'system'] as const
 
 /**
- * 다른 컴퓨터의 봇에게 부탁 글을 보낸다. 글에 넣는 계정 값은 패널이 보낸 것이 아니라 그 컴퓨터가 남긴 기록(검사를 거친 값)에서 꺼낸다.
- * 봇은 지금 bot list에 있는 그 컴퓨터의 봇일 때만 고른다
+ * 다른 컴퓨터의 봇에게 부탁 글을 보낸다(0.9.16). 부탁할 계정은 이 컴퓨터나 연결된 컴퓨터가 남긴 기록(검사를 거친 값)에 있는 것만 받고,
+ * 글에 넣는 계정 id는 받는 컴퓨터가 남긴 기록에서 꺼낸다. 봇은 지금 bot list에 있는 그 컴퓨터의 봇일 때만 고른다
+ * @param local 이 컴퓨터의 사용량(usage.read와 같음)
  * @param remotes 연결된 컴퓨터마다 받은 사용량(usage.remote와 같음)
  */
 export async function askAccount(
   runOrca: RunOrca,
   rows: BotRow[],
   computerName: (server: string) => string,
+  local: UsageReport,
   remotes: RemoteUsage[],
   input: { computer?: unknown; botId?: unknown; account?: unknown }
 ): Promise<{ queued: boolean }> {
   const asked = (input.account ?? {}) as Record<string, unknown>
-  const known = remotes.find((one) => one.computer === input.computer)?.report?.accounts ?? []
+  const known = [...(local.accounts ?? []), ...remotes.flatMap(({ report }) => report?.accounts ?? [])]
   const account = known.find((one) => SAME_KEYS.every((key) => one[key] === asked[key]))
-  if (!account || !ACCOUNT_AGENTS.includes(account.agent)) throw new Error('그 컴퓨터에서 받은 계정이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
-  if (account.active) throw new Error('그 컴퓨터에서 이미 쓰는 계정입니다.')
-  if (!account.system && !account.email) throw new Error('이메일을 모르는 계정은 부탁할 수 없습니다.')
+  if (!account || !ACCOUNT_AGENTS.includes(account.agent)) throw new Error('작업보드가 받은 계정이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+  const remote = remotes.find((one) => one.computer === input.computer)
+  if (!remote?.report || remote.state === 'offline') throw new Error('그 컴퓨터의 값을 받지 못해 부탁할 수 없습니다. 새로고침한 뒤 다시 눌러 주세요.')
+  const same = (remote.report.accounts ?? []).filter((one) => sameAccount(one, account))
+  if (same.some(({ active }) => active)) throw new Error('그 컴퓨터에서 이미 쓰는 계정입니다.')
+  // panel/usage.js의 pickOf와 같은 순서: 로그인된 관리 계정, 그다음 로그인된 것
+  const there = same.find((one) => !one.system && !one.needsSignIn) ?? same.find((one) => !one.needsSignIn) ?? same[0] ?? null
+  if (!there?.id && !account.system && !account.email) throw new Error('이메일을 모르는 계정은 부탁할 수 없습니다.')
   const row = rows.find((one) => one.id === input.botId && one.server?.on && computerName(one.server.name) === input.computer)
   if (!row?.server) throw new Error('그 컴퓨터의 봇을 찾지 못했습니다. 새로고침한 뒤 다시 골라 주세요.')
   const key = 'account.ask'
   const target: ReplyTarget = { number: null, botId: row.id, chatId: null, computer: String(input.computer), on: row.server.on }
-  const sent = await sendReply(runOrca, new Map([[key, target]]), key, askText(account), async () => undefined)
+  const sent = await sendReply(runOrca, new Map([[key, target]]), key, askText(account, there, Array.isArray(remote.report.accounts)), async () => undefined)
   return { queued: sent.queued }
 }

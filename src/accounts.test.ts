@@ -75,14 +75,24 @@ test('부탁할 봇은 연결된 컴퓨터마다 이름순이고 이 컴퓨터 �
   })
 })
 
-test('부탁 글은 명령과 원본 id를 담는다', () => {
-  const text = askText(account())
-  assert.match(text, /orca account select --agent claude --account spare@example\.com/)
-  assert.match(text, /organizationUuid org-b/)
-  assert.match(askText(account({ system: true, org: null })), /--account system$/m)
+test('0.9.16 부탁 글은 주인의 직접 지시임을 밝히고, 받는 컴퓨터의 계정 id로 바꾸는 명령을 적는다', () => {
+  const text = askText(account(), account({ id: 'there-1' }), true)
+  assert.match(text, /^\[작업보드 · 주인 직접 지시\]/)
+  assert.match(text, /orca account select --agent claude --account there-1$/m)
+  // 0.9.15 이하가 보낸 기록(id 없음)이나 계정 목록을 모르면 이메일로 고르고 원본 id를 알린다
+  const byEmail = askText(account(), account({ id: null }), true)
+  assert.match(byEmail, /--account spare@example\.com$/m)
+  assert.match(byEmail, /organizationUuid org-b/)
+  assert.match(askText(account(), null, false), /--account spare@example\.com$/m)
+  assert.match(askText(account({ system: true, org: null }), null, false), /--account system$/m)
+  // 등록되지 않았거나 다시 로그인해야 하면 바꾸지 말고 주인에게 로그인을 부탁한다
+  for (const text of [askText(account(), null, true), askText(account(), account({ needsSignIn: true }), true)]) {
+    assert.equal(/orca account select/.test(text), false)
+    assert.match(text, /로그인/)
+  }
 })
 
-test('다른 컴퓨터 부탁: 그 컴퓨터가 남긴 계정과 그 컴퓨터의 봇일 때만 그 봇 홈 대화에 보낸다', async () => {
+test('0.9.16 다른 컴퓨터 부탁: 작업보드가 받은 계정을 그 컴퓨터의 봇 홈 대화에 보내고, 이 컴퓨터에만 있는 계정도 부탁할 수 있다', async () => {
   const calls: string[][] = []
   const runOrca = async (args: string[]) => {
     calls.push(args)
@@ -91,16 +101,27 @@ test('다른 컴퓨터 부탁: 그 컴퓨터가 남긴 계정과 그 컴퓨터�
     return { receipt: { delivery: 'admitted_submitted' } }
   }
   const rows = [{ id: 'b1', name: '가', server: { name: 'mac', on: 'env-1' } }, { id: 'b9', name: '여기' }]
-  const remotes: RemoteUsage[] = [{ computer: '맥', state: 'ok', at: 1, report: { failed: false, ais: [], accounts: [account({ id: null }), account({ id: null, email: 'team@example.com', active: true })] } }]
+  const local = report([account({ id: 'here-1', email: 'mine@example.com', org: 'org-m' })])
+  const remotes: RemoteUsage[] = [
+    { computer: '맥', state: 'ok', at: 1, report: { failed: false, ais: [], accounts: [account({ id: 'mac-2' }), account({ id: 'mac-1', email: 'team@example.com', org: 'org-t', active: true })] } },
+    { computer: '꺼짐', state: 'offline', at: null, report: null }
+  ]
   const asked = { agent: 'claude', email: 'spare@example.com', org: 'org-b', provider: null, workspace: null, system: false }
+  const mine = { ...asked, email: 'mine@example.com', org: 'org-m' }
   const name = (server: string) => (server === 'mac' ? '맥' : server)
-  assert.deepEqual(await askAccount(runOrca, rows, name, remotes, { computer: '맥', botId: 'b1', account: asked }), { queued: false })
+  const textOf = () => String(calls.filter((args) => args[1] === 'send').at(-1)?.[3])
+  assert.deepEqual(await askAccount(runOrca, rows, name, local, remotes, { computer: '맥', botId: 'b1', account: asked }), { queued: false })
   const sent = calls.find((args) => args[1] === 'send')
   assert.ok(sent && sent.includes('--environment') && sent.includes('env-1') && sent[2] === 'orca_session_id:chat-1')
-  // 패널이 다른 값을 보내도 그 컴퓨터가 남긴 값에 없으면 보내지 않는다
+  assert.match(textOf(), /--account mac-2$/m)
+  // 이 컴퓨터에만 있는 계정: 맥에 등록되지 않았으니 로그인을 부탁하는 글. 이 컴퓨터의 id는 글에 넣지 않는다
+  await askAccount(runOrca, rows, name, local, remotes, { computer: '맥', botId: 'b1', account: mine })
+  assert.equal(/orca account select|here-1/.test(textOf()), false)
+  // 패널이 다른 값을 보내도 작업보드가 받은 값에 없으면, 이미 쓰거나 끊긴 컴퓨터면, 그 컴퓨터 봇이 아니면 보내지 않는다
   const count = calls.length
-  await assert.rejects(askAccount(runOrca, rows, name, remotes, { computer: '맥', botId: 'b1', account: { ...asked, email: 'x; rm -rf ~' } }), /받은 계정이 아닙니다/)
-  await assert.rejects(askAccount(runOrca, rows, name, remotes, { computer: '맥', botId: 'b1', account: { ...asked, email: 'team@example.com' } }), /이미/)
-  await assert.rejects(askAccount(runOrca, rows, name, remotes, { computer: '맥', botId: 'b9', account: asked }), /봇을 찾지 못했습니다/)
+  await assert.rejects(askAccount(runOrca, rows, name, local, remotes, { computer: '맥', botId: 'b1', account: { ...asked, email: 'x; rm -rf ~' } }), /받은 계정이 아닙니다/)
+  await assert.rejects(askAccount(runOrca, rows, name, local, remotes, { computer: '맥', botId: 'b1', account: { ...asked, email: 'team@example.com', org: 'org-t' } }), /이미/)
+  await assert.rejects(askAccount(runOrca, rows, name, local, remotes, { computer: '꺼짐', botId: 'b1', account: asked }), /받지 못해/)
+  await assert.rejects(askAccount(runOrca, rows, name, local, remotes, { computer: '맥', botId: 'b9', account: asked }), /봇을 찾지 못했습니다/)
   assert.equal(calls.length, count)
 })

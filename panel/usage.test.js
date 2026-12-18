@@ -313,11 +313,15 @@ test('0.9.15 쓰지 않는 계정도 보이고, 같은 계정은 한 칸에 쓰�
   assert.equal(by['ultra@example.com'].meters[0].percent, 80)
   assert.deepEqual(by['ultra@example.com'].used.map((/** @type {{ computer: string }} */ one) => one.computer), ['맥'])
   assert.deepEqual(by['ultra@example.com'].local, { id: 'c2', needsSignIn: false })
-  // 다른 컴퓨터에만 있는 계정: 부탁할 컴퓨터. 그 컴퓨터에서 이미 쓰면 부탁하지 않는다
+  // 0.9.16 계정마다 모든 컴퓨터를 한 줄씩: 쓰는 곳, 등록됐지만 쓰지 않는 곳, 등록되지 않은 곳
+  const rows = (/** @type {string} */ email) => by[email].machines.map((/** @type {import('./usage.js').Machine} */ one) => [one.computer, one.state, one.reachable])
+  assert.deepEqual(rows('ultra@example.com'), [['이 컴퓨터', 'idle', false], ['맥', 'using', true]])
+  assert.deepEqual(rows('lab@example.com'), [['이 컴퓨터', 'absent', false], ['맥', 'idle', true]])
+  assert.deepEqual(rows('team@example.com'), [['이 컴퓨터', 'using', false], ['맥', 'absent', true]])
   assert.deepEqual(by['lab@example.com'].local, null)
-  assert.deepEqual(by['lab@example.com'].only, ['맥'])
-  assert.deepEqual(by['lab@example.com'].askable.map((/** @type {{ computer: string }} */ one) => one.computer), ['맥'])
-  assert.deepEqual(by['busy@example.com'].askable, [])
+  assert.match(by['lab@example.com'].machines[0].note, /등록되지 않음/)
+  // 다시 로그인해야 하는 계정은 까닭을 적는다
+  assert.equal(by['old@example.com'].machines[0].note, '다시 로그인해야 씀')
   // 시스템 기본도 이메일을 보이고, 값이 없거나 다시 로그인해야 하면 까닭을 적는다
   assert.equal(by['me@example.com'].system, true)
   assert.equal(accountLabel(by['me@example.com']), 'me@example.com(시스템 기본)')
@@ -349,4 +353,21 @@ test('0.9.3 남은 양이 적을 때의 강조 조건은 emphasisOf 하나에서
   assert.equal(session(85).level, 'low')
   assert.equal(session(95).level, 'critical')
   assert.equal(session(50).level, '')
+})
+
+test('0.9.16 값을 받지 못한 컴퓨터와 옛 판 컴퓨터도 줄이 있고 흐리게 까닭을 적는다', () => {
+  const local = localOf([acct({ id: 'c1', email: 'team@example.com', active: true })])
+  const off = remote('윈도우', 'offline', null, [])
+  const old = remote('맥', 'ok', NOW, [])
+  const { cards } = mergeAccounts(local, [off, old], NOW)
+  const [here, mac, win] = cards[0].machines
+  assert.deepEqual([here.computer, here.state], ['이 컴퓨터', 'using'])
+  // 이름순: 맥, 윈도우
+  assert.deepEqual([mac.computer, mac.state, mac.old, mac.reachable], ['맥', 'unknown', false, true])
+  assert.match(mac.note, /옛 판/)
+  assert.deepEqual([win.computer, win.state, win.old, win.reachable], ['윈도우', 'unknown', true, false])
+  assert.ok(win.note)
+  // 이 컴퓨터 값을 아직 읽지 않았으면 그 줄도 흐리게
+  const unread = mergeAccounts(null, [remote('맥', 'ok', NOW, [], [acct({ email: 'team@example.com', active: true })])], NOW).cards[0].machines[0]
+  assert.deepEqual([unread.state, unread.old, unread.note], ['unknown', true, '아직 읽지 않음'])
 })

@@ -1190,10 +1190,8 @@ async function runSwitch(card) {
       usage = await orca.plugin.request('account.select', { agent: card.agent, id: card.local.id })
       usageStatus.textContent = `이 컴퓨터의 ${card.name}를 ${accountLabel(card)}(으)로 바꿨습니다. 새로 시작하는 ${card.name}부터 이 계정을 씁니다.`
     } else {
-      const found = card.askable.find((one) => one.computer === computer)
-      if (!found) throw new Error('그 컴퓨터에서 받은 계정이 아닙니다.')
       if (!botId) throw new Error('부탁할 봇을 골라 주세요.')
-      const { agent, email, org, provider, workspace, system } = found.account
+      const { agent, email, org, provider, workspace, system } = card.account
       const sent = await orca.plugin.request('account.ask', { computer, botId, account: { agent, email, org, provider, workspace, system } })
       const bot = botsOn(computer).find((one) => one.id === botId)?.name ?? botId
       askBots = { ...askBots, [computer]: botId }
@@ -1232,8 +1230,12 @@ function drawConfirm(card, cards) {
     const others = card.used.filter(({ here }) => !here).map(({ computer: name }) => name)
     if (others.length) lines.push(el('span', '', `${others.join(', ')}도 이 계정을 쓰고 있어 같은 사용량을 나눠 씁니다. 그 컴퓨터의 선택은 바뀌지 않습니다.`))
   } else {
-    lines.push(el('b', '', `${computer}의 ${card.name}: → ${to}`))
+    const current = cards.find((one) => one.agent === card.agent && one.used.some((use) => use.computer === computer))
+    lines.push(el('b', '', `${computer}의 ${card.name}: ${current ? accountLabel(current) : '지금 계정'} → ${to}`))
     lines.push(el('span', '', `이 컴퓨터에서는 ${computer}의 계정을 바꿀 수 없어, ${computer}의 봇에게 바꿔 달라고 부탁하는 글을 보냅니다. 봇이 바꾸지 않으면 그대로입니다.`))
+    if (card.machines.find((one) => one.computer === computer)?.state === 'absent') {
+      lines.push(el('span', 'warn', `${computer}에는 이 계정이 등록되어 있지 않아 봇이 바로 바꾸지 못합니다. 글에는 주인에게 그 컴퓨터의 Orca 설정에서 로그인해 달라고 알리라고 적습니다.`))
+    }
     const bots = botsOn(computer)
     const select = /** @type {HTMLSelectElement} */ (el('select', ''))
     select.dataset.focus = `bot:${card.key}`
@@ -1268,37 +1270,39 @@ function drawConfirm(card, cards) {
 }
 
 /**
- * 계정 칸 하나. 쓰는 계정은 큰 고리, 쓰지 않는 계정은 작은 고리 두 줄, 값이 없으면 까닭 한 줄
+ * 0.9.16 계정 칸의 컴퓨터 한 줄. 쓰는 컴퓨터는 「사용 중」, 쓰지 않는 이 컴퓨터는 「바꾸기」, 쓰지 않는 다른 컴퓨터는 「이 계정 쓰기 부탁」.
+ * 바꿀 수 없거나 값을 받지 못했으면 까닭 한 줄
+ * @param {AccountCard} card @param {import('./usage.js').Machine} machine
+ */
+function drawMachine(card, { computer, here, state, account, note, old, reachable }) {
+  const name = el('span', 'who', `${here ? '●' : '○'} ${computer}`)
+  name.title = computer
+  const tail = []
+  if (state === 'using') tail.push(el('span', 'using', '사용 중'))
+  else if (here && state === 'idle' && account?.id && !account.needsSignIn) tail.push(action('바꾸기', `use:${card.key}`, () => void openSwitch(card, null)))
+  else if (!here && reachable) tail.push(action('이 계정 쓰기 부탁', `ask:${card.key}:${computer}`, () => void openSwitch(card, computer)))
+  if (note) {
+    const why = el('span', 'muted why', note)
+    why.title = note
+    tail.push(why)
+  }
+  return el('li', `${here ? 'here' : ''}${old ? ' old' : ''}`.trim(), name, el('span', 'act', ...tail))
+}
+
+/**
+ * 계정 칸 하나. 쓰는 계정은 큰 고리, 쓰지 않는 계정은 작은 고리 두 줄, 값이 없으면 까닭 한 줄.
+ * 그 아래 이 컴퓨터와 연결된 모든 컴퓨터를 한 줄씩 둔다(0.9.16)
  * @param {AccountCard} card @param {AccountCard[]} cards
  */
 function drawAccount(card, cards) {
-  const { key, email, from, plan, system, used, local, askable, only, meters: list, note, old, reason, color } = card
+  const { key, email, from, plan, system, used, machines, meters: list, note, old, reason, color } = card
   const big = used.length > 0
   // AI 이름은 섹션 머리글에 있으므로 칸 머리에는 계정만 적는다
   const chip = el('span', from ? 'account from' : 'account', `${email ?? from ?? '이메일 모름'}${plan ? ` · ${plan}` : ''}`)
   chip.title = from ? `계정을 모르는 값: ${from}에서 받음` : chip.textContent ?? ''
-  const usedLine = used.length
-    ? el(
-        'p',
-        'used',
-        ...used.map(({ computer, here, old: stale }) => {
-          const node = el('span', here ? 'here' : '', `${here ? '●' : '○'} ${computer}에서 사용 중`)
-          if (stale) node.title = `${computer}에서 받은 값이 오래되어 지금도 쓰는지는 모릅니다`
-          return node
-        })
-      )
-    : null
   const body = list.length
     ? el('ul', `meters${big ? '' : ' small'}${old ? ' old' : ''}`, ...list.map(big ? drawMeter : drawSmallMeter))
     : el('p', 'reason muted', reason)
-  const buttons = []
-  if (local && !used.some(({ here }) => here) && !local.needsSignIn) {
-    buttons.push(action('이 컴퓨터에서 쓰기', `use:${key}`, () => void openSwitch(card, null)))
-  }
-  if (!local && only.length) {
-    buttons.push(el('span', 'muted', `${only.join(', ')}에만 있음`))
-    for (const { computer } of askable) buttons.push(action(`${computer}에서 쓰기 부탁`, `ask:${key}:${computer}`, () => void openSwitch(card, computer)))
-  }
   const node = el(
     'div',
     'ai-usage',
@@ -1308,9 +1312,8 @@ function drawAccount(card, cards) {
       el('span', 'ai-title', chip, system ? el('span', 'tag', '시스템 기본') : null),
       note ? el('span', 'muted note', note) : null
     ),
-    usedLine,
     body,
-    buttons.length ? el('div', 'switch', ...buttons) : null,
+    el('ul', 'machines', ...machines.map((machine) => drawMachine(card, machine))),
     switching?.key === key ? drawConfirm(card, cards) : null
   )
   node.style.setProperty('--ai-light', color.light)

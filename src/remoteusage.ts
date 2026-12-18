@@ -69,18 +69,22 @@ function usageOf(value: unknown): Usage | null {
   return { agent, ...numbers, account }
 }
 
-/** 0.9.15 받은 계정 하나. id는 받지 않는다(늘 null) */
+/** 0.9.16 계정 id(그 컴퓨터의 orca account select 값). 0.9.15는 보내지 않아 null */
+const ACCOUNT_ID = /^(system|[A-Za-z0-9_-]{1,64})$/
+
+/** 0.9.15 받은 계정 하나. id는 0.9.16부터 받는다(부탁 글에 그 컴퓨터의 id를 쓰려고) */
 function accountOf(value: unknown): AiAccount | null {
   if (!value || typeof value !== 'object') return null
-  const { agent, email, org, provider, workspace, plan, system, active, needsSignIn, usage } = value as Record<string, unknown>
+  const { agent, id = null, email, org, provider, workspace, plan, system, active, needsSignIn, usage } = value as Record<string, unknown>
   if (typeof agent !== 'string' || !AGENT.test(agent)) return null
+  if (id !== null && (typeof id !== 'string' || !ACCOUNT_ID.test(id))) return null
   if (!safeText(email, 254) || !safeText(org, 80) || !safeText(provider, 80) || !safeText(workspace, 80)) return null
   // 작업 공간 이름은 빈칸을 쓸 수 있다(Personal (Pro) 등)
   if (plan !== null && (typeof plan !== 'string' || plan.length === 0 || plan.length > 40 || /[<>"'&\\]/.test(plan))) return null
   if (typeof system !== 'boolean' || typeof active !== 'boolean' || typeof needsSignIn !== 'boolean') return null
   const numbers = usage === null ? null : usage && typeof usage === 'object' ? numbersOf(usage as Record<string, unknown>) : null
   if (usage !== null && !numbers) return null
-  return { agent, id: null, email, org, provider, workspace, plan, system, active, needsSignIn, usage: numbers }
+  return { agent, id, email, org, provider, workspace, plan, system, active, needsSignIn, usage: numbers }
 }
 
 /** 남길 숫자만 골라 담는다(받는 쪽 검사와 같은 모양). 사용률은 정수로 줄여 작은 흔들림에 줄이 늘지 않게 한다 */
@@ -97,10 +101,10 @@ function sendable(usage: Usage): Usage {
   return { agent: usage.agent, ...sendableNumbers(usage), account: usage.account }
 }
 
-/** 이 컴퓨터의 계정 id(select 값)는 빼고 담는다 */
+/** 0.9.16 계정 id(select 값)도 담는다. 다른 컴퓨터가 이 컴퓨터 봇에게 보내는 부탁 글에 그대로 쓴다 */
 function sendableAccount(one: AiAccount): AiAccount {
-  const { agent, email, org, provider, workspace, plan, system, active, needsSignIn, usage } = one
-  return { agent, id: null, email, org, provider, workspace, plan, system, active, needsSignIn, usage: usage && sendableNumbers(usage) }
+  const { agent, id, email, org, provider, workspace, plan, system, active, needsSignIn, usage } = one
+  return { agent, id: id !== null && ACCOUNT_ID.test(id) ? id : null, email, org, provider, workspace, plan, system, active, needsSignIn, usage: usage && sendableNumbers(usage) }
 }
 
 export function usageLineOf(sent: Sent): string {

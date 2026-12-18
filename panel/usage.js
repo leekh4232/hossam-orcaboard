@@ -241,18 +241,29 @@ export function sameAccount(a, b) {
  */
 
 /**
+ * 계정 칸 안의 컴퓨터 한 줄(0.9.16). 이 컴퓨터와 연결된 모든 컴퓨터를 한 줄씩 둔다
+ * - state: using 이 계정을 쓰는 중 / idle 등록돼 있지만 쓰지 않음 / absent 등록돼 있지 않음 / unknown 그 컴퓨터의 값을 받지 못했거나 계정 목록을 모름(옛 판)
+ * - account: 그 컴퓨터에 등록된 같은 계정(쓰는 것, 그다음 로그인된 것). 없으면 null
+ * - note: 버튼 대신 적는 까닭(다시 로그인해야 씀, 값을 받지 못함 등). 없으면 빈 글
+ * - old: 그 컴퓨터 값이 낡았거나 받지 못해 흐리게 그린다. 그때 note에 언제 값인지 적는다
+ * - reachable: 부탁 글을 보낼 수 있음(이 컴퓨터, 값을 받지 못한 컴퓨터, 끊긴 컴퓨터는 false)
+ * @typedef {{ computer: string, here: boolean, state: 'using' | 'idle' | 'absent' | 'unknown', account: AiAccount | null, note: string, old: boolean, reachable: boolean }} Machine
+ */
+
+/**
  * 화면에 그릴 계정 칸 하나(0.9.15)
+ * - account: 부탁 글에 실을 이 계정의 값(이메일·원본 id가 있는 것)
  * - used: 이 계정을 지금 쓰는 컴퓨터. here가 true면 이 컴퓨터
+ * - machines: 0.9.16 이 컴퓨터와 연결된 모든 컴퓨터의 줄(이 컴퓨터 먼저, 그다음 이름순)
  * - local: 이 컴퓨터에 등록된 같은 계정(바꾸기에 쓰는 id). 없으면 null
- * - askable: 이 컴퓨터에 없을 때, 등록돼 있지만 쓰지 않는 다른 컴퓨터와 그 컴퓨터가 보낸 계정 값(부탁 글에 씀)
- * - only: 이 컴퓨터에 없을 때 등록된 다른 컴퓨터 이름
  * - from: 이메일도 원본 id도 모르는 계정이면 받은 컴퓨터(이메일 자리에 적음)
  * - meters가 비었으면 reason에 값이 없는 까닭을 적는다
  * @typedef {{
  *   key: string, agent: string, name: string, email: string | null, from: string | null, plan: string | null, system: boolean,
+ *   account: AiAccount,
  *   used: { computer: string, here: boolean, old: boolean }[],
+ *   machines: Machine[],
  *   local: { id: string, needsSignIn: boolean } | null,
- *   askable: { computer: string, account: AiAccount }[], only: string[],
  *   usage: AiAccount['usage'], meters: Meter[], note: string, old: boolean, reason: string,
  *   color: { light: string, dark: string }
  * }} AccountCard
@@ -304,14 +315,54 @@ export function mergeAccounts(local, remotes, now) {
     if (group) group.push(seen)
     else groups.push([seen])
   }
-  return { cards: groups.map((group) => cardOf(group, now)).sort(cardOrder), missing }
+  return { cards: groups.map((group) => cardOf(group, remotes, local !== null, now)).sort(cardOrder), missing }
 }
 
 /** @param {Seen} seen */
 const timeOf = ({ account, remote }) => account.usage?.updatedAt ?? remote?.at ?? -Infinity
 
-/** @param {Seen[]} group @param {number} now @returns {AccountCard} */
-function cardOf(group, now) {
+/** 같은 컴퓨터에 같은 계정이 둘(관리 계정과 시스템 기본)이면 쓰는 것, 그다음 로그인된 관리 계정, 그다음 로그인된 것 @param {Seen[]} list */
+const pickOf = (list) =>
+  list.find(({ account }) => account.active) ??
+  list.find(({ account }) => !account.system && !account.needsSignIn) ??
+  list.find(({ account }) => !account.needsSignIn) ??
+  list[0]
+
+/**
+ * 0.9.16 계정 칸의 컴퓨터 줄. 연결된 컴퓨터는 값을 받지 못했어도 줄을 두고 까닭을 적는다
+ * @param {Seen[]} group @param {RemoteUsage[]} remotes @param {boolean} read 이 컴퓨터 값을 읽었는지 @param {number} now @returns {Machine[]}
+ */
+function machinesOf(group, remotes, read, now) {
+  /** @param {string} computer @param {boolean} here @param {Seen[]} list @param {RemoteUsage | null} remote @returns {Machine} */
+  const machine = (computer, here, list, remote) => {
+    const reachable = remote !== null && remote.state !== 'offline'
+    if (here && !read) return { computer, here, state: 'unknown', account: null, note: '아직 읽지 않음', old: true, reachable: false }
+    if (remote && !remote.report) return { computer, here, state: 'unknown', account: null, note: remoteNote(remote, now), old: true, reachable: false }
+    const old = remote !== null && remote.state !== 'ok'
+    const when = old && remote ? remoteNote(remote, now) : ''
+    const pick = pickOf(list)
+    // 0.9.14 이하는 계정 목록을 보내지 않아 지금 쓰는 계정만 안다
+    if (!pick && remote?.report && !remote.report.accounts) {
+      return { computer, here, state: 'unknown', account: null, note: ['등록된 계정을 모름(옛 판)', when].filter(Boolean).join(' · '), old, reachable }
+    }
+    if (!pick) {
+      const why = here ? '등록되지 않음 · Orca 설정에서 로그인한 뒤 바꿀 수 있음' : '등록되지 않음'
+      return { computer, here, state: 'absent', account: null, note: [why, when].filter(Boolean).join(' · '), old, reachable }
+    }
+    const { account } = pick
+    const why = !account.active && account.needsSignIn ? '다시 로그인해야 씀' : ''
+    return { computer, here, state: account.active ? 'using' : 'idle', account, note: [why, when].filter(Boolean).join(' · '), old, reachable }
+  }
+  return [
+    machine('이 컴퓨터', true, group.filter(({ from }) => from === null), null),
+    ...[...remotes]
+      .sort((a, b) => a.computer.localeCompare(b.computer))
+      .map((remote) => machine(remote.computer, false, group.filter(({ from }) => from === remote.computer), remote))
+  ]
+}
+
+/** @param {Seen[]} group @param {RemoteUsage[]} remotes @param {boolean} read @param {number} now @returns {AccountCard} */
+function cardOf(group, remotes, read, now) {
   const first = group[0].account
   const valued = group.filter(({ account }) => account.usage)
   // 같으면 앞의 것(이 컴퓨터가 먼저 들어 있음)
@@ -320,16 +371,8 @@ function cardOf(group, now) {
   const list = usage ? meters(usage, now) : []
   const stale = best.remote !== null && best.remote.state !== 'ok'
   const age = usage ? ageText(usage, now) : ''
-  const mine = group.filter(({ from }) => from === null)
-  // 이 컴퓨터에 같은 계정이 둘(관리 계정과 시스템 기본)이면 쓰는 것, 그다음 로그인된 관리 계정을 고른다
-  const pick = mine.find(({ account }) => account.active) ?? mine.find(({ account }) => !account.system && !account.needsSignIn) ?? mine[0]
-  const away = mine.length ? [] : group.filter(({ from }) => from !== null)
-  const usedOn = new Map()
-  for (const { account, from, remote } of group) {
-    if (!account.active) continue
-    const computer = from ?? '이 컴퓨터'
-    usedOn.set(computer, { computer, here: from === null, old: remote !== null && remote.state !== 'ok' })
-  }
+  const pick = pickOf(group.filter(({ from }) => from === null))
+  const machines = machinesOf(group, remotes, read, now)
   const email = group.find(({ account }) => account.email)?.account.email ?? null
   const plan = group.find(({ account }) => account.plan)?.account.plan ?? null
   const reason = list.length
@@ -347,10 +390,10 @@ function cardOf(group, now) {
     from: email || first.org || first.provider || first.workspace ? null : group[0].from ?? '이 컴퓨터',
     plan,
     system: group.some(({ account }) => account.system),
-    used: [...usedOn.values()].sort((a, b) => Number(b.here) - Number(a.here) || a.computer.localeCompare(b.computer)),
+    account: (group.find(({ account }) => account.email) ?? group[0]).account,
+    used: machines.filter(({ state }) => state === 'using').map(({ computer, here, old: stale }) => ({ computer, here, old: stale })),
+    machines,
     local: pick?.account.id ? { id: pick.account.id, needsSignIn: pick.account.needsSignIn } : null,
-    askable: away.filter(({ account }) => !account.active && !account.needsSignIn && (account.email || account.system)).map(({ from, account }) => ({ computer: String(from), account })),
-    only: [...new Set(away.map(({ from }) => String(from)))],
     usage,
     meters: list,
     note: stale && best.remote ? remoteNote(best.remote, now) : age,

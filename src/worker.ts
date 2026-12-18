@@ -235,7 +235,7 @@ export function activateAll(
   // 0.9.15 AI 사용량 탭의 계정 전환. 확인 줄을 열 때 경고 기준과 부탁할 봇을 읽고, 「바꾸기」·「부탁 보내기」를 눌러야 실행한다(src/accounts.ts)
   orca.panels.handle('account.targets', async () => targetsOf(await botRows(), computerName, switchWarnOf(await orca.settings.get('switchWarn'))))
   orca.panels.handle('account.select', ({ agent, id }) => selectAccount(guardedRun, () => readUsage(), agent, id))
-  orca.panels.handle('account.ask', async (input) => askAccount(runOrca, await botRows(), computerName, await remoteUsage(), input))
+  orca.panels.handle('account.ask', async (input) => askAccount(runOrca, await botRows(), computerName, await readUsage(), await remoteUsage(), input))
 
   // 0.9.0 오른쪽 위 이름·버전과 업데이트 상태. 누르면 지금 확인한다
   orca.panels.handle('app.info', () => updater.info())

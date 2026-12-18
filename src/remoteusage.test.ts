@@ -198,15 +198,14 @@ const account = (more: Partial<AiAccount> = {}): AiAccount => ({
   ...more
 })
 
-test('계정 목록을 함께 남기되 이 컴퓨터의 계정 id는 빼고, 받는 쪽은 검사한다', async () => {
+test('계정 목록을 계정 id와 함께 남기고(0.9.16), 받는 쪽은 검사한다', async () => {
   const { pub, logged } = publisher([{ failed: false, ais: [claude(40)], accounts: [account({ id: 'local-id' }), account({ id: 'system', system: true, active: true, email: 'me@example.com', plan: 'Personal (Pro)' })] }])
   assert.equal(await pub.publish(true), true)
-  assert.equal(logged[0].includes('local-id'), false)
   const got = parseUsageLine(logged[0])
-  assert.deepEqual(got?.accounts, [account(), account({ system: true, active: true, email: 'me@example.com', plan: 'Personal (Pro)' })])
+  assert.deepEqual(got?.accounts, [account({ id: 'local-id' }), account({ id: 'system', system: true, active: true, email: 'me@example.com', plan: 'Personal (Pro)' })])
   // 계정 목록이 틀리면 그것만 버리고 ais는 쓴다
   const bad = (accounts: unknown) => parseUsageLine(USAGE_TAG + JSON.stringify({ at: NOW, ais: [claude(1)], accounts }))
-  for (const wrong of [[{ ...account(), email: 'a b' }], [{ ...account(), org: 'x'.repeat(81) }], [{ ...account(), active: 'yes' }], [{ ...account(), usage: { failed: false } }], new Array(25).fill(account({ usage: null }))]) {
+  for (const wrong of [[{ ...account(), email: 'a b' }], [{ ...account(), org: 'x'.repeat(81) }], [{ ...account(), active: 'yes' }], [{ ...account(), id: 'a b' }], [{ ...account(), id: 'x'.repeat(65) }], [{ ...account(), usage: { failed: false } }], new Array(25).fill(account({ usage: null }))]) {
     const parsed = bad(wrong)
     assert.deepEqual(parsed?.ais, [claude(1)])
     assert.equal(parsed?.accounts, undefined)

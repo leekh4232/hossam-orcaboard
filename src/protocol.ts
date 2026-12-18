@@ -199,12 +199,12 @@ export type Usage = {
 }
 
 /**
- * 0.9.15 한 컴퓨터의 Orca에 등록된 AI 계정 하나(쓰지 않는 계정과 시스템 기본 계정 포함). 이메일과 원본 계정 id는 연결된 컴퓨터와 주고받는다
+ * 0.9.15 한 컴퓨터의 Orca에 등록된 AI 계정 하나(쓰지 않는 계정과 시스템 기본 계정 포함). 이메일과 원본 계정 id, 0.9.16부터 계정 id는 연결된 컴퓨터와 주고받는다
  */
 export type AiAccount = {
   /** claude 또는 codex */
   agent: string
-  /** 이 컴퓨터의 `orca account select --account` 값. 시스템 기본이면 'system'. 다른 컴퓨터에서 받은 값은 null(보내지 않음) */
+  /** 이 컴퓨터의 `orca account select --account` 값. 시스템 기본이면 'system'. 다른 컴퓨터에서 받은 값은 그 컴퓨터의 id이며, 0.9.15 이하가 보낸 것은 null */
   id: string | null
   email: string | null
   /** Orca가 계정을 구분하는 원본 id. Claude는 organizationUuid(org), Codex는 providerAccountId(provider)·workspaceAccountId(workspace) */

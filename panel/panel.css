@@ -392,20 +392,57 @@ body {
   font-size: 11px;
   color: var(--orca-muted-foreground);
 }
-#usage-root .used {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 6px;
-  margin: 0 0 6px;
+/* 0.9.16 계정 칸의 컴퓨터 줄. 이름은 줄임표로 줄이고 상태·단추는 오른쪽, 좁으면 둘째 줄로 내린다 */
+#usage-root .machines {
+  display: grid;
+  gap: 3px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
   font-size: 12px;
 }
-/* 사용 중 표시: 이 컴퓨터는 채운 아이콘과 굵은 글, 다른 컴퓨터는 빈 아이콘 */
-#usage-root .used span {
+#usage-root .machines li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+}
+#usage-root .machines .who {
+  flex: 1 1 90px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#usage-root .machines .here .who {
+  font-weight: 700;
+}
+#usage-root .machines .act {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+}
+#usage-root .machines .why {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#usage-root .machines .old {
+  opacity: 0.55;
+}
+/* 사용 중 표시: 이 컴퓨터는 채운 바탕 */
+#usage-root .machines .using {
+  flex-shrink: 0;
   padding: 1px 7px;
   border: 1px solid var(--level);
   border-radius: 999px;
+  white-space: nowrap;
 }
-#usage-root .used .here {
+#usage-root .machines .here .using {
   font-weight: 700;
   background: color-mix(in srgb, var(--level) 14%, transparent);
 }
@@ -423,21 +460,14 @@ body {
 #usage-root .reason {
   font-size: 12px;
 }
-#usage-root .switch {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  margin-top: 6px;
-  font-size: 12px;
-}
-#usage-root .switch button,
+#usage-root .machines button,
 #usage-root .confirm button {
   height: 24px;
   padding: 0 9px;
   border: 1px solid var(--orca-border);
   border-radius: 6px;
   background: var(--orca-card);
+  white-space: nowrap;
 }
 #usage-root [aria-disabled='true'] {
   color: var(--orca-muted-foreground);
