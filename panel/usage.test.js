@@ -306,8 +306,8 @@ test('0.9.15 쓰지 않는 계정도 보이고, 같은 계정은 한 칸에 쓰�
     acct({ email: 'busy@example.com', active: true })
   ])
   const { cards } = mergeAccounts(local, [mac], NOW)
-  // 정렬: 이 컴퓨터 사용 중 → 다른 컴퓨터 사용 중 → 이메일
-  assert.deepEqual(cards.map(({ email }) => email), ['team@example.com', 'busy@example.com', 'ultra@example.com', 'lab@example.com', 'me@example.com', 'old@example.com'])
+  // 정렬: 이 컴퓨터 사용 중 → 다른 컴퓨터 사용 중 → 이메일. 0.9.17 값이 없는 칸(busy·me·old)은 같은 규칙으로 맨 아래
+  assert.deepEqual(cards.map(({ email }) => email), ['team@example.com', 'ultra@example.com', 'lab@example.com', 'busy@example.com', 'me@example.com', 'old@example.com'])
   const by = Object.fromEntries(cards.map((card) => [card.email, card]))
   // 한 칸, 더 새로운 맥의 값, 이 컴퓨터에서 쓸 id
   assert.equal(by['ultra@example.com'].meters[0].percent, 80)
