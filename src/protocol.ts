@@ -221,6 +221,8 @@ export type AiAccount = {
   needsSignIn: boolean
   /** 그 계정의 사용량. Orca가 값을 받지 못했으면 null */
   usage: Pick<Usage, 'updatedAt' | 'failed' | 'limits' | 'extra'> | null
+  /** 0.9.20 다른 컴퓨터의 시스템 기본 계정이 메일 없이 와서 그 컴퓨터가 전에 보낸 메일·원본 id로 채웠으면 그 값을 받은 시각 */
+  recalledAt?: number
 }
 
 /**

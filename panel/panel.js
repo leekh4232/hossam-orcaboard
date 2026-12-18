@@ -31,7 +31,7 @@ import {
   workerLines,
   workerSummary
 } from './format.js'
-import { accountLabel, aiLines, aiName, mergeAccounts, noValue, providerSections, switchWarning } from './usage.js'
+import { accountLabel, aiIcon, aiLines, aiName, mergeAccounts, noValue, providerSections, switchWarning } from './usage.js'
 import { startAppBar } from './appbar.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
@@ -1297,10 +1297,12 @@ function drawMachine(card, { computer, here, state, account, note, old, reachabl
  * @param {AccountCard} card @param {AccountCard[]} cards
  */
 function drawAccount(card, cards) {
-  const { key, email, from, plan, system, used, machines, meters: list, note, old, reason, color } = card
+  const { key, email, from, plan, system, used, machines, meters: list, note, recalled, old, reason, color } = card
   const big = used.length > 0
   // AI 이름은 섹션 머리글에 있으므로 칸 머리에는 계정만 적는다
-  const chip = el('span', from ? 'account from' : 'account', `${email ?? from ?? '이메일 모름'}${plan ? ` · ${plan}` : ''}`)
+  // 0.9.20 메일을 모르는 시스템 기본 계정은 컴퓨터 이름 대신 「시스템 기본 · 메일 모름」
+  const name = email ?? from ?? (system ? '시스템 기본 · 메일 모름' : '이메일 모름')
+  const chip = el('span', from ? 'account from' : 'account', `${name}${plan ? ` · ${plan}` : ''}`)
   chip.title = from ? `계정을 모르는 값: ${from}에서 받음` : chip.textContent ?? ''
   const body = list.length
     ? el('ul', `meters${big ? '' : ' small'}${old ? ' old' : ''}`, ...list.map(big ? drawMeter : drawSmallMeter))
@@ -1311,8 +1313,8 @@ function drawAccount(card, cards) {
     el(
       'h4',
       '',
-      el('span', 'ai-title', chip, system ? el('span', 'tag', '시스템 기본') : null),
-      note ? el('span', 'muted note', note) : null
+      el('span', 'ai-title', chip, system && email ? el('span', 'tag', '시스템 기본') : null),
+      recalled || note ? el('span', 'muted note', [recalled, note].filter(Boolean).join(' · ')) : null
     ),
     body,
     el('ul', 'machines', ...machines.map((machine) => drawMachine(card, machine))),
@@ -1337,9 +1339,14 @@ function drawUsage() {
   const left = missing.length ? el('p', 'usage-missing muted', `사용량을 받지 못한 컴퓨터: ${missing.join(', ')}`) : null
   if (left) left.title = '그 컴퓨터가 0.9.2보다 옛 버전이거나 끊겼거나 아직 남기지 않았습니다'
   const empty = cards.length ? null : el('p', 'muted', usage ? '보일 AI 계정이 없습니다.' : '아직 읽지 않았습니다.')
-  const sections = providerSections(cards).map(({ name, cards: mine }) =>
-    el('section', 'provider', el('h3', 'provider-head', name, el('span', 'muted', `계정 ${mine.length}개`)), ...mine.map((card) => drawAccount(card, cards)))
-  )
+  const sections = providerSections(cards).map(({ agent, name, cards: mine }) => {
+    // 0.9.20 이름 앞 이모지. 간격은 CSS 여백으로 주고 화면 읽기 프로그램은 읽지 않는다
+    const emoji = aiIcon(agent)
+    const icon = emoji ? el('span', 'provider-icon', emoji) : null
+    icon?.setAttribute('aria-hidden', 'true')
+    const head = el('h3', 'provider-head', el('span', 'provider-name', icon, name), el('span', 'muted', `계정 ${mine.length}개`))
+    return el('section', 'provider', head, ...mine.map((card) => drawAccount(card, cards)))
+  })
   usageBox.replaceChildren(el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량')), ...sections, ...(empty ? [empty] : []), ...(left ? [left] : []))
   if (focus) {
     const again = Array.from(usageBox.querySelectorAll('[data-focus]')).find((node) => node instanceof HTMLElement && node.dataset.focus === focus)

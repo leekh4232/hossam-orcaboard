@@ -94,7 +94,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   // 0.9.2 원격 사용량도 같은 기록에서 읽는다. 서버마다 기록은 한 번만 읽어 그림과 사용량이 함께 쓴다(src/remoteusage.ts)
   const logs = ownKey ? createLogCache((environment) => guardedRun(['plugin', 'logs', ownKey, '--environment', environment], { purpose: 'avatar' }), () => Date.now(), REMOTE_OK_MS, REMOTE_RETRY_MS) : null
   const remote = logs ? remoteReader(logs) : async () => null
-  const remoteUsage = logs ? usageReader(logs) : async () => []
+  const remoteUsage = logs ? usageReader(logs, orca.storage) : async () => []
   startPublishing(orca, ownKey)
   activateAll(
     orca,
@@ -119,7 +119,7 @@ function remoteReader(logs: (environment: string) => Promise<unknown>) {
 }
 
 /** 연결된 서버마다 그 컴퓨터가 남긴 사용량. bot list는 1분 동안 다시 읽지 않는다 */
-function usageReader(logs: (environment: string) => Promise<unknown>) {
+function usageReader(logs: (environment: string) => Promise<unknown>, storage: OrcaWorkerApi['storage']) {
   let servers: { at: number; list: Promise<{ name: string; on: string }[]> } | null = null
   return createRemoteUsage({
     servers: () => {
@@ -138,7 +138,8 @@ function usageReader(logs: (environment: string) => Promise<unknown>) {
     },
     logs,
     computerName,
-    now: () => Date.now()
+    now: () => Date.now(),
+    storage: { get: (key) => storage.get(key), set: (key, value) => storage.set(key, value as never) }
   })
 }
 

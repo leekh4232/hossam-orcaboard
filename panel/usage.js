@@ -114,6 +114,14 @@ export function meters({ limits, extra }, now) {
 
 const NAMES = /** @type {Record<string, string>} */ ({ claude: 'Claude', codex: 'Codex', gemini: 'Gemini' })
 
+/** 0.9.20 AI 사용량 탭 공급자 섹션 제목 앞 이모지(로고 모양에 가깝고 서로 모양·색이 다른 것). 모르는 AI는 없음 */
+const ICONS = /** @type {Record<string, string>} */ ({ claude: '✴️', codex: '🌀', gemini: '♊️' })
+
+/** @param {string} agent */
+export function aiIcon(agent) {
+  return ICONS[agent] ?? ''
+}
+
 /** 화면에 적을 AI 이름 @param {string} agent */
 export function aiName(agent) {
   return NAMES[agent] ?? agent
@@ -256,7 +264,8 @@ export function sameAccount(a, b) {
  * - used: 이 계정을 지금 쓰는 컴퓨터. here가 true면 이 컴퓨터
  * - machines: 0.9.16 이 컴퓨터와 연결된 모든 컴퓨터의 줄(이 컴퓨터 먼저, 그다음 이름순)
  * - local: 이 컴퓨터에 등록된 같은 계정(바꾸기에 쓰는 id). 없으면 null
- * - from: 이메일도 원본 id도 모르는 계정이면 받은 컴퓨터(이메일 자리에 적음)
+ * - from: 이메일도 원본 id도 모르는 계정이면 받은 컴퓨터(이메일 자리에 적음). 0.9.20 시스템 기본 계정이면 null(「시스템 기본 · 메일 모름」으로 적음)
+ * - recalled: 0.9.20 칸의 메일이 모두 다른 컴퓨터가 전에 보낸 값(recalledAt)이면 「전에 받은 값 · N분 전」. 아니면 빈 글
  * - meters가 비었으면 reason에 값이 없는 까닭을 적는다
  * @typedef {{
  *   key: string, agent: string, name: string, email: string | null, from: string | null, plan: string | null, system: boolean,
@@ -264,7 +273,7 @@ export function sameAccount(a, b) {
  *   used: { computer: string, here: boolean, old: boolean }[],
  *   machines: Machine[],
  *   local: { id: string, needsSignIn: boolean } | null,
- *   usage: AiAccount['usage'], meters: Meter[], note: string, old: boolean, reason: string,
+ *   usage: AiAccount['usage'], meters: Meter[], note: string, recalled: string, old: boolean, reason: string,
  *   color: { light: string, dark: string }
  * }} AccountCard
  */
@@ -351,7 +360,8 @@ function machinesOf(group, remotes, read, now) {
     }
     const { account } = pick
     const why = !account.active && account.needsSignIn ? '다시 로그인해야 씀' : ''
-    return { computer, here, state: account.active ? 'using' : 'idle', account, note: [why, when].filter(Boolean).join(' · '), old, reachable }
+    const recalled = account.recalledAt ? recalledText(account.recalledAt, now) : ''
+    return { computer, here, state: account.active ? 'using' : 'idle', account, note: [why, recalled, when].filter(Boolean).join(' · '), old, reachable }
   }
   return [
     machine('이 컴퓨터', true, group.filter(({ from }) => from === null), null),
@@ -375,6 +385,9 @@ function cardOf(group, remotes, read, now) {
   const machines = machinesOf(group, remotes, read, now)
   const email = group.find(({ account }) => account.email)?.account.email ?? null
   const plan = group.find(({ account }) => account.plan)?.account.plan ?? null
+  // 지금 받은 메일이 하나도 없고 전에 받은 메일로만 채운 칸
+  const live = group.some(({ account }) => account.email && !account.recalledAt)
+  const recalledAt = Math.max(0, ...group.map(({ account }) => account.recalledAt ?? 0))
   const reason = list.length
     ? ''
     : pick?.account.needsSignIn
@@ -387,7 +400,7 @@ function cardOf(group, remotes, read, now) {
     agent: first.agent,
     name: aiName(first.agent),
     email,
-    from: email || first.org || first.provider || first.workspace ? null : group[0].from ?? '이 컴퓨터',
+    from: email || first.org || first.provider || first.workspace || first.system ? null : group[0].from ?? '이 컴퓨터',
     plan,
     system: group.some(({ account }) => account.system),
     account: (group.find(({ account }) => account.email) ?? group[0]).account,
@@ -397,6 +410,7 @@ function cardOf(group, remotes, read, now) {
     usage,
     meters: list,
     note: stale && best.remote ? remoteNote(best.remote, now) : age,
+    recalled: !live && recalledAt ? recalledText(recalledAt, now) : '',
     old: stale || age !== '',
     reason,
     color: groupColor(first.agent, email ?? `@${group[0].from ?? ''}`)
@@ -456,6 +470,11 @@ export function switchWarning({ usage }, warn, now) {
 /** 확인 줄에 적을 계정 이름 @param {Pick<AccountCard, 'email' | 'system'>} card */
 export function accountLabel({ email, system }) {
   return system ? `${email ?? '이메일 모름'}(시스템 기본)` : email ?? '이메일 모름'
+}
+
+/** 0.9.20 다른 컴퓨터가 전에 보낸 시스템 기본 계정 메일로 채운 값의 표시 @param {number} at @param {number} now */
+export function recalledText(at, now) {
+  return `전에 받은 값 · ${duration((now - at) / MINUTE)} 전`
 }
 
 /**

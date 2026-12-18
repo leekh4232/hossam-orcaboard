@@ -148,12 +148,67 @@ export function parseUsageLine(line: unknown): Sent | null {
   return sent
 }
 
+/** 기록 줄들({line})에서 맞는 사용량 줄 모두(오래된 것부터) */
+function usageLines(lines: unknown): Sent[] {
+  if (!Array.isArray(lines)) return []
+  return lines.flatMap((entry) => parseUsageLine((entry as { line?: unknown } | null)?.line) ?? [])
+}
+
 /** 기록 줄들({line})에서 마지막으로 맞는 사용량 줄 */
 export function lastUsage(lines: unknown): Sent | null {
-  if (!Array.isArray(lines)) return null
-  let found: Sent | null = null
-  for (const entry of lines) found = parseUsageLine((entry as { line?: unknown } | null)?.line) ?? found
-  return found
+  return usageLines(lines).at(-1) ?? null
+}
+
+// ── 0.9.20 시스템 기본 계정의 전에 받은 메일 ─────────────────────
+
+/** 저장소(storage:own) 키. 값은 `${서버}:${AI}`마다 그 서버가 마지막으로 보낸 시스템 기본 계정의 메일·원본 id와 그 줄의 시각 */
+export const RECALL_KEY = 'systemAccounts'
+type Recalled = Pick<AiAccount, 'email' | 'org' | 'provider' | 'workspace' | 'plan'> & { at: number }
+export type RecallMemory = Record<string, Recalled>
+
+/** 저장해 둔 값을 검사해 읽는다. 틀린 칸은 버린다 */
+export function parseRecall(value: unknown): RecallMemory {
+  const memory: RecallMemory = {}
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return memory
+  for (const [key, one] of Object.entries(value as Record<string, unknown>)) {
+    const { email, org, provider, workspace, plan, at } = (one ?? {}) as Record<string, unknown>
+    if (typeof email !== 'string' || !safeText(email, 254) || !num(at, 1)) continue
+    if (!safeText(org, 80) || !safeText(provider, 80) || !safeText(workspace, 80)) continue
+    if (plan !== null && (typeof plan !== 'string' || plan.length > 40)) continue
+    memory[key] = { email, org, provider, workspace, plan: plan as string | null, at }
+  }
+  return memory
+}
+
+/** 메일·원본 id가 모두 빠진 시스템 기본 계정 */
+const unnamed = (one: AiAccount) => one.system && !one.email && !one.org && !one.provider && !one.workspace
+
+/**
+ * 그 서버가 보낸 줄들에서 시스템 기본 계정의 메일이 든 가장 새 값을 기억한다. 바뀌었으면 true
+ * 다른 서버나 다른 AI의 값은 섞지 않는다
+ */
+export function rememberSystem(memory: RecallMemory, server: string, sent: Sent[]): boolean {
+  let changed = false
+  for (const { at, accounts } of sent) {
+    for (const { agent, system, email, org, provider, workspace, plan } of accounts ?? []) {
+      if (!system || !email) continue
+      const key = `${server}:${agent}`
+      if ((memory[key]?.at ?? 0) >= at) continue
+      memory[key] = { email, org, provider, workspace, plan, at }
+      changed = true
+    }
+  }
+  return changed
+}
+
+/** 메일 없이 온 시스템 기본 계정을 그 서버·그 AI의 기억으로 채우고 recalledAt을 붙인다 */
+export function recallSystem(memory: RecallMemory, server: string, accounts: AiAccount[]): AiAccount[] {
+  return accounts.map((one) => {
+    const kept = unnamed(one) ? memory[`${server}:${one.agent}`] : undefined
+    if (!kept) return one
+    const { at, ...ids } = kept
+    return { ...one, ...ids, plan: one.plan ?? ids.plan, recalledAt: at }
+  })
 }
 
 /** 바뀌었는지 견줄 값. Orca가 값을 받은 시각만 바뀐 것은 바뀐 것으로 치지 않는다 */
@@ -220,17 +275,26 @@ export function createRemoteUsage(deps: {
   logs: (environment: string) => Promise<unknown>
   computerName: (server: string) => string
   now: () => number
+  /** 0.9.20 시스템 기본 계정의 전에 받은 메일을 둘 곳(플러그인 자기 저장소). 없으면 이번 실행 동안만 기억한다 */
+  storage?: { get(key: string): Promise<unknown>; set(key: string, value: RecallMemory): Promise<unknown> }
 }) {
   /** 서버마다 마지막으로 받은 값. 잠깐 읽지 못하거나 줄이 밀려나도 지우지 않는다 */
   const kept = new Map<string, Sent>()
+  let memory: Promise<RecallMemory> | null = null
   return async function readRemoteUsage(): Promise<RemoteUsage[]> {
+    memory ??= (deps.storage?.get(RECALL_KEY) ?? Promise.resolve(null)).then(parseRecall, () => ({}))
+    const recall = await memory
+    let changed = false
     const servers = await deps.servers().catch(() => [])
-    return Promise.all(
+    const list = await Promise.all(
       servers.map(async ({ name, on }): Promise<RemoteUsage> => {
         const computer = deps.computerName(name)
         let ok = true
         try {
-          const found = lastUsage(((await deps.logs(on)) as { lines?: unknown } | null)?.lines)
+          const sent = usageLines(((await deps.logs(on)) as { lines?: unknown } | null)?.lines)
+          // 기록에 남은 지난 줄에서도 메일을 기억한다(처음 켤 때 채워짐)
+          if (rememberSystem(recall, on, sent)) changed = true
+          const found = sent.at(-1)
           const before = kept.get(on)
           if (found && (!before || found.at >= before.at)) kept.set(on, found)
         } catch {
@@ -239,10 +303,12 @@ export function createRemoteUsage(deps: {
         const got = kept.get(on)
         if (!got) return { computer, state: ok ? 'none' : 'offline', at: null, report: null }
         const stale = deps.now() - got.at > USAGE_STALE_MS
-        const report: UsageReport = { failed: !ok || stale, ais: got.ais, ...(got.accounts ? { accounts: got.accounts } : {}) }
+        const report: UsageReport = { failed: !ok || stale, ais: got.ais, ...(got.accounts ? { accounts: recallSystem(recall, on, got.accounts) } : {}) }
         return { computer, state: !ok ? 'offline' : stale ? 'stale' : 'ok', at: got.at, report }
       })
     )
+    if (changed) await deps.storage?.set(RECALL_KEY, recall).catch(() => undefined)
+    return list
   }
 }
 
