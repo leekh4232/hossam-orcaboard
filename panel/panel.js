@@ -31,7 +31,7 @@ import {
   workerLines,
   workerSummary
 } from './format.js'
-import { aiLines, aiName, mergeUsage } from './usage.js'
+import { accountLabel, aiLines, aiName, mergeAccounts, switchWarning } from './usage.js'
 import { startAppBar } from './appbar.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
@@ -59,6 +59,11 @@ const everySelect = get('every', HTMLSelectElement)
 const botSelect = get('bot', HTMLSelectElement)
 const projectSelect = get('project', HTMLSelectElement)
 const usageBox = get('usage', HTMLElement)
+// 0.9.15 AI 사용량 탭
+const usageRoot = get('usage-root', HTMLElement)
+const usageReadAt = get('usage-read-at', HTMLElement)
+const usageRefresh = get('usage-refresh', HTMLButtonElement)
+const usageStatus = get('usage-status', HTMLElement)
 const problem = get('problem', HTMLElement)
 const stale = get('stale', HTMLElement)
 const offline = get('offline', HTMLElement)
@@ -1090,12 +1095,18 @@ function ring({ percent, value }) {
   return node
 }
 
-/** @param {import('./usage.js').Meter} meter */
-function drawMeter(meter) {
-  // 고리 가운데의 숫자는 남은 비율이다. 쓴 비율로 매긴 「사용량 많음」과 헷갈리지 않게 「남은」을 붙인다.
+/** 고리 옆 글: 남은 비율과 적게 남았을 때의 경고 @param {import('./usage.js').Meter} meter */
+function meterWords(meter) {
   const left = meter.percent === null ? '확인 불가' : `남은 ${meter.value}`
   // 0.9.3 남은 양이 적으면(usage.js의 emphasisOf) 색 대신 굵은 고리·테두리·경고 글로 강조한다
   const flag = meter.level === 'critical' ? '⚠ 거의 없음' : meter.level === 'low' ? '⚠ 적게 남음' : ''
+  return { left, flag }
+}
+
+/** @param {import('./usage.js').Meter} meter */
+function drawMeter(meter) {
+  // 고리 가운데의 숫자는 남은 비율이다. 쓴 비율로 매긴 「사용량 많음」과 헷갈리지 않게 「남은」을 붙인다.
+  const { left, flag } = meterWords(meter)
   const node = el(
     'li',
     meter.level,
@@ -1114,26 +1125,193 @@ function drawMeter(meter) {
   return node
 }
 
-/** 0.9.0 AI 이름 옆 계정(사용량을 읽은 계정). 좁으면 줄임표, 마우스를 올리면 전체. 모르면 그리지 않는다 @param {string | null | undefined} account */
-function accountChip(account) {
-  if (!account) return null
-  const node = el('span', 'account', account)
-  node.title = account
+/** @typedef {import('./usage.js').AccountCard} AccountCard */
+
+/** 쓰지 않는 계정의 작은 고리. 이름과 남은 비율 두 줄 @param {import('./usage.js').Meter} meter */
+function drawSmallMeter(meter) {
+  const { left, flag } = meterWords(meter)
+  const node = el('li', meter.level, ring(meter), el('div', 'text', el('b', '', meter.name), el('small', '', [left, flag].filter(Boolean).join(' '))))
+  node.title = [`${meter.name} ${left}`, flag, meter.word, meter.detail].filter(Boolean).join(' · ')
   return node
 }
 
 /**
- * 0.9.3 AI 종류 + 계정 칸 하나. 칸마다 색이 다르고(--ai-light, --ai-dark), 계정을 모르면 받은 컴퓨터를 계정 자리에 적는다
- * @param {import('./usage.js').UsageCard} card
+ * 0.9.15 계정 전환 확인 줄의 상태. key는 연 칸, computer는 부탁할 다른 컴퓨터(이 컴퓨터를 바꾸면 null).
+ * 자동 새로고침이 칸을 다시 그려도 이 값으로 확인 줄과 고른 봇을 그대로 둔다
+ * @type {{ key: string, computer: string | null, botId: string, busy: boolean, error: string } | null}
  */
-function drawCard({ name, account, from, meters: list, note, old, color }) {
-  const who = account ? accountChip(account) : from ? el('span', 'account from', from) : null
-  if (who && from) who.title = `계정을 모르는 값: ${from}에서 받음`
+let switching = null
+/** 확인 줄을 열 때 읽는 경고 기준과 부탁할 봇. 읽지 못하면 null @type {import('../src/protocol').AccountTargets | null} */
+let targets = null
+/** 다른 컴퓨터마다 마지막으로 고른 봇(플러그인 저장소 askBot) @type {Record<string, string>} */
+let askBots = {}
+orca.storage
+  .get('askBot')
+  .then((saved) => {
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) askBots = /** @type {Record<string, string>} */ (saved)
+  })
+  .catch(() => undefined)
+
+/** 단추. 바꾸는 중에는 다른 단추를 잠근다. focus는 다시 그린 뒤 초점을 되돌릴 열쇠 @param {string} label @param {string} focus @param {() => void} press */
+function action(label, focus, press) {
+  const node = /** @type {HTMLButtonElement} */ (el('button', '', label))
+  node.type = 'button'
+  node.dataset.focus = focus
+  if (switching?.busy) node.setAttribute('aria-disabled', 'true')
+  node.addEventListener('click', () => {
+    if (!switching?.busy) press()
+  })
+  return node
+}
+
+/** @param {AccountCard} card @param {string | null} computer */
+async function openSwitch(card, computer) {
+  switching = { key: card.key, computer, botId: computer ? (askBots[computer] ?? '') : '', busy: false, error: '' }
+  usageStatus.textContent = ''
+  drawUsage()
+  try {
+    targets = await orca.plugin.request('account.targets', null)
+  } catch (error) {
+    if (switching?.key === card.key) switching.error = `확인할 값을 읽지 못했습니다. (${/** @type {Error} */ (error).message})`
+  }
+  drawUsage()
+}
+
+/** @param {AccountCard} card */
+async function runSwitch(card) {
+  if (!switching) return
+  const { computer, botId } = switching
+  switching.busy = true
+  switching.error = ''
+  drawUsage()
+  try {
+    if (computer === null) {
+      if (!card.local) throw new Error('이 컴퓨터에 없는 계정입니다.')
+      usage = await orca.plugin.request('account.select', { agent: card.agent, id: card.local.id })
+      usageStatus.textContent = `이 컴퓨터의 ${card.name}를 ${accountLabel(card)}(으)로 바꿨습니다. 새로 시작하는 ${card.name}부터 이 계정을 씁니다.`
+    } else {
+      const found = card.askable.find((one) => one.computer === computer)
+      if (!found) throw new Error('그 컴퓨터에서 받은 계정이 아닙니다.')
+      if (!botId) throw new Error('부탁할 봇을 골라 주세요.')
+      const { agent, email, org, provider, workspace, system } = found.account
+      const sent = await orca.plugin.request('account.ask', { computer, botId, account: { agent, email, org, provider, workspace, system } })
+      const bot = botsOn(computer).find((one) => one.id === botId)?.name ?? botId
+      askBots = { ...askBots, [computer]: botId }
+      orca.storage.set('askBot', askBots).catch(() => undefined)
+      usageStatus.textContent = `${computer}의 ${bot} 봇에게 ${card.name}를 ${accountLabel(card)}(으)로 바꿔 달라고 부탁했습니다.${sent.queued ? ' 봇이 하던 차례가 끝나면 읽습니다.' : ''} 바뀌면 그 컴퓨터가 다음에 남기는 사용량(최대 10분 뒤)에 보입니다.`
+    }
+    switching = null
+  } catch (error) {
+    // 확인 줄은 열린 채로 둔다
+    if (switching) {
+      switching.busy = false
+      switching.error = `${computer === null ? '바꾸지' : '부탁을 보내지'} 못했습니다. (${/** @type {Error} */ (error).message})`
+    }
+  }
+  drawUsage()
+  if (!switching) draw()
+}
+
+/** @param {string} computer */
+function botsOn(computer) {
+  return targets?.bots.find((one) => one.computer === computer)?.bots ?? []
+}
+
+/** 확인 줄. 「바꾸기」·「부탁 보내기」를 눌러야 실행한다 @param {AccountCard} card @param {AccountCard[]} cards */
+function drawConfirm(card, cards) {
+  if (!switching) return null
+  const { computer } = switching
+  const to = accountLabel(card)
+  const now = Date.now()
+  const lines = []
+  if (computer === null) {
+    const current = cards.find((one) => one.agent === card.agent && one.used.some(({ here }) => here))
+    const from = current ? accountLabel(current) : '지금 계정'
+    lines.push(el('b', '', `이 컴퓨터의 ${card.name}: ${from} → ${to}`))
+    lines.push(el('span', '', `이 컴퓨터에서 새로 시작하는 ${card.name}부터 ${to}을(를) 씁니다. 지금 돌고 있는 대화와 워커는 끝날 때까지 ${from}(으)로 계속합니다.`))
+    const others = card.used.filter(({ here }) => !here).map(({ computer: name }) => name)
+    if (others.length) lines.push(el('span', '', `${others.join(', ')}도 이 계정을 쓰고 있어 같은 사용량을 나눠 씁니다. 그 컴퓨터의 선택은 바뀌지 않습니다.`))
+  } else {
+    lines.push(el('b', '', `${computer}의 ${card.name}: → ${to}`))
+    lines.push(el('span', '', `이 컴퓨터에서는 ${computer}의 계정을 바꿀 수 없어, ${computer}의 봇에게 바꿔 달라고 부탁하는 글을 보냅니다. 봇이 바꾸지 않으면 그대로입니다.`))
+    const bots = botsOn(computer)
+    const select = /** @type {HTMLSelectElement} */ (el('select', ''))
+    select.dataset.focus = `bot:${card.key}`
+    select.append(el('option', '', '봇 고르기'))
+    select.options[0].value = ''
+    for (const bot of bots) {
+      const option = /** @type {HTMLOptionElement} */ (el('option', '', bot.name))
+      option.value = bot.id
+      select.append(option)
+    }
+    select.value = bots.some((bot) => bot.id === switching?.botId) ? switching.botId : ''
+    if (switching.busy) select.disabled = true
+    select.addEventListener('change', () => {
+      if (switching) switching.botId = select.value
+    })
+    lines.push(el('label', '', `부탁할 봇 `, select))
+    if (targets && !bots.length) lines.push(el('span', 'warn', `${computer}의 봇을 찾지 못했습니다.`))
+  }
+  const warning = targets ? switchWarning(card, targets.warn, now) : null
+  if (warning) lines.push(el('strong', 'warn', warning))
+  if (switching.error) lines.push(el('span', 'warn', switching.error))
+  const go = action(switching.busy ? (computer === null ? '바꾸는 중' : '보내는 중') : computer === null ? '바꾸기' : '부탁 보내기', `go:${card.key}`, () => void runSwitch(card))
+  go.className = 'go'
+  const stop = /** @type {HTMLButtonElement} */ (el('button', '', '그만두기'))
+  stop.type = 'button'
+  stop.dataset.focus = `stop:${card.key}`
+  stop.addEventListener('click', () => {
+    switching = null
+    drawUsage()
+  })
+  return el('div', 'confirm', ...lines, el('div', 'buttons', go, stop))
+}
+
+/**
+ * 계정 칸 하나. 쓰는 계정은 큰 고리, 쓰지 않는 계정은 작은 고리 두 줄, 값이 없으면 까닭 한 줄
+ * @param {AccountCard} card @param {AccountCard[]} cards
+ */
+function drawAccount(card, cards) {
+  const { key, name, email, from, plan, system, used, local, askable, only, meters: list, note, old, reason, color } = card
+  const big = used.length > 0
+  const who = email ?? from
+  const chip = who ? el('span', from ? 'account from' : 'account', `${who}${plan ? ` · ${plan}` : ''}`) : null
+  if (chip) chip.title = from ? `계정을 모르는 값: ${from}에서 받음` : chip.textContent ?? ''
+  const usedLine = used.length
+    ? el(
+        'p',
+        'used',
+        ...used.map(({ computer, here, old: stale }) => {
+          const node = el('span', here ? 'here' : '', `${here ? '●' : '○'} ${computer}에서 사용 중`)
+          if (stale) node.title = `${computer}에서 받은 값이 오래되어 지금도 쓰는지는 모릅니다`
+          return node
+        })
+      )
+    : null
+  const body = list.length
+    ? el('ul', `meters${big ? '' : ' small'}${old ? ' old' : ''}`, ...list.map(big ? drawMeter : drawSmallMeter))
+    : el('p', 'reason muted', reason)
+  const buttons = []
+  if (local && !used.some(({ here }) => here) && !local.needsSignIn) {
+    buttons.push(action('이 컴퓨터에서 쓰기', `use:${key}`, () => void openSwitch(card, null)))
+  }
+  if (!local && only.length) {
+    buttons.push(el('span', 'muted', `${only.join(', ')}에만 있음`))
+    for (const { computer } of askable) buttons.push(action(`${computer}에서 쓰기 부탁`, `ask:${key}:${computer}`, () => void openSwitch(card, computer)))
+  }
   const node = el(
     'div',
     'ai-usage',
-    el('h3', '', el('span', 'ai-title', el('span', 'ai-label', name), who), note ? el('span', 'muted note', note) : null),
-    el('ul', old ? 'meters old' : 'meters', ...list.map(drawMeter))
+    el(
+      'h3',
+      '',
+      el('span', 'ai-title', el('span', 'ai-label', name), chip, system ? el('span', 'tag', '시스템 기본') : null),
+      note ? el('span', 'muted note', note) : null
+    ),
+    usedLine,
+    body,
+    buttons.length ? el('div', 'switch', ...buttons) : null,
+    switching?.key === key ? drawConfirm(card, cards) : null
   )
   node.style.setProperty('--ai-light', color.light)
   node.style.setProperty('--ai-dark', color.dark)
@@ -1141,17 +1319,23 @@ function drawCard({ name, account, from, meters: list, note, old, color }) {
 }
 
 /**
- * 값을 읽지 못한 AI와 기간은 그리지 않고, 읽은 것이 하나도 없으면 칸째 숨긴다.
- * 0.9.3: 컴퓨터별로 나누지 않고 이 컴퓨터와 연결된 컴퓨터의 값을 AI 종류 + 계정으로 합쳐 한 칸씩 그린다(usage.js의 mergeUsage)
+ * 0.9.15 AI 사용량 탭. 이 컴퓨터와 연결된 컴퓨터의 계정을 같은 계정끼리 합쳐(usage.js의 mergeAccounts) 쓰지 않는 계정까지 그린다.
+ * 다시 그려도 확인 줄과 단추의 초점은 그대로 둔다
  */
 function drawUsage() {
   const now = Date.now()
-  const { cards, missing } = mergeUsage(usage, remoteUsage, now)
-  usageBox.hidden = !cards.length
-  if (usageBox.hidden) return
+  const { cards, missing } = mergeAccounts(usage, remoteUsage, now)
+  if (switching && !cards.some(({ key }) => key === switching?.key) && !switching.busy) switching = null
+  const active = document.activeElement
+  const focus = active instanceof HTMLElement && usageBox.contains(active) ? active.dataset.focus : undefined
   const left = missing.length ? el('p', 'usage-missing muted', `사용량을 받지 못한 컴퓨터: ${missing.join(', ')}`) : null
   if (left) left.title = '그 컴퓨터가 0.9.2보다 옛 버전이거나 끊겼거나 아직 남기지 않았습니다'
-  usageBox.replaceChildren(el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량')), ...cards.map(drawCard), ...(left ? [left] : []))
+  const empty = cards.length ? null : el('p', 'muted', usage ? '보일 AI 계정이 없습니다.' : '아직 읽지 않았습니다.')
+  usageBox.replaceChildren(el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량')), ...cards.map((card) => drawAccount(card, cards)), ...(empty ? [empty] : []), ...(left ? [left] : []))
+  if (focus) {
+    const again = Array.from(usageBox.querySelectorAll('[data-focus]')).find((node) => node instanceof HTMLElement && node.dataset.focus === focus)
+    if (again instanceof HTMLElement) again.focus()
+  }
 }
 
 /** 작업 목록과 따로 읽는다. 실패한 까닭은 worker가 usage.failed로 알린다 */
@@ -1170,12 +1354,32 @@ async function refreshUsage() {
     // 읽지 못하면 앞서 받은 값을 그대로 둔다. 받은 시각이 함께 보이므로 지금 값처럼 보이지 않는다
   }
   readingUsage = false
+  usageRead = Date.now()
+  usageReadAt.textContent = `${clock(usageRead)} 갱신`
+  usageRefresh.textContent = '새로고침'
+  usageRefresh.removeAttribute('aria-disabled')
   drawUsage()
   // 카드의 사용량도 같은 값을 쓴다.
   draw()
 }
 // 자동 새로고침을 꺼 두어도 풀리는 시각이 지난 값이 지금 값처럼 남지 않게, 읽지 않고 다시 그리기만 한다.
 setInterval(drawUsage, 30_000)
+
+// 0.9.15 AI 사용량 탭: 단추, 탭으로 돌아올 때, 보는 동안 1분마다 읽는다. Orca가 받아 둔 값만 읽으므로 AI를 부르지 않는다
+let usageRead = 0
+const USAGE_EVERY_MS = 60_000
+usageRefresh.addEventListener('click', () => {
+  usageRefresh.textContent = '읽는 중'
+  usageRefresh.setAttribute('aria-disabled', 'true')
+  void refreshUsage()
+})
+window.addEventListener('usage:shown', () => {
+  if (Date.now() - usageRead > 5_000) void refreshUsage()
+  else drawUsage()
+})
+setInterval(() => {
+  if (!usageRoot.hidden && !document.hidden && Date.now() - usageRead >= USAGE_EVERY_MS) void refreshUsage()
+}, 10_000)
 
 /** 마지막으로 읽은 화면이 낡았으면 갱신이 멈췄다고 알린다. 읽지 못한 까닭은 problem이 따로 적는다 */
 function drawStale() {

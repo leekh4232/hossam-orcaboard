@@ -1,9 +1,10 @@
 // @ts-check
 import { assert, test } from 'orca/testing'
-import { ageText, aiLines, emphasisOf, grade, groupColor, mergeUsage, meters, remoteNote, usageGroups } from './usage.js'
+import { accountLabel, ageText, aiLines, emphasisOf, grade, groupColor, mergeAccounts, meters, remoteNote, sameAccount, switchWarning, usageGroups } from './usage.js'
 /** @typedef {import('../src/protocol').Usage} Usage */
 /** @typedef {import('../src/protocol').UsageLimit} UsageLimit */
 /** @typedef {import('../src/protocol').Runner} Runner */
+/** @typedef {import('../src/protocol').AiAccount} AiAccount */
 
 const NOW = new Date(2026, 11, 14, 20, 40).getTime() // 월요일
 const TONIGHT = new Date(2026, 11, 14, 23, 50).getTime()
@@ -183,55 +184,58 @@ test('다른 컴퓨터 사용량 칸은 받은 시각을 적고, 받지 못했�
   assert.equal(remoteNote(remoteOf('none', null), NOW), '받은 사용량 없음')
 })
 
-// ── 0.9.3 AI 종류 + 계정으로 합친 칸 ──
+// ── 0.9.3 AI 종류 + 계정으로 합친 칸. 0.9.15부터 mergeAccounts가 하며, 계정 목록이 없는 옛 판 값(ais만)도 읽는다 ──
 const A = 'one@example.com'
 const B = 'two@example.com'
-/** @param {string} computer @param {'ok' | 'stale' | 'none' | 'offline'} state @param {number | null} at @param {Usage[]} ais */
-const remote = (computer, state, at, ais) => ({ computer, state, at, report: at === null ? null : { failed: state !== 'ok', ais } })
+/** @param {string} computer @param {'ok' | 'stale' | 'none' | 'offline'} state @param {number | null} at @param {Usage[]} ais @param {AiAccount[]} [accounts] */
+const remote = (computer, state, at, ais, accounts) => ({ computer, state, at, report: at === null ? null : { failed: state !== 'ok', ais, ...(accounts ? { accounts } : {}) } })
 const withLimit = (/** @type {Partial<Usage>} */ more, used = 40) => usage({ limits: [sessionLimit(used)], ...more })
 
 test('0.9.3 같은 AI·계정은 어느 컴퓨터에서 받았든 한 칸이고, 더 새로운 값을 쓴다', () => {
   const local = { failed: false, ais: [withLimit({ account: A, updatedAt: NOW - 10 * 60_000 }, 30)] }
-  const { cards } = mergeUsage(local, [remote('윈도우', 'ok', NOW, [withLimit({ account: A, updatedAt: NOW - 60_000 }, 70)])], NOW)
+  const { cards } = mergeAccounts(local, [remote('윈도우', 'ok', NOW, [withLimit({ account: A, updatedAt: NOW - 60_000 }, 70)])], NOW)
   assert.equal(cards.length, 1)
   assert.equal(cards[0].meters[0].percent, 30)
-  assert.equal(cards[0].account, A)
+  assert.equal(cards[0].email, A)
+  // 0.9.15 쓰는 컴퓨터마다 「사용 중」. 이 컴퓨터가 먼저
+  assert.deepEqual(cards[0].used.map(({ computer, here }) => [computer, here]), [['이 컴퓨터', true], ['윈도우', false]])
   // 이 컴퓨터 값이 더 새로우면 그것을 쓴다
-  const mine = mergeUsage({ failed: false, ais: [withLimit({ account: A, updatedAt: NOW }, 10)] }, [remote('윈도우', 'ok', NOW, [withLimit({ account: A, updatedAt: NOW - 60_000 }, 70)])], NOW)
+  const mine = mergeAccounts({ failed: false, ais: [withLimit({ account: A, updatedAt: NOW }, 10)] }, [remote('윈도우', 'ok', NOW, [withLimit({ account: A, updatedAt: NOW - 60_000 }, 70)])], NOW)
   assert.equal(mine.cards[0].meters[0].percent, 90)
   // 계정이 다르거나 AI가 다르면 따로
-  const split = mergeUsage({ failed: false, ais: [withLimit({ account: A }), withLimit({ account: B }), withLimit({ agent: 'codex', account: A })] }, [], NOW)
-  assert.deepEqual(split.cards.map(({ name, account }) => `${name} ${account}`), [`Claude ${A}`, `Claude ${B}`, `Codex ${A}`])
+  const split = mergeAccounts({ failed: false, ais: [withLimit({ account: A }), withLimit({ account: B }), withLimit({ agent: 'codex', account: A })] }, [], NOW)
+  assert.deepEqual(split.cards.map(({ name, email }) => `${name} ${email}`), [`Claude ${A}`, `Claude ${B}`, `Codex ${A}`])
 })
 
 test('0.9.3 계정을 모르는 값은 합치지 않고 받은 컴퓨터를 적는다', () => {
-  const { cards } = mergeUsage({ failed: false, ais: [withLimit({})] }, [remote('윈도우', 'ok', NOW, [withLimit({})]), remote('맥', 'ok', NOW, [withLimit({ account: A })])], NOW)
-  assert.deepEqual(cards.map(({ account, from }) => account ?? from), [A, '윈도우', '이 컴퓨터'])
-  assert.equal(cards.filter(({ account }) => account === null).length, 2)
+  const { cards } = mergeAccounts({ failed: false, ais: [withLimit({})] }, [remote('윈도우', 'ok', NOW, [withLimit({})]), remote('맥', 'ok', NOW, [withLimit({ account: A })])], NOW)
+  assert.deepEqual(cards.map(({ email, from }) => email ?? from), ['이 컴퓨터', '윈도우', A])
+  assert.equal(cards.filter(({ email }) => email === null).length, 2)
 })
 
 test('0.9.3 낡았거나 끊긴 컴퓨터의 값은 그 칸에만 언제 값인지 적고, 값이 없는 컴퓨터는 칸을 만들지 않는다', () => {
-  const { cards, missing } = mergeUsage(
+  const { cards, missing } = mergeAccounts(
     { failed: false, ais: [withLimit({ account: A })] },
     [remote('윈도우', 'stale', NOW - 50 * 60_000, [withLimit({ account: B, updatedAt: NOW - 50 * 60_000 })]), remote('맥', 'none', null, []), remote('서버', 'offline', null, [])],
     NOW
   )
-  const byAccount = Object.fromEntries(cards.map((card) => [card.account, card]))
+  const byAccount = Object.fromEntries(cards.map((card) => [card.email, card]))
   assert.equal(byAccount[A].note, '')
   assert.equal(byAccount[A].old, false)
   assert.equal(byAccount[B].note, '50분 전 값 · 지금 값 모름')
   assert.equal(byAccount[B].old, true)
+  assert.equal(byAccount[B].used[0].old, true)
   assert.deepEqual(missing, ['맥', '서버'])
   // 받은 숫자를 그대로 쓰고 지어내지 않는다
   assert.equal(byAccount[B].meters[0].percent, 60)
-  assert.deepEqual(mergeUsage(null, [remote('맥', 'none', null, [])], NOW).cards, [])
+  assert.deepEqual(mergeAccounts(null, [remote('맥', 'none', null, [])], NOW).cards, [])
 })
 
 test('0.9.3 칸 색은 AI·계정으로 정해져 순서와 시각에 따라 바뀌지 않고, 같은 AI는 같은 계열이다', () => {
   assert.deepEqual(groupColor('claude', A), groupColor('claude', A))
   assert.notDeepEqual(groupColor('claude', A), groupColor('codex', A))
-  const one = mergeUsage({ failed: false, ais: [withLimit({ account: A }), withLimit({ account: B })] }, [], NOW).cards
-  const two = mergeUsage({ failed: false, ais: [withLimit({ account: B }), withLimit({ account: A })] }, [], NOW + 3_600_000).cards
+  const one = mergeAccounts({ failed: false, ais: [withLimit({ account: A }), withLimit({ account: B })] }, [], NOW).cards
+  const two = mergeAccounts({ failed: false, ais: [withLimit({ account: B }), withLimit({ account: A })] }, [], NOW + 3_600_000).cards
   assert.deepEqual(one.map(({ color }) => color), two.map(({ color }) => color))
   // 같은 AI는 기본 색상에서 28도 안쪽(같은 계열)
   const hue = (/** @type {string} */ text) => Number(/hsl\((\d+)/.exec(text)?.[1])
@@ -241,6 +245,89 @@ test('0.9.3 칸 색은 AI·계정으로 정해져 순서와 시각에 따라 바
   }
   // 밝은 화면과 어두운 화면 값을 함께 준다
   assert.match(groupColor('gemini', A).dark, /^hsl\(/)
+})
+
+// ── 0.9.15 모든 계정, 쓰는 컴퓨터, 전환. 예시 주소와 지어낸 id만 쓴다 ──
+/** @param {Partial<AiAccount>} more @returns {AiAccount} */
+const acct = (more) => ({
+  agent: 'claude',
+  id: null,
+  email: A,
+  org: null,
+  provider: null,
+  workspace: null,
+  plan: null,
+  system: false,
+  active: false,
+  needsSignIn: false,
+  usage: null,
+  ...more
+})
+/** @param {number} used @param {Partial<{ updatedAt: number, resetsAt: number | null }>} [more] */
+const numbersOf = (used, more = {}) => ({ updatedAt: more.updatedAt ?? NOW, failed: false, limits: [sessionLimit(used, more.resetsAt === undefined ? TONIGHT : more.resetsAt)], extra: null })
+/** @param {AiAccount[]} accounts */
+const localOf = (accounts) => ({ failed: false, ais: [], accounts })
+
+test('0.9.15 같은 계정인지는 Orca 규칙대로: 원본 id가 양쪽에 있으면 같아야 하고, 없으면 이메일로 본다', () => {
+  assert.equal(sameAccount(acct({ email: 'One@Example.com' }), acct({})), true)
+  assert.equal(sameAccount(acct({ org: 'o1' }), acct({ org: 'o2' })), false)
+  assert.equal(sameAccount(acct({ org: 'o1' }), acct({ org: null })), true)
+  assert.equal(sameAccount(acct({ agent: 'codex' }), acct({})), false)
+  assert.equal(sameAccount(acct({ email: B }), acct({})), false)
+  // 원본 id가 같으면 한쪽 이메일을 몰라도 같은 계정
+  assert.equal(sameAccount(acct({ agent: 'codex', email: null, provider: 'p1' }), acct({ agent: 'codex', provider: 'p1' })), true)
+  assert.equal(sameAccount(acct({ email: null }), acct({ email: null })), false)
+})
+
+test('0.9.15 쓰지 않는 계정도 보이고, 같은 계정은 한 칸에 쓰는 컴퓨터를 모두 적는다', () => {
+  const local = localOf([
+    acct({ id: 'c1', email: 'team@example.com', active: true, usage: numbersOf(40) }),
+    acct({ id: 'c2', email: 'ultra@example.com', usage: numbersOf(10, { updatedAt: NOW - 3 * 60 * 60_000 }) }),
+    acct({ id: 'system', email: 'me@example.com', system: true }),
+    acct({ id: 'c3', email: 'old@example.com', needsSignIn: true })
+  ])
+  const mac = remote('맥', 'ok', NOW, [], [
+    acct({ email: 'ultra@example.com', active: true, usage: numbersOf(20, { updatedAt: NOW - 60_000 }) }),
+    acct({ email: 'lab@example.com', usage: numbersOf(5) }),
+    acct({ email: 'busy@example.com', active: true })
+  ])
+  const { cards } = mergeAccounts(local, [mac], NOW)
+  // 정렬: 이 컴퓨터 사용 중 → 다른 컴퓨터 사용 중 → 이메일
+  assert.deepEqual(cards.map(({ email }) => email), ['team@example.com', 'busy@example.com', 'ultra@example.com', 'lab@example.com', 'me@example.com', 'old@example.com'])
+  const by = Object.fromEntries(cards.map((card) => [card.email, card]))
+  // 한 칸, 더 새로운 맥의 값, 이 컴퓨터에서 쓸 id
+  assert.equal(by['ultra@example.com'].meters[0].percent, 80)
+  assert.deepEqual(by['ultra@example.com'].used.map((/** @type {{ computer: string }} */ one) => one.computer), ['맥'])
+  assert.deepEqual(by['ultra@example.com'].local, { id: 'c2', needsSignIn: false })
+  // 다른 컴퓨터에만 있는 계정: 부탁할 컴퓨터. 그 컴퓨터에서 이미 쓰면 부탁하지 않는다
+  assert.deepEqual(by['lab@example.com'].local, null)
+  assert.deepEqual(by['lab@example.com'].only, ['맥'])
+  assert.deepEqual(by['lab@example.com'].askable.map((/** @type {{ computer: string }} */ one) => one.computer), ['맥'])
+  assert.deepEqual(by['busy@example.com'].askable, [])
+  // 시스템 기본도 이메일을 보이고, 값이 없거나 다시 로그인해야 하면 까닭을 적는다
+  assert.equal(by['me@example.com'].system, true)
+  assert.equal(accountLabel(by['me@example.com']), 'me@example.com(시스템 기본)')
+  assert.match(by['me@example.com'].reason, /값 없음/)
+  assert.match(by['old@example.com'].reason, /다시 로그인/)
+  assert.equal(by['old@example.com'].local?.needsSignIn, true)
+  assert.equal(by['team@example.com'].reason, '')
+})
+
+test('0.9.15 이 컴퓨터에 같은 계정이 관리 계정과 시스템 기본으로 둘이면 한 칸이고, 쓰는 것을 고른다', () => {
+  const { cards } = mergeAccounts(localOf([acct({ id: 'c1', org: 'o1' }), acct({ id: 'system', org: 'o1', system: true, active: true })]), [], NOW)
+  assert.equal(cards.length, 1)
+  assert.deepEqual(cards[0].local, { id: 'system', needsSignIn: false })
+  assert.equal(cards[0].system, true)
+})
+
+test('0.9.15 전환 경고: 지금 기간의 사용률이 기준 이상일 때만', () => {
+  const [card] = mergeAccounts(localOf([acct({ id: 'c1', usage: numbersOf(97) })]), [], NOW).cards
+  assert.match(String(switchWarning(card, 97, NOW)), /5시간 97% 사용으로 경고 기준\(97%\) 이상/)
+  assert.equal(switchWarning(card, 98, NOW), null)
+  const [passed] = mergeAccounts(localOf([acct({ id: 'c1', usage: numbersOf(99, { resetsAt: NOW - 60_000 }) })]), [], NOW).cards
+  assert.equal(switchWarning(passed, 97, NOW), null)
+  const [empty] = mergeAccounts(localOf([acct({ id: 'c1' })]), [], NOW).cards
+  assert.equal(switchWarning(empty, 97, NOW), null)
 })
 
 test('0.9.3 남은 양이 적을 때의 강조 조건은 emphasisOf 하나에서 정한다', () => {

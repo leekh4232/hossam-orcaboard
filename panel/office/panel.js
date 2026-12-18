@@ -57,8 +57,10 @@ const NAMES = { org: '조직', models: '모델 목록', projects: '프로젝트'
 const LONG = { timeoutMs: 120_000 }
 const MID = { timeoutMs: 60_000 }
 
-/** 첫 탭은 작업 현황(../panel.js) */
-const ALL_TABS = [{ id: 'board', label: '작업 현황' }, ...TABS]
+/** 첫 탭은 작업 현황, 둘째 탭은 AI 사용량(0.9.15). 둘 다 ../panel.js가 그린다 */
+const ALL_TABS = [{ id: 'board', label: '작업 현황' }, { id: 'usage', label: 'AI 사용량' }, ...TABS]
+/** ../panel.js가 그리는 탭과 그 화면 */
+const PANEL_ROOTS = { board: 'board-root', usage: 'usage-root' }
 
 const state = {
   tab: 'board',
@@ -112,7 +114,6 @@ const state = {
 }
 
 const tabs = document.getElementById('tabs')
-const boardRoot = document.getElementById('board-root')
 const officeRoot = document.getElementById('office-root')
 const result = document.getElementById('result')
 const main = document.getElementById('main')
@@ -252,6 +253,7 @@ async function load(key, ask) {
 const loaders = {
   // 작업 현황은 ../panel.js가 스스로 읽는다. 보이게 되면 board:shown으로 알린다.
   board: async () => window.dispatchEvent(new Event('board:shown')),
+  usage: async () => window.dispatchEvent(new Event('usage:shown')),
   org: async () => {
     await Promise.all([load('org', () => orca.plugin.request('org.read')), state.models ? null : load('models', () => orca.plugin.request('models.read', { refresh: false }, LONG))])
     if (state.org) void loadAvatars(state.org.bots)
@@ -1207,10 +1209,10 @@ function draw() {
   tabs.replaceChildren(
     ...ALL_TABS.map((t) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(state.tab === t.id), onClick: () => leave(() => openTab(t.id)) }, t.label))
   )
-  const onBoard = state.tab === 'board'
-  boardRoot.hidden = !onBoard
-  officeRoot.hidden = onBoard
-  if (onBoard) return main.replaceChildren()
+  for (const [tab, id] of Object.entries(PANEL_ROOTS)) document.getElementById(id).hidden = state.tab !== tab
+  const onPanel = state.tab in PANEL_ROOTS
+  officeRoot.hidden = onPanel
+  if (onPanel) return main.replaceChildren()
   let body
   if (state.tab === 'org') body = state.view === 'bot' ? botView() : state.view === 'add' ? addView() : state.view === 'autos' ? autosView() : orgList()
   else if (state.tab === 'projects') body = projectsView()
@@ -1222,7 +1224,7 @@ function draw() {
 
 // 다른 곳에서 바뀌면 지금 보는 목록을 다시 읽음(설정·양식 화면은 입력 중이라 건드리지 않음)
 orca.plugin.on('office.changed', () => {
-  if (state.view === 'list' && state.tab !== 'board') void reload()
+  if (state.view === 'list' && !(state.tab in PANEL_ROOTS)) void reload()
 })
 // 「Hossam OrcaBoard 열기」·상태 표시줄 「사무실」로 패널을 열면 그 탭으로 옮김
 orca.plugin.on('panel.tab', ({ tab }) => {

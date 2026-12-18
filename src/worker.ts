@@ -16,6 +16,7 @@ import { createFinder } from './find'
 import { startDashboard, type Api, type Dashboard } from './server'
 import { findPluginKey, openBrowserTab, showBrowserTab, type BrowserTab } from './tab'
 import { createUsageReader } from './usage'
+import { askAccount, selectAccount, switchWarnOf, targetsOf } from './accounts'
 import { countSpending, type Files } from './spending'
 import { activateOffice } from './office/worker'
 import { afterImport, carryOverInstall, importOfficeData } from './office/import'
@@ -231,6 +232,10 @@ export function activateAll(
   orca.panels.handle('usage.read', (_input, { signal }) => readUsage(signal))
   // 0.9.2 연결된 컴퓨터마다 그 컴퓨터가 남긴 사용량. 이 컴퓨터의 값으로 대신하지 않는다
   orca.panels.handle('usage.remote', () => remoteUsage())
+  // 0.9.15 AI 사용량 탭의 계정 전환. 확인 줄을 열 때 경고 기준과 부탁할 봇을 읽고, 「바꾸기」·「부탁 보내기」를 눌러야 실행한다(src/accounts.ts)
+  orca.panels.handle('account.targets', async () => targetsOf(await botRows(), computerName, switchWarnOf(await orca.settings.get('switchWarn'))))
+  orca.panels.handle('account.select', ({ agent, id }) => selectAccount(guardedRun, () => readUsage(), agent, id))
+  orca.panels.handle('account.ask', async (input) => askAccount(runOrca, await botRows(), computerName, await remoteUsage(), input))
 
   // 0.9.0 오른쪽 위 이름·버전과 업데이트 상태. 누르면 지금 확인한다
   orca.panels.handle('app.info', () => updater.info())

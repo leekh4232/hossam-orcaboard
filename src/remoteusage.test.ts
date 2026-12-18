@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import type { Usage, UsageReport } from './protocol'
+import type { AiAccount, Usage, UsageReport } from './protocol'
 import {
   createLogCache,
   createRemoteUsage,
@@ -180,4 +180,66 @@ test('그림과 사용량은 서버마다 기록을 한 번만 읽는다', async
   now += 15_000
   await cache('bad').catch(() => undefined)
   assert.deepEqual(calls, ['win', 'bad', 'win', 'bad'])
+})
+
+// 0.9.15 계정 목록. 예시 주소와 지어낸 id만 쓴다
+const account = (more: Partial<AiAccount> = {}): AiAccount => ({
+  agent: 'claude',
+  id: null,
+  email: 'spare@example.com',
+  org: 'org-b',
+  provider: null,
+  workspace: null,
+  plan: null,
+  system: false,
+  active: false,
+  needsSignIn: false,
+  usage: { updatedAt: NOW, failed: false, limits: claude(30).limits, extra: null },
+  ...more
+})
+
+test('계정 목록을 함께 남기되 이 컴퓨터의 계정 id는 빼고, 받는 쪽은 검사한다', async () => {
+  const { pub, logged } = publisher([{ failed: false, ais: [claude(40)], accounts: [account({ id: 'local-id' }), account({ id: 'system', system: true, active: true, email: 'me@example.com', plan: 'Personal (Pro)' })] }])
+  assert.equal(await pub.publish(true), true)
+  assert.equal(logged[0].includes('local-id'), false)
+  const got = parseUsageLine(logged[0])
+  assert.deepEqual(got?.accounts, [account(), account({ system: true, active: true, email: 'me@example.com', plan: 'Personal (Pro)' })])
+  // 계정 목록이 틀리면 그것만 버리고 ais는 쓴다
+  const bad = (accounts: unknown) => parseUsageLine(USAGE_TAG + JSON.stringify({ at: NOW, ais: [claude(1)], accounts }))
+  for (const wrong of [[{ ...account(), email: 'a b' }], [{ ...account(), org: 'x'.repeat(81) }], [{ ...account(), active: 'yes' }], [{ ...account(), usage: { failed: false } }], new Array(25).fill(account({ usage: null }))]) {
+    const parsed = bad(wrong)
+    assert.deepEqual(parsed?.ais, [claude(1)])
+    assert.equal(parsed?.accounts, undefined)
+  }
+})
+
+test('옛 판과 섞여도 읽는다: 계정 목록이 없는 줄은 ais만, 계정 목록이 든 줄의 모르는 키는 버린다', async () => {
+  const old = usageLineOf({ at: NOW, ais: [claude(10)] })
+  assert.deepEqual(parseUsageLine(old), { at: NOW, ais: [claude(10)] })
+  const read = createRemoteUsage({
+    servers: async () => [{ name: 'old', on: 'old' }, { name: 'new', on: 'new' }],
+    logs: async (on) => ({ lines: [{ line: on === 'old' ? old : usageLineOf({ at: NOW, ais: [claude(10)], accounts: [account()] }) }] }),
+    computerName: (name) => name,
+    now: () => NOW
+  })
+  const [oldOne, newOne] = await read()
+  assert.equal(oldOne.report?.accounts, undefined)
+  assert.deepEqual(newOne.report?.accounts, [account()])
+  // 새 판 줄을 옛 판 검사(계정 목록을 모름)로 읽어도 ais는 그대로다: 모르는 키는 건너뛴다
+  const extra = JSON.parse(usageLineOf({ at: NOW, ais: [claude(10)], accounts: [account({ ...{ token: 'secret' } } as Partial<AiAccount>)] }).slice(USAGE_TAG.length))
+  assert.equal(JSON.stringify(parseUsageLine(USAGE_TAG + JSON.stringify(extra))).includes('secret'), false)
+})
+
+test('줄이 길면 쓰지 않는 계정의 사용량부터 빼고, 그래도 길면 계정 목록을 뺀다', async () => {
+  const many = (n: number, plan: string | null) => Array.from({ length: n }, (_, i) => account({ email: `user${i}@example.com`, org: `org-${'x'.repeat(70)}-${i}`, plan }))
+  const short = publisher([{ failed: false, ais: [claude(40)], accounts: many(20, null) }])
+  await short.pub.publish(true)
+  const parsed = parseUsageLine(short.logged[0])
+  assert.ok(short.logged[0].length <= 8000)
+  assert.equal(parsed?.accounts?.length, 20)
+  assert.ok(parsed?.accounts?.every((one) => one.usage === null))
+  const huge = publisher([{ failed: false, ais: [claude(40)], accounts: many(24, 'x'.repeat(40)).map((one) => ({ ...one, active: true })) }])
+  await huge.pub.publish(true)
+  assert.ok(huge.logged[0].length <= 8000)
+  assert.equal(parseUsageLine(huge.logged[0])?.accounts, undefined)
 })

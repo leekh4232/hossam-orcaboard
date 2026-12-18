@@ -36,48 +36,48 @@ body {
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-#board-root h2 {
+:is(#board-root, #usage-root) h2 {
   margin: 20px 0 8px;
   font-size: 13px;
   font-weight: 600;
 }
-#board-root h3,
-#board-root p,
-#board-root ul,
-#board-root dl,
-#board-root dd {
+:is(#board-root, #usage-root) h3,
+:is(#board-root, #usage-root) p,
+:is(#board-root, #usage-root) ul,
+:is(#board-root, #usage-root) dl,
+:is(#board-root, #usage-root) dd {
   margin: 0;
   padding: 0;
 }
-#board-root h3 {
+:is(#board-root, #usage-root) h3 {
   font-size: 13px;
   font-weight: 600;
 }
-#board-root .muted,
-#board-root dt,
-#board-root .facts {
+:is(#board-root, #usage-root) .muted,
+:is(#board-root, #usage-root) dt,
+:is(#board-root, #usage-root) .facts {
   color: var(--orca-muted-foreground);
 }
-#board-root .warn {
+:is(#board-root, #usage-root) .warn {
   color: var(--warn);
 }
 
-#board-root button,
-#board-root select {
+:is(#board-root, #usage-root) button,
+:is(#board-root, #usage-root) select {
   font: inherit;
   font-size: 12px;
   color: inherit;
 }
-#board-root button {
+:is(#board-root, #usage-root) button {
   cursor: pointer;
 }
-#board-root button:focus-visible,
-#board-root select:focus-visible {
+:is(#board-root, #usage-root) button:focus-visible,
+:is(#board-root, #usage-root) select:focus-visible {
   outline: 2px solid var(--orca-ring);
   outline-offset: 1px;
 }
 
-#board-root header {
+:is(#board-root, #usage-root) header {
   display: grid;
   gap: 8px;
   padding-bottom: 12px;
@@ -85,28 +85,33 @@ body {
   border-bottom: 1px solid var(--orca-border);
   font-size: 12px;
 }
-#board-root .refresh {
+:is(#board-root, #usage-root) .refresh {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
 }
-#board-root #read-at {
+#board-root #read-at,
+#usage-root #usage-read-at {
   margin-right: auto;
   font-variant-numeric: tabular-nums;
 }
 #board-root #refresh,
-#board-root select {
+#usage-root #usage-refresh,
+#board-root select,
+#usage-root select {
   height: 26px;
   border: 1px solid var(--orca-border);
   border-radius: 6px;
   background: var(--orca-card);
 }
-#board-root #refresh {
+#board-root #refresh,
+#usage-root #usage-refresh {
   min-width: 78px;
   padding: 0 10px;
 }
-#board-root #refresh[aria-disabled] {
+#board-root #refresh[aria-disabled],
+#usage-root #usage-refresh[aria-disabled] {
   color: var(--orca-muted-foreground);
   cursor: default;
 }
@@ -192,7 +197,7 @@ body {
 }
 
 /* 고리는 모두 남은 양이다. 색은 작업 진행 막대의 초록·파랑과 겹치지 않게 골랐다. */
-#board-root .usage-head {
+#usage-root .usage-head {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -201,23 +206,23 @@ body {
   margin: 20px 0 8px;
   font-size: 12px;
 }
-#board-root .usage-head h2 {
+#usage-root .usage-head h2 {
   margin: 0;
 }
-#board-root .meters {
+#usage-root .meters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 10px 12px;
   list-style: none;
 }
 /* 0.9.3 칸(AI 종류 + 계정)마다 색이 다르다. 값은 usage.js의 groupColor가 칸에 --ai-light·--ai-dark로 넣는다 */
-#board-root .ai-usage {
+#usage-root .ai-usage {
   --level: var(--ai-light, var(--left));
 }
-:root.dark #board-root .ai-usage {
+:root.dark #usage-root .ai-usage {
   --level: var(--ai-dark, var(--left));
 }
-#board-root .meters li {
+#usage-root .meters li {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -227,49 +232,49 @@ body {
   border-radius: 8px;
 }
 /* 0.9.3 남은 양이 적으면 색이 아니라 모양으로 강조한다(조건은 usage.js의 emphasisOf 하나) */
-#board-root .meters .low {
+#usage-root .meters .low {
   border: 1px dashed var(--orca-foreground);
 }
-#board-root .meters .critical {
+#usage-root .meters .critical {
   border: 2px solid var(--orca-foreground);
 }
-#board-root .meters .low .ring circle.left {
+#usage-root .meters .low .ring circle.left {
   stroke-width: 7;
 }
-#board-root .meters .critical .ring circle.left {
+#usage-root .meters .critical .ring circle.left {
   stroke-width: 9;
 }
-#board-root .meters :is(.low, .critical) .ring strong {
+#usage-root .meters :is(.low, .critical) .ring strong {
   font-size: 14px;
   font-weight: 800;
 }
-#board-root .ring {
+#usage-root .ring {
   position: relative;
   flex: none;
   width: 46px;
   height: 46px;
 }
-#board-root .ring svg {
+#usage-root .ring svg {
   display: block;
   transform: rotate(-90deg);
 }
-#board-root .ring circle {
+#usage-root .ring circle {
   fill: none;
   stroke: var(--level);
   stroke-width: 5;
 }
-#board-root .ring .track {
+#usage-root .ring .track {
   stroke: color-mix(in srgb, var(--level) 20%, transparent);
 }
-#board-root .ring .none {
+#usage-root .ring .none {
   stroke: color-mix(in srgb, var(--orca-foreground) 30%, transparent);
   stroke-width: 2;
   stroke-dasharray: 3 3.25;
 }
-#board-root .old .left {
+#usage-root .old .left {
   opacity: 0.5;
 }
-#board-root .ring strong {
+#usage-root .ring strong {
   position: absolute;
   inset: 0;
   display: grid;
@@ -278,45 +283,45 @@ body {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-#board-root .meters div {
+#usage-root .meters div {
   min-width: 0;
   font-size: 12px;
   line-height: 1.35;
 }
 /* 0.9.3 칸 안의 글은 줄바꿈하지 않고 한 줄씩 줄임표로 줄인다(전체는 마우스를 올리면 보임) */
-#board-root .meters .text > * {
+#usage-root .meters .text > * {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#board-root .meters b {
+#usage-root .meters b {
   font-weight: 600;
 }
-#board-root .meters em {
+#usage-root .meters em {
   font-style: normal;
   font-weight: 600;
 }
-#board-root .meters .flag {
+#usage-root .meters .flag {
   font-weight: 800;
 }
-#board-root .meters small {
+#usage-root .meters small {
   font-size: 12px;
   color: var(--orca-muted-foreground);
   font-variant-numeric: tabular-nums;
 }
-#board-root .meters .critical small {
+#usage-root .meters .critical small {
   color: var(--orca-foreground);
 }
 /* 계정을 모르는 값은 계정 자리에 받은 컴퓨터를 작게 */
-#board-root .ai-usage h3 .from {
+#usage-root .ai-usage h3 .from {
   font-size: 11px;
 }
-#board-root .ai-usage h3 .note {
+#usage-root .ai-usage h3 .note {
   flex-shrink: 0;
   white-space: nowrap;
 }
-#board-root .usage-missing {
+#usage-root .usage-missing {
   margin: 6px 0 0;
   font-size: 11px;
   overflow: hidden;
@@ -324,7 +329,7 @@ body {
   white-space: nowrap;
 }
 /* AI마다 한 묶음. 값이 없는 AI도 이름과 「확인 불가」를 보인다. */
-#board-root .ai-usage h3 {
+#usage-root .ai-usage h3 {
   display: flex;
   flex-wrap: nowrap;
   justify-content: space-between;
@@ -333,27 +338,117 @@ body {
   margin: 12px 0 6px;
   font-size: 12px;
 }
-#board-root .ai-usage h3 span {
+#usage-root .ai-usage h3 span {
   font-weight: 400;
 }
 /* 0.9.0 AI 이름 옆 계정. 줄바꿈 없이 줄이고 마우스를 올리면 전체(title) */
-#board-root .ai-usage h3 .ai-title {
+#usage-root .ai-usage h3 .ai-title {
   display: flex;
   align-items: baseline;
   gap: 6px;
   flex: 1 1 0;
   min-width: 0;
 }
-#board-root .ai-usage h3 .ai-label {
+#usage-root .ai-usage h3 .ai-label {
   flex-shrink: 0;
   font-weight: 600;
 }
-#board-root .ai-usage h3 .account {
+#usage-root .ai-usage h3 .account {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--orca-muted-foreground);
+}
+
+/* 0.9.15 AI 사용량 탭. 쓰는 계정은 위의 큰 고리, 쓰지 않는 계정은 작은 고리 두 줄 */
+#usage-root .ai-usage {
+  padding: 2px 0 10px;
+  border-bottom: 1px solid var(--orca-border);
+}
+#usage-root .ai-usage h3 .tag {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border: 1px solid var(--orca-border);
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--orca-muted-foreground);
+}
+#usage-root .used {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+/* 사용 중 표시: 이 컴퓨터는 채운 아이콘과 굵은 글, 다른 컴퓨터는 빈 아이콘 */
+#usage-root .used span {
+  padding: 1px 7px;
+  border: 1px solid var(--level);
+  border-radius: 999px;
+}
+#usage-root .used .here {
+  font-weight: 700;
+  background: color-mix(in srgb, var(--level) 14%, transparent);
+}
+#usage-root .meters.small {
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 4px 10px;
+}
+#usage-root .meters.small .ring {
+  width: 30px;
+  height: 30px;
+}
+#usage-root .meters.small .ring strong {
+  font-size: 10px;
+}
+#usage-root .reason {
+  font-size: 12px;
+}
+#usage-root .switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+#usage-root .switch button,
+#usage-root .confirm button {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--orca-border);
+  border-radius: 6px;
+  background: var(--orca-card);
+}
+#usage-root [aria-disabled='true'] {
+  color: var(--orca-muted-foreground);
+  cursor: default;
+}
+#usage-root .confirm {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--orca-border);
+  border-radius: 8px;
+  font-size: 12px;
+}
+#usage-root .confirm .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+#usage-root .confirm .go {
+  font-weight: 700;
+}
+#usage-root #usage-status:empty {
+  display: none;
+}
+#usage-root #usage-status {
+  margin-bottom: 10px;
+  font-size: 12px;
 }
 
 #board-root .task {

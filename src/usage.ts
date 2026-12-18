@@ -2,8 +2,10 @@
 // 명령 출력과 오류 글에는 계정 정보가 섞일 수 있어 여기서 고른 숫자와, 0.9.0부터 그 숫자를 읽은 계정의 이메일만 화면으로 보낸다.
 // 이메일은 화면에만 보이고 저장소·백업·org.json에는 남기지 않는다. 0.9.2부터 연결된 컴퓨터의 화면에 같은 값을 보이려고
 // 플러그인 기록 한 줄(src/remoteusage.ts, Orca 메모리에만 있고 연결된 컴퓨터의 Orca만 읽음)로만 보낸다.
+// 0.9.15부터 쓰지 않는 계정과 시스템 기본 계정도 이메일·원본 계정 id(Claude organizationUuid, Codex providerAccountId·workspaceAccountId)·
+// 사용량과 Codex 작업 공간 이름을 함께 보낸다(주인 결정). 토큰, 계정 홈 폴더, 오류 글은 여전히 보내지 않는다.
 import type { RunOrca } from './cli'
-import type { Usage, UsageLimit, UsageReport, UsageWindow } from './protocol'
+import type { AiAccount, Usage, UsageLimit, UsageReport, UsageWindow } from './protocol'
 
 type Fields = Record<string, unknown>
 
@@ -108,22 +110,97 @@ function usageOf(agent: string, value: unknown, answer: unknown = null): Usage |
   }
 }
 
+const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null)
+
+/** 쓰지 않는 계정의 사용량을 Orca가 두는 곳 */
+const INACTIVE: Record<string, string> = { claude: 'inactiveClaudeAccounts', codex: 'inactiveCodexAccounts' }
+/** 0.9.15 계정 목록을 읽고 바꿀 수 있는 AI */
+export const ACCOUNT_AGENTS = Object.keys(INACTIVE)
+
+/**
+ * 0.9.15 그 AI의 계정 목록. 쓰지 않는 계정과 시스템 기본 계정(이메일을 알거나 지금 쓰면)도 넣는다.
+ * 지금 쓰는 계정의 사용량은 rateLimits[agent]에서, 쓰지 않는 계정의 값은 rateLimits.inactive…Accounts에서 읽는다.
+ * Claude 계정은 email·organizationUuid, Codex 계정은 email·providerAccountId·workspaceAccountId·workspaceLabel을 쓴다
+ */
+function accountsFor(answer: unknown, agent: string): AiAccount[] {
+  const all = fields(answer)
+  // Orca가 그 AI의 계정 칸을 주지 않으면 계정을 지어내지 않는다
+  if (!all[agent] || typeof all[agent] !== 'object') return []
+  const section = fields(all[agent])
+  const limits = fields(all.rateLimits)
+  const rows = Array.isArray(section.accounts) ? (section.accounts as unknown[]).map(fields) : []
+  const host = fields(section.activeAccountIdsByRuntime).host
+  const activeId = text(typeof host === 'string' ? host : section.activeAccountId) ?? 'system'
+  // 지금 쓰는 계정의 숫자는 그 숫자를 읽은 계정에 붙인다(accountOf와 같은 기준)
+  const reading = fields(fields(fields(limits[agent]).usageMetadata).readingAccount)
+  const readingId = 'accountId' in reading ? (text(reading.accountId) ?? 'system') : activeId
+  const activeUsage = usageOf(agent, limits[agent])
+  const inactive = new Map(
+    (Array.isArray(limits[INACTIVE[agent]]) ? (limits[INACTIVE[agent]] as unknown[]) : []).map((entry) => {
+      const { accountId, rateLimits } = fields(entry)
+      return [String(accountId), usageOf(agent, rateLimits)] as const
+    })
+  )
+  const usageFor = (id: string) => {
+    const found = id === readingId ? activeUsage : inactive.get(id) ?? null
+    return found && { updatedAt: found.updatedAt, failed: found.failed, limits: found.limits, extra: found.extra }
+  }
+  const accounts: AiAccount[] = rows.flatMap((row) => {
+    const id = text(row.id)
+    if (!id) return []
+    return [
+      {
+        agent,
+        id,
+        email: text(row.email),
+        org: text(row.organizationUuid),
+        provider: text(row.providerAccountId),
+        workspace: text(row.workspaceAccountId),
+        plan: text(row.workspaceLabel),
+        system: false,
+        active: id === activeId,
+        needsSignIn: row.needsSignIn === true,
+        usage: usageFor(id)
+      }
+    ]
+  })
+  const system = fields(section.systemDefault)
+  const email = text(section.systemDefaultEmail) ?? text(system.email)
+  if (email || activeId === 'system') {
+    accounts.push({
+      agent,
+      id: 'system',
+      email,
+      org: text(section.systemDefaultOrganizationUuid),
+      provider: text(system.providerAccountId),
+      workspace: text(system.workspaceAccountId),
+      plan: text(system.workspaceLabel),
+      system: true,
+      active: activeId === 'system',
+      needsSignIn: section.systemDefaultNeedsSignIn === true,
+      usage: usageFor('system')
+    })
+  }
+  return accounts
+}
+
 function reportOf(answer: unknown): UsageReport {
   const ais = Object.entries(fields(fields(answer).rateLimits)).flatMap(
     ([agent, value]) => usageOf(agent, value, answer) ?? []
   )
-  return { failed: false, ais }
+  return { failed: false, ais, accounts: ACCOUNT_AGENTS.flatMap((agent) => accountsFor(answer, agent)) }
 }
 
 export function createUsageReader(runOrca: RunOrca) {
-  let last: UsageReport = { failed: true, ais: [] }
+  let last: UsageReport = { failed: true, ais: [], accounts: [] }
   return async function readUsage(signal?: AbortSignal): Promise<UsageReport> {
     try {
       // --agent를 붙이면 rateLimits가 빠진다.
       last = reportOf(await runOrca(['account', 'list'], signal))
       return last
     } catch {
-      return { failed: true, ais: last.ais.map((ai) => ({ ...ai, failed: true })) }
+      const failed = <T extends { failed: boolean } | null>(one: T): T => (one ? { ...one, failed: true } : one)
+      return { failed: true, ais: last.ais.map(failed), accounts: last.accounts?.map((one) => ({ ...one, usage: failed(one.usage) })) }
     }
   }
 }

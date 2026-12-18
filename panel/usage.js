@@ -104,7 +104,7 @@ function extraMeter({ spent, limit, currency }) {
 
 /**
  * 값을 읽은 기간만 고리로 그린다. Orca가 값을 주지 않은 기간(예: 5시간 한도가 없는 요금제)과 금액을 모르는 추가 사용은 뺀다
- * @param {Usage} usage @param {number} now @returns {Meter[]}
+ * @param {Pick<Usage, 'limits' | 'extra'>} usage @param {number} now @returns {Meter[]}
  */
 export function meters({ limits, extra }, now) {
   const read = limits.filter(({ window }) => window !== null)
@@ -207,75 +207,186 @@ export function groupColor(agent, who) {
   }
 }
 
-/**
- * 화면에 그릴 칸 하나
- * @typedef {{ key: string, name: string, account: string | null, from: string | null, usage: Usage, meters: Meter[], note: string, old: boolean, color: { light: string, dark: string } }} UsageCard
- */
-
 const AGENT_ORDER = ['claude', 'codex', 'gemini']
 
+/** @param {string} agent */
+function agentRank(agent) {
+  const i = AGENT_ORDER.indexOf(agent)
+  return i < 0 ? AGENT_ORDER.length : i
+}
+
+/** @typedef {import('../src/protocol').AiAccount} AiAccount */
+
 /**
- * 이 컴퓨터와 연결된 컴퓨터의 사용량을 AI 종류 + 계정으로 합친다(0.9.3). 컴퓨터별로 나누지 않는다.
- * - 같은 AI·계정은 어느 컴퓨터에서 받았든 한 칸이고, Orca가 값을 받은 시각이 가장 새로운 것을 쓴다(같으면 이 컴퓨터)
- * - 계정을 모르는 값은 합치지 않고, 계정 자리에 받은 컴퓨터를 적는다
- * - 다른 컴퓨터에서 받은 값이 낡았거나 그 컴퓨터가 끊겼으면 그 칸에만 언제 값인지 적는다
+ * 0.9.15 계정 둘이 같은 계정인지. Orca가 계정을 구분하는 규칙과 같게 본다:
+ * 원본 계정 id(org·provider·workspace)는 양쪽에 다 있으면 같아야 하고, 이메일도 양쪽에 다 있으면 같아야 한다(대소문자 무시).
+ * 그 위에서 양쪽에 다 있는 원본 id가 하나라도 같으면 같은 계정, 없으면 이메일이 같을 때만 같은 계정이다
+ * @param {Pick<AiAccount, 'agent' | 'email' | 'org' | 'provider' | 'workspace'>} a
+ * @param {Pick<AiAccount, 'agent' | 'email' | 'org' | 'provider' | 'workspace'>} b
+ */
+export function sameAccount(a, b) {
+  if (a.agent !== b.agent) return false
+  const ids = /** @type {const} */ (['org', 'provider', 'workspace'])
+  if (ids.some((key) => a[key] && b[key] && a[key] !== b[key])) return false
+  const mail = (/** @type {string | null} */ email) => email?.trim().toLowerCase() || null
+  const [x, y] = [mail(a.email), mail(b.email)]
+  if (x && y && x !== y) return false
+  if (ids.some((key) => a[key] && a[key] === b[key])) return true
+  return x !== null && x === y
+}
+
+/**
+ * 받은 곳마다의 계정 하나. from은 다른 컴퓨터 이름이고 이 컴퓨터면 null
+ * @typedef {{ account: AiAccount, from: string | null, remote: RemoteUsage | null }} Seen
+ */
+
+/**
+ * 화면에 그릴 계정 칸 하나(0.9.15)
+ * - used: 이 계정을 지금 쓰는 컴퓨터. here가 true면 이 컴퓨터
+ * - local: 이 컴퓨터에 등록된 같은 계정(바꾸기에 쓰는 id). 없으면 null
+ * - askable: 이 컴퓨터에 없을 때, 등록돼 있지만 쓰지 않는 다른 컴퓨터와 그 컴퓨터가 보낸 계정 값(부탁 글에 씀)
+ * - only: 이 컴퓨터에 없을 때 등록된 다른 컴퓨터 이름
+ * - from: 이메일도 원본 id도 모르는 계정이면 받은 컴퓨터(이메일 자리에 적음)
+ * - meters가 비었으면 reason에 값이 없는 까닭을 적는다
+ * @typedef {{
+ *   key: string, agent: string, name: string, email: string | null, from: string | null, plan: string | null, system: boolean,
+ *   used: { computer: string, here: boolean, old: boolean }[],
+ *   local: { id: string, needsSignIn: boolean } | null,
+ *   askable: { computer: string, account: AiAccount }[], only: string[],
+ *   usage: AiAccount['usage'], meters: Meter[], note: string, old: boolean, reason: string,
+ *   color: { light: string, dark: string }
+ * }} AccountCard
+ */
+
+/**
+ * 옛 판(0.9.14 이하)이 보낸 값처럼 계정 목록이 없으면 사용량(ais)에서 지금 쓰는 계정만 만든다
+ * @param {UsageReport} report @returns {AiAccount[]}
+ */
+function accountsOfReport(report) {
+  if (report.accounts) return report.accounts
+  return report.ais.map(({ agent, account, updatedAt, failed, limits, extra }) => ({
+    agent,
+    id: null,
+    email: account,
+    org: null,
+    provider: null,
+    workspace: null,
+    plan: null,
+    system: false,
+    active: true,
+    needsSignIn: false,
+    usage: { updatedAt, failed, limits, extra }
+  }))
+}
+
+/**
+ * 0.9.15 이 컴퓨터와 연결된 컴퓨터의 계정을 같은 계정끼리 한 칸으로 합친다(sameAccount). 쓰지 않는 계정도 넣는다.
+ * - 값은 Orca가 받은 시각이 가장 새로운 것을 쓴다(같으면 이 컴퓨터). 그 값이 낡은 컴퓨터에서 왔으면 언제 값인지 적는다
+ * - 이메일도 원본 id도 모르는 계정은 합치지 않고 받은 컴퓨터를 이메일 자리에 적는다
+ * - 정렬: AI 종류 → 이 컴퓨터에서 사용 중 → 다른 컴퓨터에서 사용 중 → 이메일
  * - 받은 값이 없는 컴퓨터는 칸을 만들지 않고 missing으로 알린다
  * @param {UsageReport | null} local @param {RemoteUsage[]} remotes @param {number} now
- * @returns {{ cards: UsageCard[], missing: string[] }}
+ * @returns {{ cards: AccountCard[], missing: string[] }}
  */
-export function mergeUsage(local, remotes, now) {
-  /** @type {{ usage: Usage, from: string | null, remote: RemoteUsage | null }[]} */
-  const all = (local?.ais ?? []).map((usage) => ({ usage, from: null, remote: null }))
+export function mergeAccounts(local, remotes, now) {
+  /** @type {Seen[]} */
+  const all = local ? accountsOfReport(local).map((account) => ({ account, from: null, remote: null })) : []
   const missing = []
   for (const remote of remotes) {
-    if (!remote.report) {
-      missing.push(remote.computer)
-      continue
-    }
-    for (const usage of remote.report.ais) all.push({ usage, from: remote.computer, remote })
+    if (!remote.report) missing.push(remote.computer)
+    else for (const account of accountsOfReport(remote.report)) all.push({ account, from: remote.computer, remote })
   }
-  /** 값의 시각. Orca가 값을 받은 시각, 없으면 그 컴퓨터에서 받은 시각 @param {(typeof all)[number]} one */
-  const timeOf = ({ usage, remote }) => usage.updatedAt ?? remote?.at ?? -Infinity
-  /** @type {Map<string, (typeof all)[number]>} */
-  const best = new Map()
-  for (const one of all) {
-    const key = one.usage.account ? `${one.usage.agent}\u0000${one.usage.account}` : `${one.usage.agent}\u0001${one.from ?? ''}`
-    const before = best.get(key)
-    if (!before || timeOf(one) > timeOf(before)) best.set(key, one)
+  /** @type {Seen[][]} */
+  const groups = []
+  for (const seen of all) {
+    const known = seen.account.email || seen.account.org || seen.account.provider || seen.account.workspace
+    const group = known ? groups.find((list) => sameAccount(list[0].account, seen.account)) : undefined
+    if (group) group.push(seen)
+    else groups.push([seen])
   }
-  /** @type {UsageCard[]} */
-  const cards = []
-  for (const [key, { usage, from, remote }] of best) {
-    const list = meters(usage, now)
-    if (!list.length) continue
-    const old = remote !== null && remote.state !== 'ok'
-    const age = ageText(usage, now)
-    const note = old ? remoteNote(remote, now) : age
-    cards.push({
-      key,
-      name: aiName(usage.agent),
-      account: usage.account,
-      from: usage.account ? null : from ?? '이 컴퓨터',
-      usage,
-      meters: list,
-      note,
-      old: old || age !== '',
-      color: groupColor(usage.agent, usage.account ?? `@${from ?? ''}`)
-    })
+  return { cards: groups.map((group) => cardOf(group, now)).sort(cardOrder), missing }
+}
+
+/** @param {Seen} seen */
+const timeOf = ({ account, remote }) => account.usage?.updatedAt ?? remote?.at ?? -Infinity
+
+/** @param {Seen[]} group @param {number} now @returns {AccountCard} */
+function cardOf(group, now) {
+  const first = group[0].account
+  const valued = group.filter(({ account }) => account.usage)
+  // 같으면 앞의 것(이 컴퓨터가 먼저 들어 있음)
+  const best = valued.reduce((a, b) => (timeOf(b) > timeOf(a) ? b : a), valued[0] ?? group[0])
+  const usage = best.account.usage
+  const list = usage ? meters(usage, now) : []
+  const stale = best.remote !== null && best.remote.state !== 'ok'
+  const age = usage ? ageText(usage, now) : ''
+  const mine = group.filter(({ from }) => from === null)
+  // 이 컴퓨터에 같은 계정이 둘(관리 계정과 시스템 기본)이면 쓰는 것, 그다음 로그인된 관리 계정을 고른다
+  const pick = mine.find(({ account }) => account.active) ?? mine.find(({ account }) => !account.system && !account.needsSignIn) ?? mine[0]
+  const away = mine.length ? [] : group.filter(({ from }) => from !== null)
+  const usedOn = new Map()
+  for (const { account, from, remote } of group) {
+    if (!account.active) continue
+    const computer = from ?? '이 컴퓨터'
+    usedOn.set(computer, { computer, here: from === null, old: remote !== null && remote.state !== 'ok' })
   }
-  const rank = (/** @type {string} */ agent) => {
-    const i = AGENT_ORDER.indexOf(agent)
-    return i < 0 ? AGENT_ORDER.length : i
+  const email = group.find(({ account }) => account.email)?.account.email ?? null
+  const plan = group.find(({ account }) => account.plan)?.account.plan ?? null
+  const reason = list.length
+    ? ''
+    : pick?.account.needsSignIn
+      ? '다시 로그인해야 씀 · Orca 설정에서 로그인한 뒤 바꿀 수 있음'
+      : usage
+        ? '값 없음 · 풀리는 시각이 지나 새 값을 기다리는 중'
+        : '값 없음 · Orca가 이 계정의 사용량을 아직 받지 못함'
+  return {
+    key: `${first.agent}\u0000${email ?? group[0].from ?? ''}\u0000${first.org ?? first.provider ?? first.workspace ?? ''}`,
+    agent: first.agent,
+    name: aiName(first.agent),
+    email,
+    from: email || first.org || first.provider || first.workspace ? null : group[0].from ?? '이 컴퓨터',
+    plan,
+    system: group.some(({ account }) => account.system),
+    used: [...usedOn.values()].sort((a, b) => Number(b.here) - Number(a.here) || a.computer.localeCompare(b.computer)),
+    local: pick?.account.id ? { id: pick.account.id, needsSignIn: pick.account.needsSignIn } : null,
+    askable: away.filter(({ account }) => !account.active && !account.needsSignIn && (account.email || account.system)).map(({ from, account }) => ({ computer: String(from), account })),
+    only: [...new Set(away.map(({ from }) => String(from)))],
+    usage,
+    meters: list,
+    note: stale && best.remote ? remoteNote(best.remote, now) : age,
+    old: stale || age !== '',
+    reason,
+    color: groupColor(first.agent, email ?? `@${group[0].from ?? ''}`)
   }
-  cards.sort(
-    (a, b) =>
-      rank(a.usage.agent) - rank(b.usage.agent) ||
-      a.usage.agent.localeCompare(b.usage.agent) ||
-      // 계정을 아는 칸 먼저, 모르는 칸(받은 컴퓨터)은 뒤에
-      Number(a.account === null) - Number(b.account === null) ||
-      (a.account ?? a.from ?? '').localeCompare(b.account ?? b.from ?? '')
+}
+
+/** @param {AccountCard} a @param {AccountCard} b */
+function cardOrder(a, b) {
+  const tier = (/** @type {AccountCard} */ card) => (card.used.some(({ here }) => here) ? 0 : card.used.length ? 1 : 2)
+  return (
+    agentRank(a.agent) - agentRank(b.agent) ||
+    a.agent.localeCompare(b.agent) ||
+    tier(a) - tier(b) ||
+    (a.email ?? '').toLowerCase().localeCompare((b.email ?? '').toLowerCase())
   )
-  return { cards, missing }
+}
+
+/**
+ * 계정 전환 확인 줄의 경고(0.9.15). 지금 기간의 사용률이 기준 이상인 제한이 있으면 그 글, 없으면 null.
+ * 풀리는 시각이 지난 기간은 보지 않는다
+ * @param {AccountCard} card @param {number} warn @param {number} now
+ */
+export function switchWarning({ usage }, warn, now) {
+  const over = (usage?.limits ?? []).filter(({ window }) => window && window.used >= warn && (window.resetsAt === null || window.resetsAt > now))
+  if (!over.length) return null
+  const worst = over.reduce((a, b) => (/** @type {UsageWindow} */ (b.window).used > /** @type {UsageWindow} */ (a.window).used ? b : a))
+  const used = Math.round(/** @type {UsageWindow} */ (worst.window).used)
+  return `⚠ ${worst.name} ${used}% 사용으로 경고 기준(${warn}%) 이상입니다. 계정 자동 전환이 켜져 있으면 곧 다른 계정으로 다시 바뀔 수 있습니다.`
+}
+
+/** 확인 줄에 적을 계정 이름 @param {Pick<AccountCard, 'email' | 'system'>} card */
+export function accountLabel({ email, system }) {
+  return system ? `${email ?? '이메일 모름'}(시스템 기본)` : email ?? '이메일 모름'
 }
 
 /**

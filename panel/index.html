@@ -11,7 +11,7 @@
   <body>
     <!-- 0.9.0 오른쪽 위 이름·버전·업데이트 상태(appbar.js). 탭과 상관없이 늘 보인다 -->
     <div id="app-bar" class="app-bar"></div>
-    <!-- 탭 줄은 office/panel.js가 그린다. 작업 현황은 #board-root, 사무실 관리 탭은 #office-root -->
+    <!-- 탭 줄은 office/panel.js가 그린다. 작업 현황은 #board-root, AI 사용량(0.9.15)은 #usage-root, 사무실 관리 탭은 #office-root -->
     <nav id="tabs" role="tablist" aria-label="OrcaBoard"></nav>
     <div id="board-root">
       <!-- 갱신할 때 초점과 열린 선택 칸이 유지되도록 조작 단추는 다시 그리지 않는다. -->
@@ -33,7 +33,6 @@
       <button id="hidden-asking" type="button" hidden></button>
       <main id="board" hidden>
         <section id="summary"></section>
-        <section id="usage" aria-label="AI별 남은 사용량" hidden></section>
         <section id="asking"></section>
         <section id="rest"></section>
         <section>
@@ -49,6 +48,17 @@
           <div id="done" hidden></div>
         </section>
       </main>
+    </div>
+    <!-- 0.9.15 AI 사용량 탭. 계정 칸과 확인 줄은 panel.js가 그린다. 새로고침 단추는 다시 그리지 않는다 -->
+    <div id="usage-root" hidden>
+      <header>
+        <div class="refresh">
+          <span id="usage-read-at" class="muted">아직 읽지 않음</span>
+          <button id="usage-refresh" type="button">새로고침</button>
+        </div>
+      </header>
+      <p id="usage-status" role="status"></p>
+      <section id="usage" aria-label="AI별 남은 사용량"></section>
     </div>
     <div id="office-root" hidden>
       <div id="result" role="status" hidden></div>

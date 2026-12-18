@@ -198,8 +198,44 @@ export type Usage = {
   account: string | null
 }
 
-/** 이 컴퓨터에서 쓰는 AI들의 사용량. failed는 명령 자체가 실패했다는 뜻이다 */
-export type UsageReport = { failed: boolean; ais: Usage[] }
+/**
+ * 0.9.15 한 컴퓨터의 Orca에 등록된 AI 계정 하나(쓰지 않는 계정과 시스템 기본 계정 포함). 이메일과 원본 계정 id는 연결된 컴퓨터와 주고받는다
+ */
+export type AiAccount = {
+  /** claude 또는 codex */
+  agent: string
+  /** 이 컴퓨터의 `orca account select --account` 값. 시스템 기본이면 'system'. 다른 컴퓨터에서 받은 값은 null(보내지 않음) */
+  id: string | null
+  email: string | null
+  /** Orca가 계정을 구분하는 원본 id. Claude는 organizationUuid(org), Codex는 providerAccountId(provider)·workspaceAccountId(workspace) */
+  org: string | null
+  provider: string | null
+  workspace: string | null
+  /** Codex 작업 공간 이름(Team, Personal 등). 모르면 null */
+  plan: string | null
+  /** 그 AI의 시스템 기본 로그인 */
+  system: boolean
+  /** 그 컴퓨터에서 새로 시작하는 그 AI가 쓰는 계정 */
+  active: boolean
+  /** 다시 로그인해야 씀 */
+  needsSignIn: boolean
+  /** 그 계정의 사용량. Orca가 값을 받지 못했으면 null */
+  usage: Pick<Usage, 'updatedAt' | 'failed' | 'limits' | 'extra'> | null
+}
+
+/**
+ * 이 컴퓨터에서 쓰는 AI들의 사용량. failed는 명령 자체가 실패했다는 뜻이다.
+ * accounts는 0.9.15부터 있다. 그보다 옛 판 컴퓨터에서 받은 값에는 없다
+ */
+export type UsageReport = { failed: boolean; ais: Usage[]; accounts?: AiAccount[] }
+
+/** 0.9.15 계정 전환 확인 줄에 쓰는 값 */
+export type AccountTargets = {
+  /** 고른 계정의 사용률이 이 값(%) 이상이면 되돌아갈 수 있다고 경고한다(설정 switchWarn) */
+  warn: number
+  /** 연결된 컴퓨터마다 전환을 부탁할 수 있는 봇. 이름순 */
+  bots: { computer: string; bots: { id: string; name: string }[] }[]
+}
 
 /** 0.9.2 연결된 컴퓨터 하나의 사용량. 그 컴퓨터의 보드가 남긴 기록에서 읽는다(src/remoteusage.ts) */
 export type RemoteUsage = {
@@ -320,6 +356,15 @@ declare module 'orca' {
     'usage.read': { input: null; output: UsageReport }
     /** 0.9.2 연결된 컴퓨터마다 그 컴퓨터가 남긴 사용량 */
     'usage.remote': { input: null; output: RemoteUsage[] }
+    /** 0.9.15 AI 사용량 탭의 계정 전환 확인 줄: 경고 기준과 다른 컴퓨터마다 부탁할 봇 */
+    'account.targets': { input: null; output: AccountTargets }
+    /** 0.9.15 이 컴퓨터에서 새로 시작하는 그 AI의 계정을 바꾸고(`orca account select`) 사용량을 다시 읽는다. 실패하면 까닭을 던진다 */
+    'account.select': { input: { agent: string; id: string }; output: UsageReport }
+    /** 0.9.15 다른 컴퓨터의 봇에게 그 컴퓨터의 계정을 바꿔 달라고 부탁한다. 바꾸지는 않는다 */
+    'account.ask': {
+      input: { computer: string; botId: string; account: Pick<AiAccount, 'agent' | 'email' | 'org' | 'provider' | 'workspace' | 'system'> }
+      output: { queued: boolean }
+    }
     /** 작업의 요약과 타임라인. 마지막으로 읽은 현황이 오래됐으면 현황부터 다시 읽는다 */
     'task.read': { input: { id: string }; output: TaskDetail }
     /** 대화 기록 파일을 훑으므로 대시보드를 열 때와 누를 때만 부른다 */

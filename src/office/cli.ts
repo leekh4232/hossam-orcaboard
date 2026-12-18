@@ -31,7 +31,7 @@ const READ_ONLY_EXACT = new Set(['bot tools', 'google status', 'mcp list', 'stat
 /** 기록을 남기고 되돌릴 수 있는 쓰기 명령 */
 export const WRITE_COMMANDS = ['repo hide', 'repo unhide', 'plugin open'] as const
 
-export type Purpose = 'avatar' | 'unregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory' | 'cleanup' | 'open-bot' | 'tools'
+export type Purpose = 'avatar' | 'unregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory' | 'cleanup' | 'open-bot' | 'tools' | 'account'
 
 /**
  * 정해진 적용 경로에서만 여는 쓰기 명령과, 그 경로에서 받는 인자.
@@ -56,7 +56,9 @@ export const GUARDED_COMMANDS: Record<string, { purposes: Purpose[]; flags: stri
   // 0.5.0 「Orca에서 열기」(옛 「상세 설정」): 봇 대화 목록을 읽고 Home 대화 탭을 앞에 띄움(Orca에 봇 설정만 여는 주소가 없어 봇 화면을 엶)
   'bot chats': { purposes: ['open-bot'], flags: ['--bot', '--focus'] },
   // 0.9.1 원격 봇 그림, 0.9.2 원격 사용량: 이 플러그인 자신의 기록만 읽음(다른 플러그인 key는 막음, 아래 ownPluginKey). 용도 이름은 avatar 그대로임
-  'plugin logs': { purposes: ['avatar'], flags: ['--environment'] }
+  'plugin logs': { purposes: ['avatar'], flags: ['--environment'] },
+  // 0.9.15 AI 사용량 탭의 「바꾸기」: 이 컴퓨터에서 새로 시작하는 그 AI의 계정만 바꿈(--environment는 받지 않음, CLI도 거절함)
+  'account select': { purposes: ['account'], flags: ['--agent', '--account'] }
 }
 
 /** 0.9.1 `plugin logs`로 읽어도 되는 key(실행 중인 자기 설치의 것). 정하기 전이면 막는다 */
@@ -75,7 +77,8 @@ const PURPOSE_LABEL: Record<string, string> = {
   'orchestration worker-release': '워커 정리',
   'worktree set': '워커 정리',
   'bot chats': '봇 화면 열기',
-  'plugin logs': '원격 봇 그림·사용량 읽기'
+  'plugin logs': '원격 봇 그림·사용량 읽기',
+  'account select': 'AI 사용량 탭의 계정 바꾸기'
 }
 
 /** 봇 상세의 도구 더하기·빼기(bot tools add|rm). 읽기 명령 bot tools 뒤에 붙는 하위 명령이라 따로 본다 */

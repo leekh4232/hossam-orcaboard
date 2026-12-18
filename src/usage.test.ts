@@ -1,4 +1,5 @@
 import { assert, test } from 'orca/testing'
+import type { Usage } from './protocol'
 import { accountOf, createUsageReader } from './usage'
 
 const READ = new Date(2026, 11, 14, 20, 40).getTime()
@@ -7,7 +8,7 @@ const RESET = new Date(2026, 11, 15, 0, 9, 59, 533).getTime()
 /** `orca account list`의 모양. 화면에 보내면 안 되는 값도 함께 넣는다 */
 function accounts(claude: Record<string, unknown> | null) {
   return {
-    claude: { accounts: [{ id: 'secret-id', email: 'user@example.com', organizationUuid: 'secret-org' }] },
+    claude: { accounts: [{ id: 'acc-1', email: 'user@example.com', organizationUuid: 'org-1', home: '/secret/home' }], activeAccountId: 'acc-1' },
     rateLimits: {
       claude: claude && {
         provider: 'claude',
@@ -20,13 +21,13 @@ function accounts(claude: Record<string, unknown> | null) {
         error: null,
         status: 'ok',
         planType: 'secret',
-        usageMetadata: { readingAccount: { accountId: 'secret-id' } },
+        usageMetadata: { readingAccount: { accountId: 'acc-1' } },
         ...claude
       }
     }
   }
 }
-const USAGE = {
+const USAGE: Usage = {
   agent: 'claude',
   updatedAt: READ,
   failed: false,
@@ -45,12 +46,27 @@ const CODEX = {
   updatedAt: READ,
   error: null,
   status: 'ok',
-  usageMetadata: { readingAccount: { accountId: 'secret-id' } }
+  usageMetadata: { readingAccount: { accountId: 'acc-1' } }
 }
-const report = (...ais: unknown[]) => ({ failed: false, ais })
+/** 0.9.15 fixture의 Claude 계정 한 줄(사용량은 그 AI의 지금 값) */
+const ACCOUNT = (usage: unknown) => ({
+  agent: 'claude',
+  id: 'acc-1',
+  email: 'user@example.com',
+  org: 'org-1',
+  provider: null,
+  workspace: null,
+  plan: null,
+  system: false,
+  active: true,
+  needsSignIn: false,
+  usage
+})
+const numbers = ({ updatedAt, failed, limits, extra }: Usage) => ({ updatedAt, failed, limits, extra })
+const report = (...ais: Usage[]) => ({ failed: false, ais, accounts: ais.filter((one) => one.agent === 'claude').map((one) => ACCOUNT(numbers(one))) })
 
-// 0.9.0: 숫자를 읽은 계정의 이메일은 보낸다(주인 요청). 계정 id·조직·요금제 같은 다른 값은 여전히 보내지 않는다
-test('필요한 숫자와 그 숫자를 읽은 계정의 이메일만 보낸다', async () => {
+// 0.9.0: 숫자를 읽은 계정의 이메일은 보낸다(주인 요청). 0.9.15: 계정 목록의 이메일·원본 계정 id도 보낸다(주인 결정). 요금제·계정 홈·오류 글은 보내지 않는다
+test('필요한 숫자와 계정의 이메일·원본 id만 보낸다', async () => {
   const calls: string[] = []
   const usage = await createUsageReader(async (args) => {
     calls.push(args.join(' '))
@@ -76,8 +92,8 @@ test('여러 AI를 따로 보내고, 한 AI에 없는 기간은 그 칸만 비�
     ...answer,
     rateLimits: { ...answer.rateLimits, codex: CODEX, gemini: { session: null, status: 'unavailable' } }
   }))()
-  const claude = { ...USAGE, limits: [...USAGE.limits, { name: 'Fable 주간', kind: 'model', window: { used: 21, resetsAt: null } }] }
-  const codex = {
+  const claude: Usage = { ...USAGE, limits: [...USAGE.limits, { name: 'Fable 주간', kind: 'model', window: { used: 21, resetsAt: null } }] }
+  const codex: Usage = {
     agent: 'codex',
     updatedAt: READ,
     failed: false,
@@ -100,7 +116,8 @@ test('쓰지 않는 AI는 보내지 않고, 아무 AI도 없으면 빈 목록이
     { ...none, status: 'fetching', updatedAt: 0 },
     { ...none, status: 'error', usageMetadata: { failureKind: 'missing-credentials' } }
   ]) {
-    assert.deepEqual(await createUsageReader(async () => accounts(claude))(), report())
+    // 계정은 그대로 보이되 값이 없다
+    assert.deepEqual(await createUsageReader(async () => accounts(claude))(), { ...report(), accounts: [ACCOUNT(null)] })
   }
 })
 
@@ -116,17 +133,18 @@ test('명령이 실패하면 마지막 값을 실패와 함께 보낸다', async
     throw new Error('secret')
   }
   const read = createUsageReader(async () => answer())
-  assert.deepEqual(await read(), { failed: true, ais: [] })
+  assert.deepEqual(await read(), { failed: true, ais: [], accounts: [] })
   const fail = answer
   answer = () => accounts({})
   await read()
   answer = fail
-  assert.deepEqual(await read(), { failed: true, ais: [{ ...USAGE, failed: true }] })
-  // 쓰는 AI가 없는 컴퓨터로 알고 있으면 실패해도 빈 목록이다.
+  const kept = { ...USAGE, failed: true }
+  assert.deepEqual(await read(), { failed: true, ais: [kept], accounts: [ACCOUNT(numbers(kept))] })
+  // 쓰는 AI가 없는 컴퓨터로 알고 있으면 실패해도 빈 목록이다. 계정은 값 없이 남는다
   answer = () => accounts(null)
   await read()
   answer = fail
-  assert.deepEqual(await read(), { failed: true, ais: [] })
+  assert.deepEqual(await read(), { failed: true, ais: [], accounts: [ACCOUNT(null)] })
 })
 
 // 0.9.0 사용량 옆 계정. 실제 이메일 대신 예시 주소만 쓴다
@@ -160,4 +178,55 @@ test('계정: 숫자를 읽은 계정이 먼저이고, 없으면 실행 환경�
   // 아무것도 모르면 비움
   assert.equal(accountOf({ rateLimits: { gemini: { status: 'ok' } } }, 'gemini'), null)
   assert.equal(accountOf({ claude: { accounts: [] } }, 'claude'), null)
+})
+
+// 0.9.15 쓰지 않는 계정과 시스템 기본 계정. 예시 주소와 지어낸 id만 쓴다
+test('계정 목록: 쓰지 않는 계정의 값과 시스템 기본 계정의 이메일도 읽는다', async () => {
+  const limit = (used: number) => ({ status: 'ok', updatedAt: READ, weekly: { usedPercent: used, resetsAt: null } })
+  const answer = {
+    claude: {
+      accounts: [
+        { id: 'c1', email: 'team@example.com', organizationUuid: 'org-a' },
+        { id: 'c2', email: 'spare@example.com', organizationUuid: 'org-b', needsSignIn: true },
+        { id: 'c3', email: 'lab@example.com', organizationUuid: null }
+      ],
+      activeAccountId: 'c1',
+      systemDefaultEmail: 'me@example.com',
+      systemDefaultOrganizationUuid: 'org-s'
+    },
+    codex: {
+      accounts: [{ id: 'x1', email: 'work@example.com', providerAccountId: 'p-1', workspaceAccountId: 'w-1', workspaceLabel: 'Team' }],
+      activeAccountId: null,
+      systemDefault: { email: 'me@example.com', providerAccountId: 'p-2', workspaceAccountId: null, workspaceLabel: 'Personal (Pro)' }
+    },
+    rateLimits: {
+      claude: { ...limit(40), usageMetadata: { readingAccount: { accountId: 'c1' } } },
+      // 고른 계정이 없으므로(null) Codex는 시스템 기본을 쓴다
+      codex: { ...limit(20), usageMetadata: { readingAccount: { accountId: null } } },
+      inactiveClaudeAccounts: [
+        { accountId: 'c2', rateLimits: limit(97), updatedAt: READ, isFetching: false },
+        { accountId: 'c3', rateLimits: null, updatedAt: 0, isFetching: true }
+      ],
+      inactiveCodexAccounts: [{ accountId: 'x1', rateLimits: limit(5), updatedAt: READ, isFetching: false }]
+    }
+  }
+  const { accounts: list } = await createUsageReader(async () => answer)()
+  const brief = (list ?? []).map(({ agent, id, email, org, provider, workspace, plan, system, active, needsSignIn, usage }) => [
+    agent, id, email, org, provider, workspace, plan, system, active, needsSignIn, usage?.limits.find(({ kind }) => kind === 'weekly')?.window?.used ?? null
+  ])
+  assert.deepEqual(brief, [
+    ['claude', 'c1', 'team@example.com', 'org-a', null, null, null, false, true, false, 40],
+    ['claude', 'c2', 'spare@example.com', 'org-b', null, null, null, false, false, true, 97],
+    ['claude', 'c3', 'lab@example.com', null, null, null, null, false, false, false, null],
+    ['claude', 'system', 'me@example.com', 'org-s', null, null, null, true, false, false, null],
+    ['codex', 'x1', 'work@example.com', null, 'p-1', 'w-1', 'Team', false, false, false, 5],
+    ['codex', 'system', 'me@example.com', null, 'p-2', null, 'Personal (Pro)', true, true, false, 20]
+  ])
+})
+
+test('계정 목록: 이메일을 모르는 시스템 기본 계정은 쓸 때만 넣고, Orca가 계정 칸을 주지 않은 AI는 넣지 않는다', async () => {
+  const read = (claude: Record<string, unknown>) => createUsageReader(async () => ({ claude, rateLimits: {} }))()
+  assert.deepEqual((await read({ accounts: [], activeAccountId: null })).accounts?.map(({ id, email, active }) => [id, email, active]), [['system', null, true]])
+  assert.deepEqual((await read({ accounts: [{ id: 'c1', email: 'a@example.com' }], activeAccountId: 'c1' })).accounts?.map(({ id }) => id), ['c1'])
+  assert.deepEqual((await createUsageReader(async () => ({ rateLimits: { codex: { status: 'ok' } } }))()).accounts, [])
 })

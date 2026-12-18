@@ -5,7 +5,9 @@
 //   토큰과 인증 정보는 담지 않는다. 기록은 Orca 메모리에만 있고(최근 200줄) 연결된 컴퓨터의 Orca만 읽는다
 // - 그림 줄이 200줄 밖으로 밀려나지 않게 값이 바뀌어도 10분에 한 번을 넘겨 남기지 않고, 바뀌지 않으면 30분마다 한 번만 다시 남긴다
 // - 원격에서 온 값은 믿지 않는다. 형식·범위·길이를 검사하고 걸리면 그 줄을 버린다
-import type { RemoteUsage, Usage, UsageLimit, UsageReport } from './protocol'
+// - 0.9.15 줄에 accounts(그 컴퓨터에 등록된 계정마다 이메일, 원본 계정 id, 쓰는지, 사용량)를 더한다. 이 컴퓨터의 계정 id(select 값)는 담지 않는다.
+//   옛 판은 모르는 키를 건너뛰고 ais만 읽는다. accounts가 틀리면 그것만 버리고 ais는 쓴다. 줄이 길면 쓰지 않는 계정의 사용량부터 뺀다
+import type { AiAccount, RemoteUsage, Usage, UsageLimit, UsageReport } from './protocol'
 
 export const USAGE_TAG = 'orcaboard-usage/1 '
 const MAX_LINE = 8000
@@ -16,7 +18,7 @@ export const USAGE_BEAT_MS = 30 * 60_000
 /** 받는 쪽: 남긴 지 이보다 오래된 값은 모름으로 보인다(다시 남기는 간격 30분 + 여유) */
 export const USAGE_STALE_MS = 45 * 60_000
 
-export type Sent = { at: number; ais: Usage[] }
+export type Sent = { at: number; ais: Usage[]; accounts?: AiAccount[] }
 
 const AGENT = /^[a-z][a-z0-9-]{0,19}$/
 const KINDS = ['session', 'weekly', 'model', 'monthly']
@@ -38,10 +40,9 @@ function limitOf(value: unknown): UsageLimit | null {
   return { name, kind: kind as UsageLimit['kind'], window: { used, resetsAt: resetsAt as number | null } }
 }
 
-function usageOf(value: unknown): Usage | null {
-  if (!value || typeof value !== 'object') return null
-  const { agent, updatedAt, failed, limits, extra, account } = value as Record<string, unknown>
-  if (typeof agent !== 'string' || !AGENT.test(agent)) return null
+/** 사용량의 숫자 부분(Usage와 AiAccount.usage가 같이 씀) */
+function numbersOf(value: Record<string, unknown>): Pick<Usage, 'updatedAt' | 'failed' | 'limits' | 'extra'> | null {
+  const { updatedAt, failed, limits, extra } = value
   if (!numOrNull(updatedAt) || typeof failed !== 'boolean') return null
   if (!Array.isArray(limits) || limits.length > 12) return null
   const parsed = limits.map(limitOf)
@@ -53,24 +54,71 @@ function usageOf(value: unknown): Usage | null {
     if (!numOrNull(spent) || !numOrNull(limit) || typeof currency !== 'string' || !CURRENCY.test(currency)) return null
     extraOut = { spent: spent as number | null, limit: limit as number | null, currency }
   }
-  if (account !== null && (typeof account !== 'string' || account.length > 254 || !SAFE.test(account))) return null
-  return { agent, updatedAt: updatedAt as number | null, failed, limits: parsed as UsageLimit[], extra: extraOut, account: account as string | null }
+  return { updatedAt: updatedAt as number | null, failed, limits: parsed as UsageLimit[], extra: extraOut }
 }
 
-/** 남길 값만 골라 담는다(받는 쪽 검사와 같은 모양). 사용률은 정수로 줄여 작은 흔들림에 줄이 늘지 않게 한다 */
-function sendable(usage: Usage): Usage {
+const safeText = (value: unknown, max: number): value is string | null =>
+  value === null || (typeof value === 'string' && value.length > 0 && value.length <= max && SAFE.test(value))
+
+function usageOf(value: unknown): Usage | null {
+  if (!value || typeof value !== 'object') return null
+  const { agent, account } = value as Record<string, unknown>
+  if (typeof agent !== 'string' || !AGENT.test(agent)) return null
+  const numbers = numbersOf(value as Record<string, unknown>)
+  if (!numbers || !safeText(account, 254)) return null
+  return { agent, ...numbers, account }
+}
+
+/** 0.9.15 받은 계정 하나. id는 받지 않는다(늘 null) */
+function accountOf(value: unknown): AiAccount | null {
+  if (!value || typeof value !== 'object') return null
+  const { agent, email, org, provider, workspace, plan, system, active, needsSignIn, usage } = value as Record<string, unknown>
+  if (typeof agent !== 'string' || !AGENT.test(agent)) return null
+  if (!safeText(email, 254) || !safeText(org, 80) || !safeText(provider, 80) || !safeText(workspace, 80)) return null
+  // 작업 공간 이름은 빈칸을 쓸 수 있다(Personal (Pro) 등)
+  if (plan !== null && (typeof plan !== 'string' || plan.length === 0 || plan.length > 40 || /[<>"'&\\]/.test(plan))) return null
+  if (typeof system !== 'boolean' || typeof active !== 'boolean' || typeof needsSignIn !== 'boolean') return null
+  const numbers = usage === null ? null : usage && typeof usage === 'object' ? numbersOf(usage as Record<string, unknown>) : null
+  if (usage !== null && !numbers) return null
+  return { agent, id: null, email, org, provider, workspace, plan, system, active, needsSignIn, usage: numbers }
+}
+
+/** 남길 숫자만 골라 담는다(받는 쪽 검사와 같은 모양). 사용률은 정수로 줄여 작은 흔들림에 줄이 늘지 않게 한다 */
+function sendableNumbers(usage: Pick<Usage, 'updatedAt' | 'failed' | 'limits' | 'extra'>): Pick<Usage, 'updatedAt' | 'failed' | 'limits' | 'extra'> {
   return {
-    agent: usage.agent,
     updatedAt: usage.updatedAt,
     failed: usage.failed,
     limits: usage.limits.map(({ name, kind, window }) => ({ name, kind, window: window ? { used: Math.round(window.used), resetsAt: window.resetsAt } : null })),
-    extra: usage.extra ? { spent: usage.extra.spent, limit: usage.extra.limit, currency: usage.extra.currency } : null,
-    account: usage.account
+    extra: usage.extra ? { spent: usage.extra.spent, limit: usage.extra.limit, currency: usage.extra.currency } : null
   }
 }
 
+function sendable(usage: Usage): Usage {
+  return { agent: usage.agent, ...sendableNumbers(usage), account: usage.account }
+}
+
+/** 이 컴퓨터의 계정 id(select 값)는 빼고 담는다 */
+function sendableAccount(one: AiAccount): AiAccount {
+  const { agent, email, org, provider, workspace, plan, system, active, needsSignIn, usage } = one
+  return { agent, id: null, email, org, provider, workspace, plan, system, active, needsSignIn, usage: usage && sendableNumbers(usage) }
+}
+
 export function usageLineOf(sent: Sent): string {
-  return USAGE_TAG + JSON.stringify({ at: sent.at, ais: sent.ais })
+  return USAGE_TAG + JSON.stringify(sent.accounts ? { at: sent.at, ais: sent.ais, accounts: sent.accounts } : { at: sent.at, ais: sent.ais })
+}
+
+/** 길이 안에 드는 줄. 넘으면 쓰지 않는 계정의 사용량을 빼고, 그래도 넘으면 계정 목록을 뺀다(옛 판과 같은 줄). 다 넘으면 null */
+function fittedLine(sent: Sent): string | null {
+  const tries: Sent[] = [sent]
+  if (sent.accounts) {
+    tries.push({ ...sent, accounts: sent.accounts.map((one) => (one.active ? one : { ...one, usage: null })) })
+    tries.push({ at: sent.at, ais: sent.ais })
+  }
+  for (const one of tries) {
+    const line = usageLineOf(one)
+    if (line.length <= MAX_LINE) return line
+  }
+  return null
 }
 
 /** 기록 한 줄을 검사해 꺼낸다. 형식이 틀리면 null */
@@ -83,11 +131,17 @@ export function parseUsageLine(line: unknown): Sent | null {
     return null
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const { at, ais } = value as Record<string, unknown>
+  const { at, ais, accounts } = value as Record<string, unknown>
   if (!num(at, 1) || !Array.isArray(ais) || ais.length > 8) return null
   const parsed = ais.map(usageOf)
   if (parsed.some((one) => one === null)) return null
-  return { at, ais: parsed as Usage[] }
+  const sent: Sent = { at, ais: parsed as Usage[] }
+  // 계정 목록이 틀리면 그것만 버리고 옛 판처럼 ais만 쓴다
+  if (Array.isArray(accounts) && accounts.length <= 24) {
+    const list = accounts.map(accountOf)
+    if (!list.some((one) => one === null)) sent.accounts = list as AiAccount[]
+  }
+  return sent
 }
 
 /** 기록 줄들({line})에서 마지막으로 맞는 사용량 줄 */
@@ -99,7 +153,11 @@ export function lastUsage(lines: unknown): Sent | null {
 }
 
 /** 바뀌었는지 견줄 값. Orca가 값을 받은 시각만 바뀐 것은 바뀐 것으로 치지 않는다 */
-const contentOf = (ais: Usage[]) => JSON.stringify(ais.map((one) => ({ ...one, updatedAt: null })))
+const contentOf = ({ ais, accounts }: Pick<Sent, 'ais' | 'accounts'>) =>
+  JSON.stringify([
+    ais.map((one) => ({ ...one, updatedAt: null })),
+    accounts?.map((one) => ({ ...one, usage: one.usage && { ...one.usage, updatedAt: null } })) ?? null
+  ])
 
 // ── 남기는 쪽 ─────────────────────────────────────────────
 
@@ -120,7 +178,7 @@ export function createUsagePublisher(deps: {
       if (full) {
         try {
           const own = lastUsage((await deps.ownLines()).map((line) => ({ line })))
-          last = own ? { content: contentOf(own.ais), at: own.at } : null
+          last = own ? { content: contentOf(own), at: own.at } : null
         } catch {
           // 자기 기록을 읽지 못하면 이번 실행에서 남긴 것을 그대로 믿는다
         }
@@ -129,15 +187,16 @@ export function createUsagePublisher(deps: {
       // 한 번도 읽지 못했으면 남기지 않는다(받는 쪽은 모름으로 보임)
       if (report.ais.length === 0) return false
       const ais = report.ais.map(sendable)
-      const content = contentOf(ais)
+      const accounts = report.accounts?.map(sendableAccount)
+      const content = contentOf({ ais, accounts })
       const now = deps.now()
       if (last) {
         const since = now - last.at
         if (since < USAGE_MIN_MS) return false
         if (content === last.content && since < USAGE_BEAT_MS) return false
       }
-      const line = usageLineOf({ at: now, ais })
-      if (line.length > MAX_LINE) return false
+      const line = fittedLine({ at: now, ais, accounts })
+      if (!line) return false
       deps.log(line)
       last = { content, at: now }
       return true
@@ -176,7 +235,8 @@ export function createRemoteUsage(deps: {
         const got = kept.get(on)
         if (!got) return { computer, state: ok ? 'none' : 'offline', at: null, report: null }
         const stale = deps.now() - got.at > USAGE_STALE_MS
-        return { computer, state: !ok ? 'offline' : stale ? 'stale' : 'ok', at: got.at, report: { failed: !ok || stale, ais: got.ais } }
+        const report: UsageReport = { failed: !ok || stale, ais: got.ais, ...(got.accounts ? { accounts: got.accounts } : {}) }
+        return { computer, state: !ok ? 'offline' : stale ? 'stale' : 'ok', at: got.at, report }
       })
     )
   }
