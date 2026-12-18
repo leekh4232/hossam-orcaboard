@@ -249,6 +249,38 @@ nav#tabs button[aria-selected='true'] {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* 맡은 일: 열린 항목 수와 항목마다 한 줄(제목 · 진행률). 줄바꿈하지 않고 긴 제목은 말줄임 */
+#office-root .card .work {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-self: stretch;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--orca-border);
+  font-size: 12px;
+  text-align: left;
+}
+#office-root .card .work-count {
+  color: var(--orca-muted-foreground);
+}
+#office-root .card .work-row {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+#office-root .card .work-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#office-root .card .work-percent {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--orca-muted-foreground);
+}
 #office-root .avatar {
   display: inline-flex;
   align-items: center;

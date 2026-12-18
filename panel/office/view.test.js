@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { BOT_LOADS, BOT_STATES, ORG_SORTS, botLoads, botStates, orgSortOf, sortBots, afterSave, agoText, changedLabels, draftOf, editOf, memoryLines, restoreDraft, splitSoul, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, orNull, projectGuard, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle, workerCount } from './view.js'
+import { BOT_LOADS, BOT_STATES, ORG_SORTS, botLoads, botStates, botWork, orgSortOf, sortBots, afterSave, agoText, changedLabels, draftOf, editOf, memoryLines, restoreDraft, splitSoul, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, orNull, projectGuard, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle, workerCount } from './view.js'
 
 const CATALOG = {
   agents: {
@@ -160,6 +160,44 @@ test('봇 카드 라벨: 일하는 워커가 있으면 바쁨, 진행 중 항목
   assert.equal(loads.has('m1'), false)
   // 작업 현황을 읽지 못했으면 아무 봇에도 라벨이 없다
   assert.equal(botLoads(null, SORT_BOTS).size, 0)
+})
+
+test('봇 카드 맡은 일: 열린 항목 제목과 진행률, 단계가 없으면 null, 대표 카드는 펼쳐 각 봇에 넣음, 읽지 못하면 넣지 않음', () => {
+  const step = (state) => ({ name: '단계', state, estimate: null })
+  const board = {
+    open: [
+      { title: '로그인 화면 고치기', status: 'in_progress', labels: { botId: 'l2' }, steps: [step('done'), step('now'), step('left')] },
+      { title: '문서 정리', status: 'planned', labels: { botId: 'l2' }, steps: [] },
+      { title: '주인 확인', status: 'needs_you', labels: { botId: null }, steps: [] },
+      // 대표 카드: 대표 항목은 l1, 묶인 실행 항목은 r1(닫힌 것은 뺌). rep 카드는 대표 카드 안에서 세므로 뺌
+      {
+        title: '새 기능 지시',
+        status: 'in_progress',
+        ownStatus: 'waiting',
+        labels: { botId: 'l1' },
+        steps: [step('done'), step('done')],
+        members: [
+          { closedAt: null, task: { title: '새 기능 만들기', status: 'in_progress', labels: { botId: 'r1' }, steps: [step('done'), step('done')] } },
+          { closedAt: 1, task: { title: '끝난 일', status: 'in_progress', labels: { botId: 'r1' }, steps: [] } }
+        ]
+      },
+      { title: '새 기능 만들기', status: 'needs_you', rep: 'x', labels: { botId: 'r1' }, steps: [] },
+      { title: '맥 일', status: 'in_progress', labels: { botId: 'm1' }, steps: [] }
+    ],
+    offline: [{ name: '맥' }]
+  }
+  const work = botWork(board, SORT_BOTS)
+  assert.deepEqual(work.get('l2'), [
+    { title: '로그인 화면 고치기', percent: 33 },
+    { title: '문서 정리', percent: null }
+  ])
+  assert.deepEqual(work.get('l1'), [{ title: '새 기능 지시', percent: 100 }])
+  assert.deepEqual(work.get('r1'), [{ title: '새 기능 만들기', percent: 100 }])
+  // 열린 항목이 없는 봇은 빈 목록(개수 0개)
+  assert.deepEqual(work.get('l3'), [])
+  // 연결되지 않은 컴퓨터의 봇과 작업 현황을 읽지 못했을 때는 넣지 않음
+  assert.equal(work.has('m1'), false)
+  assert.equal(botWork(null, SORT_BOTS).size, 0)
 })
 
 test('정렬: 고르지 않았거나 기존 순서·모르는 값은 이름 ↑, 0.9.4까지 저장된 팀순·이름순·직책순은 이름 ↑, 작업 상태순은 작업 상태 ↑', () => {

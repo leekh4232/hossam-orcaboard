@@ -11,6 +11,7 @@ import {
   memoryLines,
   restoreDraft,
   botLoads,
+  botWork,
   BOT_LOADS,
   botStates,
   BOT_STATES,
@@ -364,6 +365,7 @@ function orgList() {
   const org = state.org
   if (!org) return el('p', { class: 'muted' }, '읽는 중')
   const loads = botLoads(state.board, org.bots)
+  const work = botWork(state.board, org.bots)
   // 작업 상태 정렬일 때만 0.9.4의 작업 상태 배지(작업 중·답 대기 …)를 함께 보임
   const states = state.orgSort.startsWith('load') ? botStates(state.board, org.bots) : null
   return el(
@@ -382,11 +384,24 @@ function orgList() {
           el('span', { class: 'name' }, b.paused ? `${b.name} (멈춤)` : b.name),
           el('span', { class: 'badges' }, b.role ? el('span', { class: 'badge' }, roleText(b.role)) : null, states ? el('span', { class: `badge state-${states.get(b.id)}` }, stateText(states.get(b.id))) : null),
           b.purpose ? el('span', { class: 'purpose' }, b.purpose) : null,
-          el('span', { class: 'small muted' }, modelLine(b))
+          el('span', { class: 'small muted' }, modelLine(b)),
+          work.has(b.id) ? workList(work.get(b.id)) : null
         )
       )
     ),
     el('p', {}, button(`자동화 ${org.automations.length}개 ›`, () => go('autos'), { class: 'link' }))
+  )
+}
+
+/** 봇 카드 아래 맡은 일: 개수와 항목마다 한 줄(제목 · 진행률). 긴 제목은 말줄임, 전체 제목은 마우스를 올리면 보임 */
+function workList(tasks) {
+  return el(
+    'span',
+    { class: 'work' },
+    el('span', { class: 'work-count' }, `열린 항목 ${tasks.length}개`),
+    tasks.map((t) =>
+      el('span', { class: 'work-row' }, el('span', { class: 'work-title', title: t.title }, t.title), el('span', { class: 'work-percent' }, t.percent === null ? '-' : `${t.percent}%`))
+    )
   )
 }
 

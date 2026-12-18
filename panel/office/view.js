@@ -1,4 +1,5 @@
 // 패널이 쓰는 순수 계산. DOM을 만지지 않아 단위 시험으로 확인한다.
+import { stepPercent } from '../format.js'
 
 export const KEEP = '__keep__'
 
@@ -365,12 +366,30 @@ export function botLoads(board, bots) {
     if ((task.workers ?? []).some((w) => w.outcome === 'running')) working.add(id)
     if (task.status === 'in_progress') going.add(id)
   }
-  const offline = new Set((board.offline ?? []).map((o) => o.name))
-  for (const b of bots) {
-    if (b.computer && offline.has(b.computer)) continue
-    loads.set(b.id, working.has(b.id) ? 'busy' : going.has(b.id) ? 'normal' : 'idle')
-  }
+  for (const b of bots.filter(readOn(board))) loads.set(b.id, working.has(b.id) ? 'busy' : going.has(b.id) ? 'normal' : 'idle')
   return loads
+}
+
+/** 작업 현황이 그 봇의 컴퓨터를 읽었는지. 연결되지 않은(offline) 컴퓨터의 봇은 거짓 */
+function readOn(board) {
+  const offline = new Set((board.offline ?? []).map((o) => o.name))
+  return (b) => !(b.computer && offline.has(b.computer))
+}
+
+/**
+ * 조직 탭 봇 카드의 맡은 일. 봇 id마다 그 봇의 열린 항목(시작 전·진행 중·기다림·주인 확인 필요) 제목과 진행률(%, 단계가 없으면 null).
+ * 대표 카드는 botLoads처럼 펼쳐 묶인 실행 항목을 각 봇에 넣고, 대표 항목 자신은 작업 현황 카드와 같은 진행률로 넣는다.
+ * 항목 없는 대화 작업은 넣지 않는다. 작업 현황 자료가 없거나 그 봇의 컴퓨터를 읽지 못했으면 그 봇은 넣지 않는다(목록을 그리지 않음)
+ * @param {{ open: { title: string, labels: { botId: string | null }, steps: { state: string }[] }[], offline: { name: string }[] } | null} board
+ * @param {{ id: string, computer?: string | null }[]} bots
+ * @returns {Map<string, { title: string, percent: number | null }[]>}
+ */
+export function botWork(board, bots) {
+  const work = new Map()
+  if (!board) return work
+  for (const b of bots.filter(readOn(board))) work.set(b.id, [])
+  for (const task of unfold(board.open)) work.get(task.labels?.botId)?.push({ title: task.title, percent: stepPercent(task.steps ?? []) })
+  return work
 }
 
 /**

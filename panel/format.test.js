@@ -17,6 +17,7 @@ import {
   flowColumns,
   flowLinked,
   nowText,
+  stepPercent,
   colorOf,
   duration,
   etaText,
@@ -463,6 +464,15 @@ test('지금 하는 일은 하는 단계, 없으면 남은 첫 단계다', () =>
   assert.deepEqual(nowText(of(['가', 'done'], ['나', 'left'], ['다', 'left'])), ['다음', '나'])
   assert.equal(nowText(of(['가', 'done'])), null)
   assert.equal(nowText([]), null)
+})
+
+test('카드 진행률은 끝낸 단계 ÷ 전체 단계의 내림, 단계가 없으면 null', () => {
+  /** @param {...('done' | 'now' | 'left')} states */
+  const of = (...states) => states.map((state) => ({ name: '단계', state, estimate: null }))
+  assert.equal(stepPercent(of('done', 'now', 'left')), 33)
+  assert.equal(stepPercent(of('done', 'done')), 100)
+  assert.equal(stepPercent(of('left')), 0)
+  assert.equal(stepPercent([]), null)
 })
 
 test('화면의 봇 그림은 30초마다 다시 묻고, 값이 달라졌을 때만 다시 그리며, 잠깐 실패하면 보이던 그림을 둔다', async () => {

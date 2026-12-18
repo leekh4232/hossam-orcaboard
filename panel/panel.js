@@ -25,6 +25,7 @@ import {
   STOP_LABELS,
   stoppedText,
   startOfDay,
+  stepPercent,
   summary,
   waitTree,
   workerLines,
@@ -760,7 +761,7 @@ function drawWaiters(task, children, now, tree, depth) {
 /** @param {OpenTask} task @param {number} now */
 function drawTask(task, now) {
   const { steps } = task
-  const done = steps.filter((step) => step.state === 'done').length
+  const percent = stepPercent(steps)
   const doing = nowText(steps)
   return taskBox(
     task,
@@ -770,8 +771,8 @@ function drawTask(task, now) {
     [
       opening?.id === task.id
         ? el('span', '', '여는 중')
-        : steps.length
-          ? el('span', '', `${Math.floor((done / steps.length) * 100)}%`)
+        : percent !== null
+          ? el('span', '', `${percent}%`)
           : null,
       task.status === 'in_progress' ? spinner() : null
     ],

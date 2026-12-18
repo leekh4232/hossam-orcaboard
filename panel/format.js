@@ -312,6 +312,16 @@ export function nowText(steps) {
   return next ? ['다음', next.name] : null
 }
 
+/**
+ * 카드 한 장의 진행률(%). 항목 설명 `## 단계`의 끝낸 단계 수 ÷ 전체 단계 수, 단계가 없으면 null.
+ * 작업 현황 카드와 조직 탭 봇 카드가 같은 기준을 쓴다
+ * @param {OpenTask['steps']} steps @returns {number | null}
+ */
+export function stepPercent(steps) {
+  const done = steps.filter((step) => step.state === 'done').length
+  return steps.length ? Math.floor((done / steps.length) * 100) : null
+}
+
 /** 흐름 보기의 열 제목 @param {number} index @param {number} count 열 수 */
 export function columnTitle(index, count) {
   if (index === 0) return '지금 풀 일'
