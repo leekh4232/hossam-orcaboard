@@ -27,6 +27,10 @@
 * {
   box-sizing: border-box;
 }
+/* 탭 줄 높이: 단추(6+20+6+밑줄 2) + 줄 1px. 작업 현황·AI 사용량 머리가 이 아래(+탭 줄 여백 12px)에 고정됨 */
+:root {
+  --tabs-h: 35px;
+}
 body {
   margin: 0;
   padding: 14px;
@@ -85,6 +89,11 @@ body {
   margin-bottom: 14px;
   border-bottom: 1px solid var(--orca-border);
   font-size: 12px;
+  /* 0.9.23 새로고침 줄부터 가로선까지 탭 줄 아래에 고정함 */
+  position: sticky;
+  top: calc(var(--tabs-h) + 12px);
+  z-index: 2;
+  background: var(--orca-background);
 }
 :is(#board-root, #usage-root) .refresh {
   display: flex;
