@@ -93,6 +93,7 @@ import { buildUsage, countLiveWorkers, newAlerts, statusText, type RawAccount } 
 import { mkdir, writeFile } from 'node:fs/promises'
 import { nodeDirFs, settleDataDir, type DataDir } from './datadir'
 import { homedir, hostname } from 'node:os'
+import { nodeLeftoverFs, removeSyncLeftovers } from './syncleftover'
 import { isAbsolute, join } from 'node:path'
 
 export type Deps = {
@@ -145,6 +146,8 @@ export type Deps = {
   leader?: () => boolean
   /** 0.9.1 다른 컴퓨터 봇의 그림(그 컴퓨터가 남긴 기록에서). 없으면 첫 글자 */
   remoteAvatar?: (botId: string) => Promise<Avatar | null>
+  /** 0.9.14 0.9.12까지의 동기화가 남긴 폴더를 켤 때 지움(src/office/syncleftover.ts). 없으면(시험) 하지 않음 */
+  removeSyncLeftovers?: (dataDir: string) => Promise<string | null>
 }
 
 /** 0.9.0 중간에 끊기면 안 되는 요청(백업·복원·봇 저장·설정 쓰기 등). 진행 중이면 자동 업데이트가 끝날 때까지 미룸 */
@@ -1531,6 +1534,13 @@ export function activateWith(deps: Deps) {
       } catch (error) {
         orca.log(`구간 표시 바꾸기 실패: ${error}`)
       }
+      // 실패해도 켜기를 막지 않고 로그에 한 줄만 남김. 다음에 켤 때 다시 봄
+      try {
+        const done = await deps.removeSyncLeftovers?.(await dataDir())
+        if (done) orca.log(done)
+      } catch (error) {
+        orca.log(`남은 동기화 폴더를 지우지 않았습니다: ${error instanceof Error ? error.message : String(error)}`)
+      }
     })
     deps.started?.(startup)
 
@@ -1609,7 +1619,8 @@ export function activateOffice(
     busy: sharedBusy,
     startUpdater,
     leader,
-    remoteAvatar
+    remoteAvatar,
+    removeSyncLeftovers: (dataDir) => removeSyncLeftovers(nodeLeftoverFs, dataDir)
   })(orca)
 }
 

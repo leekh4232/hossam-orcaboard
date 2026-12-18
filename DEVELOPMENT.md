@@ -274,7 +274,8 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - `src/busy.ts`: 백업·복원·설정 쓰기가 진행 중인지 세는 카운터. 업데이트는 0이 될 때까지 미루고, 업데이트 중에는 새 쓰기를 거절함
 - `src/instance.ts`: 같은 컴퓨터에 설치가 둘(`local.`·`leekh4232.` 등) 켜졌을 때 `~/.orca/hossam-orcaboard/instance.json`을 먼저 잡은 쪽만 자동 업데이트·자동 내보내기를 맡음. 각 설치는 1분마다 `instances/<key>.json`을 적고, 3분 넘게 소식이 없으면 다른 설치가 이어받음. 두 패널 모두에 겹침 경고를 보임. 0.8.9 이하는 이 파일을 모름
 - `src/office/pairing.ts`: 복구 대상 추천(`recommendTarget`). 0.9.5부터 이름이 똑같은 봇만 추천하고 이름을 잘라 비교하지 않음(0.9.4까지는 앞 `[...]`를 뗀 이름이 같으면 추천).
-- 0.9.0의 지침·기억 동기화(`src/office/sync/`, 사무실 관리의 「동기화」 탭, `sync.*` 요청)는 0.9.13에서 뺌. 각 컴퓨터의 `~/.orca/hossam-orcaboard/sync/`와 저장 위치의 `orcaboard-sync/`는 읽지도 지우지도 않음. 저장해 둔 마지막 탭이 `sync`면 패널은 작업 현황으로 열고 저장값을 고침
+- 0.9.0의 지침·기억 동기화(`src/office/sync/`, 사무실 관리의 「동기화」 탭, `sync.*` 요청)는 0.9.13에서 뺌. 저장해 둔 마지막 탭이 `sync`면 패널은 작업 현황으로 열고 저장값을 고침
+- `src/office/syncleftover.ts`: 0.9.14 남은 동기화 자료 지우기(`removeSyncLeftovers`). 사무실 worker가 켤 때(`startup`) 한 번 부르고, 실패하면 로그 한 줄만 남기고 켜기를 막지 않음. 자료 폴더 이름이 `DATA_DIR_NAME`이 아니면 하지 않음. `sync/config.json`의 저장 위치 kind가 `dropbox`·`gdrive-folder`·`folder`이면 `sync/state.json`의 `computerId`(`/^[A-Za-z0-9_-]{4,64}$/`)로 `<path>/orcaboard-sync/computers/<id>/`만 먼저 지움. id를 읽지 못하거나 저장 위치 폴더가 없거나 설정을 읽지 못하면(JSON 깨짐 포함) 아무것도 지우지 않고 다음에 켤 때 다시 봄. 그다음 `sync/`를 통째로 지움. 다른 컴퓨터 칸, `orcaboard-sync/` 자체, GitHub 원격, Google Drive(Orca 연결)의 파일은 건드리지 않음
 - `panel/appbar.js`: 세 화면 오른쪽 위의 이름·버전·업데이트 상태 줄. 값은 `app.info`로 받은 매니페스트 값
 - `panel/`: 사이드바 화면. `panel/office/`는 사무실 관리 탭과 탭 줄. 두 화면의 CSS는 `#board-root`, `#office-root` 안에만 걸림
 - `timeline/`: 대시보드 화면. `format.js`는 위치와 글자 계산, `timeline.js`는 그리기, `api.js`는 서버에 묻기와 SSE 연결. `flow.*`는 흐름 보기

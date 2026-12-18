@@ -54,6 +54,8 @@ declare module 'node:fs/promises' {
   export function realpath(path: string): Promise<string>
   export function rename(from: string, to: string): Promise<void>
   export function rmdir(path: string): Promise<void>
+  /** 0.9.14 동기화가 남긴 폴더 지우기 */
+  export function rm(path: string, options: { recursive: true }): Promise<void>
   export function writeFile(path: string, data: Uint8Array, options: { flag: 'wx' }): Promise<void>
   export function open(path: string, flags: 'w'): Promise<{ fd: number; close(): Promise<void> }>
   export function open(

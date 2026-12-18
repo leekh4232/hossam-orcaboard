@@ -394,9 +394,13 @@ orca plugin uninstall local.hossam-orcaboard   # 새 설치를 확인한 뒤
 0.9.0부터 있던 지침·기억 동기화(사무실 관리의 「동기화」 탭)를 0.9.13에서 뺐습니다. 백업·복원, 사무실 지침 적용, 다른 컴퓨터 봇 보기와 답하기는 그대로입니다.
 
 - 옛 동기화 설정이 남아 있어도 읽지 않고 그대로 켜짐. 마지막으로 연 탭이 동기화였으면 작업 현황으로 엶
-- 플러그인은 옛 동기화 자료를 지우지 않음. 필요 없으면 주인이 직접 지움
-  - 각 컴퓨터: `~/.orca/hossam-orcaboard/sync/`(설정, 맞춘 때 내용, GitHub 작업 사본 `sync/github/`), `restore-points/` 안의 `-sync-`가 든 복구 지점, Google Drive(Orca 연결)를 쓴 컴퓨터는 공용 임시 폴더의 `hossam-orcaboard-sync/`
-  - 저장 위치: 고른 폴더(Dropbox·Google Drive 데스크톱 폴더·그 밖의 폴더) 안의 `orcaboard-sync/`, Google Drive(Orca 연결)의 `orcaboard-sync` 폴더, 동기화에 쓴 GitHub 비공개 저장소
+- 0.9.14부터 켤 때 한 번, 이 컴퓨터의 옛 동기화 자료를 지움
+  - `~/.orca/hossam-orcaboard/sync/`(설정, 맞춘 때 내용, GitHub 작업 사본 `sync/github/`)
+  - 저장 위치가 Dropbox·Google Drive 데스크톱 폴더·그 밖의 폴더였으면 그 안의 `orcaboard-sync/computers/<이 컴퓨터 id>/` 자기 칸만 먼저 지움
+  - 저장 위치 폴더가 보이지 않거나(Dropbox가 꺼져 있는 등) 설정을 읽지 못하면 아무것도 지우지 않고 다음에 켤 때 다시 봄. 지우지 못해도 플러그인은 그대로 켜짐
+- 아래는 옛 판 컴퓨터가 아직 쓸 수 있어 지우지 않음. 모든 컴퓨터를 0.9.14 이상으로 올린 뒤 필요 없으면 주인이 직접 지움
+  - 저장 위치: `orcaboard-sync/` 폴더와 그 안의 다른 컴퓨터 칸, Google Drive(Orca 연결)의 `orcaboard-sync` 폴더, 동기화에 쓴 GitHub 비공개 저장소
+  - 각 컴퓨터: `restore-points/` 안의 `-sync-`가 든 복구 지점(백업 탭 「가져오기」로 쓸 수 있음), Google Drive(Orca 연결)를 쓴 컴퓨터는 공용 임시 폴더의 `hossam-orcaboard-sync/`
 - 여러 컴퓨터의 지침을 맞추려면 백업을 내보내고 다른 컴퓨터에서 「가져오기」로 복원함
 
 ### 0.8.9로 올릴 때
@@ -461,12 +465,13 @@ orca plugin uninstall local.hossam-orcaboard   # 새 설치를 확인한 뒤
 - 사무실 관리 탭의 설정(경고 기준, 보호 목록, 백업 폴더 등). Orca의 플러그인 설정(`settings:own`)에 둠
 - 봇 그림 기록: 이 컴퓨터 봇마다 id, 그림 값(캐릭터 이름·이모지), 바탕색, 올린 사진이면 48~56px로 줄인 PNG를 이 플러그인의 Orca 기록에 한 줄씩 남김. 이름·경로·하는 일은 담지 않음. Orca가 메모리에만 두며(최근 200줄, Orca를 다시 켜면 비움) 연결된 컴퓨터의 Orca만 읽음. 봇마다 마지막으로 남긴 줄과 같으면 다시 남기지 않음
 - 사용량 기록: 이 컴퓨터의 AI별 사용률, 풀리는 시각, 추가 사용 금액, 화면에 보이는 계정 표시를 같은 기록에 한 줄로 남김. 값이 바뀌면 10분에 한 번까지, 바뀌지 않아도 30분마다 남김. 토큰과 인증 정보는 담지 않음
-- `~/.orca/hossam-orcaboard/`: 조직 요약(`org.json`), 지침 문안(`guides.json`), 복원 전 복구 지점, SOUL.md를 바꾸기 전 사본(`backups/`), 업데이트 설치 명령의 출력(`update/update-run.json`). 0.9.1까지 쓰던 날짜별 `journal/` 파일과 0.9.12까지 쓰던 동기화 자료(`sync/`)는 지우지 않고 그대로 둠. 0.8.8까지는 `~/.orca/hossam-office-manager/`였음
+- `~/.orca/hossam-orcaboard/`: 조직 요약(`org.json`), 지침 문안(`guides.json`), 복원 전 복구 지점, SOUL.md를 바꾸기 전 사본(`backups/`), 업데이트 설치 명령의 출력(`update/update-run.json`). 0.9.1까지 쓰던 날짜별 `journal/` 파일은 지우지 않고 그대로 둠. 0.9.12까지 쓰던 동기화 자료(`sync/`)는 0.9.14가 켤 때 지움(위 「0.9.13에서 뺀 동기화」). 0.8.8까지는 `~/.orca/hossam-office-manager/`였음
 
 ### 바꾸는 것
 
 - 작업 현황 탭: 답글 아이콘으로 보낸 글과 「완료로 종료」「취소로 종료」의 종료 요청만 그 작업의 대화에 씀(`orca agent send --now`). 종료 단추는 그 항목에 연결된(대화 작업 카드는 그 대화가 맡긴) 살아 있는 워커를 `orca orchestration worker-stop`으로 멈춤. 그 밖에는 봇의 대화, 항목 카드, 대시보드 탭, 워커의 작업 공간과 터미널을 열기만 하고(다른 컴퓨터의 답 대기 항목은 운영체제의 열기 명령에 `orca://` 주소를 넘겨 이 컴퓨터의 Orca에 엶), 항목·클립보드에는 쓰지 않음. 작업 공간과 터미널을 여는 데 `workspace:write` 권한을 씀
 - 사무실 관리 탭: 누른 것만 바꿈. 봇 모델·강도(`bot set`), 봇 홈의 SOUL.md·MEMORY.md·skills·avatar.png, MEMORY.md 줄 지우기(`bot memory forget`), 봇 도구(`bot tools add`·`rm`), 프로젝트 숨김과 Orca 등록 해제(폴더와 파일은 지우지 않음), 자동화 AI·모델·강도, 복원 때 꺼진 채로 만드는 자동화, 끝난 워커 정리, 백업 폴더에 내보내기. 설정에서 켜면 미사용 프로젝트 자동 등록 해제와 새 폴더 자동 등록(기본 꺼짐)
+- 0.9.14 켤 때 한 번: 남은 동기화 자료(`~/.orca/hossam-orcaboard/sync/`와 공용 폴더 저장 위치의 자기 칸 `orcaboard-sync/computers/<이 컴퓨터 id>/`)를 지움
 - 자동 업데이트(기본 꺼짐)와 「업데이트 확인」: `orca plugin update`로 자기 자신만 올림. 승인 지문(`--approve`)은 넣지 않음
 - 사용량 경고와 미사용 프로젝트 후보는 데스크톱 알림(`notifications:show`)으로 알림
 
