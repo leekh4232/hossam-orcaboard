@@ -3,7 +3,7 @@ import { assert, test } from 'orca/testing'
 import { appBarText, checkButton } from './appbar.js'
 
 /** @param {Partial<import('../src/update').AppInfo>} more @returns {import('../src/update').AppInfo} */
-const info = (more) => ({ name: 'hossam-orcaboard', version: '0.9.2', status: 'latest', label: '최신', detail: '최신 버전입니다.', latest: '0.9.2', guide: null, auto: true, duplicate: null, sync: null, ...more })
+const info = (more) => ({ name: 'hossam-orcaboard', version: '0.9.2', status: 'latest', label: '최신', detail: '최신 버전입니다.', latest: '0.9.2', guide: null, auto: true, duplicate: null, ...more })
 
 test('0.9.2 「업데이트 확인」은 도는 동안 다시 누를 수 없다(설치 단계는 옆 상태 글이 적음)', () => {
   assert.deepEqual(checkButton(info({}), false), { text: '업데이트 확인', disabled: false })

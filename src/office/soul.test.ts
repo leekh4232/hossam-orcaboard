@@ -49,7 +49,7 @@ test('안내는 합친 플러그인의 조직 탭을 가리키고, 구간 표시
   }
 })
 
-// 0.9.6: 안내 글의 이름을 Hossam OrcaBoard로 바꿈. 0.9.5까지의 컴퓨터가 쓴(또는 동기화로 받은) SOUL.md도 같은 구간 하나로 읽는다
+// 0.9.6: 안내 글의 이름을 Hossam OrcaBoard로 바꿈. 0.9.5까지의 컴퓨터가 쓴 SOUL.md도 같은 구간 하나로 읽는다
 test('0.9.5까지의 안내가 든 SOUL.md는 같음으로 보고, 다시 넣어도 구간이 하나뿐임', () => {
   const OLD = '<!-- 이 구간은 hossam-orcaboard가 관리합니다. 고치려면 hossam-orcaboard 조직 탭에서 봇을 눌러 바꾸세요. -->'
   assert.ok(OLD_NOTICES.includes(OLD))

@@ -21,7 +21,7 @@ const SECRET_LINE = [
   /:\/\/[^\s/:@]+:[^\s/@]+@/
 ]
 
-export function isSecretLine(line: string): boolean {
+function isSecretLine(line: string): boolean {
   return SECRET_LINE.some((re) => re.test(line))
 }
 

@@ -5,7 +5,6 @@ declare module 'node:child_process' {
     args: readonly string[],
     options: {
       env?: Record<string, string | undefined>
-      cwd?: string
       timeout?: number
       maxBuffer?: number
       windowsHide?: boolean
@@ -54,7 +53,6 @@ declare module 'node:fs/promises' {
   export function lstat(path: string): Promise<{ isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean; size: number }>
   export function realpath(path: string): Promise<string>
   export function rename(from: string, to: string): Promise<void>
-  export function unlink(path: string): Promise<void>
   export function rmdir(path: string): Promise<void>
   export function writeFile(path: string, data: Uint8Array, options: { flag: 'wx' }): Promise<void>
   export function open(path: string, flags: 'w'): Promise<{ fd: number; close(): Promise<void> }>

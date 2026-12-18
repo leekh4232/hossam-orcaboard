@@ -650,25 +650,3 @@ nav#tabs button[aria-selected='true'] {
   flex: 1 1 140px;
   min-width: 0;
 }
-
-/* 동기화 탭(0.9.0) */
-#office-root .sync-item {
-  border-top: 1px solid var(--orca-border);
-  padding: 8px 0;
-}
-#office-root .sync-item:first-of-type {
-  border-top: none;
-}
-#office-root .check-line {
-  display: flex;
-  gap: 6px;
-  align-items: flex-start;
-  overflow-wrap: anywhere;
-}
-#office-root input.wide {
-  width: 100%;
-  box-sizing: border-box;
-}
-#office-root .sync-item code {
-  overflow-wrap: anywhere;
-}

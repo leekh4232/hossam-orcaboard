@@ -1,5 +1,3 @@
-import type { Location, ReviewChoice, SyncConfig } from './sync/engine'
-import type { SyncView } from './sync/service'
 // 패널과 워커가 함께 읽는 계약. 자료 모양은 여기 한 곳에만 적는다.
 export type Role = '비서실장' | '팀장' | '그 밖'
 
@@ -117,8 +115,6 @@ export type JournalAction =
   | 'data-move'
   /** 0.9.0 플러그인 자동 업데이트(이전·새 버전). 되돌리지 않음 */
   | 'plugin-update'
-  /** 0.9.0 동기화가 이 컴퓨터 파일을 바꿈(change는 restore 모양, 복원처럼 되돌림) */
-  | 'sync'
 
 export type ModelChoice = { model: string | null; effort: string | null }
 
@@ -461,16 +457,6 @@ declare module 'orca' {
     'backup.apply': { input: { planId: string; keys: string[] }; output: Outcome[] }
     /** 0.9.0 백업의 봇마다 처리 방법을 정하고 미리보기를 다시 만듦 */
     'backup.bots': { input: { planId: string; choices: { source: string; mode: 'append' | 'overwrite' | 'new' | 'skip'; target: string | null; newName: string | null }[] }; output: RestorePlan }
-    /** 0.9.0 동기화. null이면 이 실행에서 쓸 수 없음 */
-    'sync.read': { input: undefined; output: SyncView | null }
-    'sync.setLocation': { input: { location: Location | null }; output: SyncView }
-    'sync.setCategories': { input: { categories: SyncConfig['categories'] }; output: SyncView }
-    /** auto면 저절로(봇 이름 그대로), 아니면 pair(null: 동기화하지 않음) */
-    'sync.setPair': { input: { botId: string; pair: string | null; auto: boolean }; output: SyncView }
-    'sync.setLocalOnly': { input: { key: string; lines: string[] }; output: SyncView }
-    'sync.now': { input: { massOk?: boolean }; output: SyncView }
-    'sync.review': { input: { remoteId: string; choices: Record<string, ReviewChoice>; localOnly: Record<string, string[]> }; output: SyncView }
-    'sync.resolve': { input: { key: string; remoteId: string; choice: 'mine' | 'theirs' }; output: SyncView }
   }
   interface PluginPanelEvents {
     /** 프로젝트나 기록이 바뀌어 다시 읽어야 함 */

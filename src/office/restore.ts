@@ -639,7 +639,7 @@ async function planGuides(bundle: ReadBundle, local: LocalState, fs: Fs): Promis
 
 // ── 적용 ────────────────────────────────────────────────────
 
-export type ApplyContext = {
+type ApplyContext = {
   run: Run
   fs: Fs
   botsDir: string

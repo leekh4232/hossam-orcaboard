@@ -39,7 +39,7 @@ export function hashBytes(data: Uint8Array): string {
 const isBinary = (data: Uint8Array) => data.subarray(0, 8192).includes(0)
 
 /** 한 파일이 이보다 크면 담지 않음 */
-export const MAX_FILE = 4 * 1024 * 1024
+const MAX_FILE = 4 * 1024 * 1024
 
 export type Collected = {
   /** bots/<폴더>/ 아래 상대 경로(/ 구분) → 내용 */
@@ -48,7 +48,7 @@ export type Collected = {
   skipped: string[]
 }
 
-export async function walk(fs: Fs, dir: string, rel: string, out: { rel: string; path: string }[], skipped: string[]): Promise<void> {
+async function walk(fs: Fs, dir: string, rel: string, out: { rel: string; path: string }[], skipped: string[]): Promise<void> {
   for (const e of await fs.list(dir)) {
     const path = join(dir, e.name)
     const r = rel ? `${rel}/${e.name}` : e.name

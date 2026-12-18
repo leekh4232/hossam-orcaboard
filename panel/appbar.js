@@ -81,8 +81,6 @@ export function drawAppBar(box, info, on) {
   const nodes = [row]
   // 같은 컴퓨터에 이 플러그인이 둘 켜져 있으면 늘 한 줄로 알림
   if (info.duplicate) nodes.push(make('p', 'app-warn', info.duplicate))
-  // 동기화에 문제가 있을 때만 한 줄(0.9.0)
-  if (info.sync) nodes.push(make('p', 'app-warn', info.sync))
   if (on.open) {
     const detail = make('div', 'app-detail', '')
     detail.setAttribute('role', 'status')

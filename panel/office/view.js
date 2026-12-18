@@ -6,7 +6,6 @@ export const TABS = [
   { id: 'org', label: '조직' },
   { id: 'projects', label: '프로젝트' },
   { id: 'workers', label: '워커' },
-  { id: 'sync', label: '동기화' },
   { id: 'backup', label: '백업·복원' }
 ]
 

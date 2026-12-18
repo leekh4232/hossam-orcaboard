@@ -92,11 +92,7 @@ import { NO_POLICY, readProfile, type GuideSection, type OfficePolicy, type Offi
 import { buildUsage, countLiveWorkers, newAlerts, statusText, type RawAccount } from './usage'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { nodeDirFs, settleDataDir, type DataDir } from './datadir'
-import { homedir, hostname, tmpdir } from 'node:os'
-import { applyChanges } from './sync/runner'
-import { createSyncService, type SyncService } from './sync/service'
-import { nodeStoreFs, nodeTool, type StoreFs, type Tool } from './sync/store'
-import type { Location, ReviewChoice, SyncConfig } from './sync/engine'
+import { homedir, hostname } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 
 export type Deps = {
@@ -147,20 +143,12 @@ export type Deps = {
   started?: (done: Promise<unknown>) => void
   /** 0.9.0 같은 컴퓨터에 이 플러그인이 둘 켜졌을 때 자동 작업을 이쪽이 맡았는지(없으면 늘 맡음) */
   leader?: () => boolean
-  /** 0.9.0 동기화의 파일·git·gh 접근. 없으면(시험) 동기화를 켜지 않음 */
-  syncIo?: { storeFs: StoreFs; tool: Tool; tmpDir: string; exists: (path: string) => Promise<boolean>; plugin: string }
-  /** 0.9.0 동기화 문제 한 줄이 바뀌면 알림(작업 현황 위 줄) */
-  syncNotice?: (notice: () => string | null) => void
   /** 0.9.1 다른 컴퓨터 봇의 그림(그 컴퓨터가 남긴 기록에서). 없으면 첫 글자 */
   remoteAvatar?: (botId: string) => Promise<Avatar | null>
 }
 
 /** 0.9.0 중간에 끊기면 안 되는 요청(백업·복원·봇 저장·설정 쓰기 등). 진행 중이면 자동 업데이트가 끝날 때까지 미룸 */
 export const WRITE_HANDLERS = new Set([
-  'sync.setLocation',
-  'sync.setCategories',
-  'sync.setPair',
-  'sync.setLocalOnly',
   'projects.apply',
   'projects.act',
   'changes.apply',
@@ -1335,10 +1323,7 @@ export function activateWith(deps: Deps) {
       return outcomes
     }
 
-    // 0.9.0 복원 적용과 동기화가 겹치지 않게
-    let restoring = 0
     orca.panels.handle('backup.apply', async ({ planId, keys }) => {
-      if (sync?.running()) throw new Error('동기화하는 중입니다. 끝난 뒤 다시 눌러 주세요.')
       const saved = restorePlans.get(planId)
       if (!saved || deps.now() - saved.at > RESTORE_TTL_MS) throw new Error('미리보기가 오래되었거나 없습니다. 다시 열어 주세요.')
       if (saved.plan.problems.length > 0) throw new Error(`해시 검사를 통과하지 못한 백업이라 적용하지 않습니다: ${saved.plan.problems.slice(0, 3).join(', ')}`)
@@ -1347,14 +1332,9 @@ export function activateWith(deps: Deps) {
       restorePlans.delete(planId)
       const picked = saved.planned.filter((p) => keys.includes(p.item.key) && p.action && p.item.selectable)
       if (picked.length === 0) throw new Error('적용할 항목을 골라 주세요.')
-      restoring++
-      try {
-        const outcomes = await applyPlanned(picked, `백업 복원(${saved.plan.computer})`, 'restore', saved.plan.computer, saved.plan.dir)
-        changed()
-        return outcomes
-      } finally {
-        restoring--
-      }
+      const outcomes = await applyPlanned(picked, `백업 복원(${saved.plan.computer})`, 'restore', saved.plan.computer, saved.plan.dir)
+      changed()
+      return outcomes
     })
 
     // 1시간마다 확인해 설정한 주기가 지났으면 백업 폴더로 내보냄(기본 꺼짐, AI를 부르지 않음)
@@ -1554,95 +1534,6 @@ export function activateWith(deps: Deps) {
     })
     deps.started?.(startup)
 
-    // ── 0.9.0 동기화 ────────────────────────────────────────
-    let sync: SyncService | null = null
-    if (deps.syncIo) {
-      const io = deps.syncIo
-      sync = createSyncService({
-        dataDir,
-        fs,
-        storeFs: io.storeFs,
-        run: deps.run,
-        tool: io.tool,
-        exists: io.exists,
-        computerName: computerName(deps.backup.hostname),
-        plugin: io.plugin,
-        home: deps.home,
-        platform: deps.backup.platform,
-        tmpDir: io.tmpDir,
-        readBots: async () => {
-          const out: { id: string; name: string; home: string | null }[] = []
-          for (const b of (await readBots()).filter((x) => !x.server)) out.push({ id: b.id, name: b.name, home: await deps.soul.home(b.id) })
-          return out
-        },
-        guidesPath: async () => join(await dataDir(), PROFILE_NAME),
-        // 바꾸기 전 원본을 복구 지점(originals/, steps.json)에 남기고 로그에 한 줄
-        apply: async (changes, label) => {
-          const at = deps.now()
-          const pointDir = join(await dataDir(), 'restore-points', `${computerName(deps.backup.hostname)}-${stamp(at)}-sync-${newId('p')}`)
-          const bots = (await readBots()).filter((x) => !x.server)
-          const ctx = {
-            run: deps.run,
-            fs,
-            botsDir: deps.backup.botsDir,
-            botIds: new Set(bots.map((b) => b.id)),
-            pointDir,
-            setSetting: (key: string, value: SettingValue) => orca.settings.set(key, value),
-            knownRepoIds: new Set<string>(),
-            guidesPath: join(await dataDir(), PROFILE_NAME),
-            botRecord: () => null
-          }
-          const r = await applyChanges(changes, ctx, ctx.guidesPath)
-          if (r.steps.length > 0) await fs.write(join(pointDir, 'steps.json'), toBytes(JSON.stringify(r.steps, null, 2) + '\n'))
-          const names = changes.filter((c) => r.done.includes(c.key)).map((c) => `${c.botName ?? '사무실'} ${c.rel}${c.from.length ? `(${c.from.join(', ')})` : ''}`)
-          if (r.done.length > 0 || r.failed.length > 0) orca.log(`동기화로 ${r.done.length}개를 바꿨습니다${r.failed.length ? `, ${r.failed.length}개 못 함: ${r.failed.map((f) => f.message).join(' / ')}` : ''}. ${names.join(', ')}. 바꾸기 전 원본: ${pointDir}`)
-          return r
-        },
-        busy,
-        leader: () => (deps.leader ? deps.leader() : true),
-        now: deps.now,
-        log: (m) => orca.log(m),
-        changed: () => {
-          changed()
-          deps.syncNotice?.(() => sync?.notice() ?? null)
-        }
-      })
-    }
-    const needSync = () => {
-      if (!sync) throw new Error('이 실행에서는 동기화를 쓸 수 없습니다.')
-      return sync
-    }
-    orca.panels.handle('sync.read', async () => (sync ? sync.view() : null))
-    orca.panels.handle('sync.setLocation', async ({ location }: { location: Location | null }) => {
-      await needSync().setLocation(location)
-      return needSync().view()
-    })
-    orca.panels.handle('sync.setCategories', async ({ categories }: { categories: SyncConfig['categories'] }) => {
-      await needSync().setCategories(categories)
-      return needSync().view()
-    })
-    orca.panels.handle('sync.setPair', async ({ botId, pair, auto }: { botId: string; pair: string | null; auto: boolean }) => {
-      await needSync().setPair(botId, auto ? undefined : pair)
-      return needSync().view()
-    })
-    orca.panels.handle('sync.setLocalOnly', async ({ key, lines }: { key: string; lines: string[] }) => {
-      await needSync().setLocalOnly(key, lines)
-      return needSync().view()
-    })
-    orca.panels.handle('sync.now', async ({ massOk }: { massOk?: boolean }) => {
-      if (restoring > 0) throw new Error('복원을 적용하는 중입니다. 끝난 뒤 다시 눌러 주세요.')
-      await needSync().now({ massOk: massOk === true })
-      return needSync().view()
-    })
-    orca.panels.handle('sync.review', async ({ remoteId, choices, localOnly }: { remoteId: string; choices: Record<string, ReviewChoice>; localOnly: Record<string, string[]> }) => {
-      await needSync().review(remoteId, choices, localOnly)
-      return needSync().view()
-    })
-    orca.panels.handle('sync.resolve', async ({ key, remoteId, choice }: { key: string; remoteId: string; choice: 'mine' | 'theirs' }) => {
-      await needSync().resolve(key, remoteId, choice)
-      return needSync().view()
-    })
-
     deps.startUpdater?.()
 
     if (deps.timers) {
@@ -1654,17 +1545,11 @@ export function activateWith(deps: Deps) {
       const b = setInterval(tickIdle, IDLE_MS)
       const c = setInterval(tickFolders, FOLDER_MS)
       const d = setInterval(tickExport, AUTO_EXPORT_MS)
-      // 동기화: 켤 때 한 번(잠시 뒤), 그 뒤 1분마다 잠잠한지·5분이 지났는지 봄
-      const syncTick = (force: boolean) => void sync?.tick(force).catch((error) => orca.log(`동기화 실패: ${error}`))
-      const e0 = setTimeout(() => syncTick(true), 20_000)
-      const e = setInterval(() => syncTick(false), 60_000)
       stopTimers = () => {
         clearInterval(a)
         clearInterval(b)
         clearInterval(c)
         clearInterval(d)
-        clearTimeout(e0)
-        clearInterval(e)
       }
     }
   }
@@ -1681,7 +1566,7 @@ export function activateOffice(
   orca: OrcaWorkerApi,
   startUpdater?: () => void,
   leader?: () => boolean,
-  sync?: { plugin: string; notice: (notice: () => string | null) => void; remoteAvatar?: (botId: string) => Promise<Avatar | null> }
+  remoteAvatar?: (botId: string) => Promise<Avatar | null>
 ): void {
   // 자료 폴더는 처음 부를 때 한 번 정함(옛 폴더 옮기기 포함). 기록·사본·org.json·guides.json은 모두 그 뒤에 씀
   let settled: Promise<DataDir> | null = null
@@ -1724,9 +1609,7 @@ export function activateOffice(
     busy: sharedBusy,
     startUpdater,
     leader,
-    syncIo: sync ? { storeFs: nodeStoreFs, tool: nodeTool, tmpDir: tmpdir(), exists: async (p) => (await nodeDirFs.kind(p)) !== null, plugin: sync.plugin } : undefined,
-    syncNotice: sync?.notice,
-    remoteAvatar: sync?.remoteAvatar
+    remoteAvatar
   })(orca)
 }
 

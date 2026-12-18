@@ -85,19 +85,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     post: (info) => orca.panels.post('app.info', info),
     log: (message) => orca.log(message),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    instance: { active: () => instance.active(), note: () => duplicateNote(myKey, instance.active(), instance.others()) },
-    syncNote: () => syncNote()
+    instance: { active: () => instance.active(), note: () => duplicateNote(myKey, instance.active(), instance.others()) }
   })
-  // 동기화 문제 한 줄. 바뀌면 이름·버전 줄을 다시 보냄
-  let syncNote: () => string | null = () => null
-  let lastNote: string | null = null
-  const onSyncNotice = (note: () => string | null) => {
-    syncNote = note
-    const now = note()
-    if (now === lastNote) return
-    lastNote = now
-    void updater.info().then((info) => orca.panels.post('app.info', info)).catch(() => undefined)
-  }
   // 0.9.1 원격 봇 그림: 자기 봇의 그림 값을 기록 한 줄로 남기고, 다른 컴퓨터가 남긴 줄을 읽는다(src/remoteavatars.ts)
   const ownKey = installedKey(ROOT)
   allowOwnLogs(ownKey)
@@ -113,7 +102,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         api,
         () => void instanceReady.then(() => updater.start(true)),
         () => instance.active(),
-        { plugin: MANIFEST.version, notice: onSyncNotice, remoteAvatar: remote }
+        remote
       ),
     updater,
     remote,

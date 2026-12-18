@@ -30,7 +30,6 @@
   <a class="brand" href="#content">Hossam OrcaBoard</a>
   <!-- 플러그인의 단계 막대와 같은 표시. 지나온 절은 초록, 보고 있는 절은 빗금이다. -->
   <nav class="steps" aria-label="목차">
-    <a href="#sync">동기화</a>
     <a href="#board">현황</a>
     <a href="#flow">흐름</a>
     <a href="#cards">카드</a>
@@ -67,57 +66,6 @@
     </div>
   </section>
 
-  <section id="sync" class="office sync">
-    <div class="wrap">
-      <div class="heading">
-        <h2>동기화</h2>
-        <p class="lead">두 컴퓨터 이상이 같은 지침과 기억으로 일하게 맞춥니다. 사무실 관리의 「동기화」 탭에서 저장 위치를 고르기 전에는 아무것도 하지 않습니다. 모든 컴퓨터에 0.9.0 이상이 필요합니다.</p>
-      </div>
-      <div class="bot">
-        <div>
-          <h3>맞추는 것</h3>
-          <p>셋은 따로 켜고 끕니다. 기본은 모두 켜짐입니다.</p>
-          <ul>
-            <li><b>지침</b>봇의 SOUL.md와 사무실 지침(<code>guides.json</code>)</li>
-            <li><b>기억</b>봇의 MEMORY.md와 <code>memory/</code> 아래 메모. MEMORY.md는 줄 단위로 합치고, 한쪽에서 지운 줄은 다른 쪽에서도 뺌</li>
-            <li><b>스킬</b>봇의 <code>skills/</code> 아래 파일</li>
-            <li><b>맞추지 않는 것</b>봇 이름·모델·강도, 프로젝트, 자동화, 계정, AGENTS.md·CLAUDE.md·bot.json, 대화 기록. 봇을 만들거나 지우지 않고, 한쪽에만 있는 봇은 알리기만 함</li>
-            <li><b>이 컴퓨터만</b>고른 줄과 비밀값처럼 보이는 줄은 올리지 않음. 표시는 동기화 설정에만 남음</li>
-            <li><b>봇 짝</b>이름이 똑같은 봇끼리 짝을 짓고, 이름이 다르면 직접 고름. 이름을 잘라 비교하지 않음</li>
-          </ul>
-        </div>
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="assets/sync-dark.webp">
-          <img class="shot" src="assets/sync-light.webp" width="900" height="1830" loading="lazy" alt="동기화 탭. 충돌 1건과 이 컴퓨터 것 유지·저쪽 것 가져오기 단추, 이 컴퓨터 이름과 마지막 시각과 연결된 컴퓨터, 지금 동기화 단추, 저장 위치">
-        </picture>
-      </div>
-      <div class="tiles" style="margin-top: 88px">
-        <div class="tile setting">
-          <h3>저장 위치</h3>
-          <p>모든 컴퓨터가 같은 곳을 고릅니다.</p>
-          <ul>
-            <li>Dropbox: 설치 폴더를 찾아 추천함</li>
-            <li>Google Drive: 데스크톱 앱 폴더가 있으면 그 폴더, 없으면 Orca에 연결한 계정으로 올림(한 번에 570KB까지, 옛 파일이 남음)</li>
-            <li>GitHub: 비공개임을 확인한 저장소만 씀. 그 컴퓨터의 git·gh 로그인을 쓰고 토큰을 묻지 않음. 강제 push 없음</li>
-            <li>그 밖의 폴더: 여러 컴퓨터가 함께 보는 폴더</li>
-          </ul>
-        </div>
-        <div class="tile">
-          <h3>처음 맞추기</h3>
-          <p>다른 컴퓨터를 처음 만나면 바로 바꾸지 않고 파일마다 차이를 보입니다. 「합치기」「이 컴퓨터 것」「저쪽 것」을 고르고 이 컴퓨터에만 둘 줄을 표시한 뒤 「확인하고 맞추기」를 누르면, 그 뒤로는 켤 때·바뀐 뒤 1분 잠잠할 때·5분마다 저절로 맞춥니다.</p>
-          <picture>
-            <source media="(prefers-color-scheme: dark)" srcset="assets/sync-first-dark.webp">
-            <img class="shot" src="assets/sync-first-light.webp" width="900" height="1216" loading="lazy" alt="처음 맞추기 상자. 봇 파일마다 차이와 처리 고르기, 이 컴퓨터만 고르는 칸, 확인하고 맞추기 단추">
-          </picture>
-        </div>
-        <div class="tile">
-          <h3>충돌</h3>
-          <p>양쪽이 같은 곳을 다르게 고치면 저절로 고르지 않고 차이를 보입니다. 고르기 전까지 양쪽 모두 그대로이고, 「이 컴퓨터 것 유지」나 「저쪽 것 가져오기」를 누르면 맞춥니다. 바꾸기 전 원본은 복구 지점에 남고, 받은 변경을 봇 상세에서 손으로 되돌리면 다음 동기화가 다시 덮지 않습니다. 한꺼번에 많은 기억 줄이 빠지게 되면 멈추고 확인을 기다립니다.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
   <section id="board" class="wrap board">
     <div class="board-text">
       <h2>작업 현황</h2>
@@ -134,7 +82,7 @@
             <div><dt>흐름 보기</dt><dd>「남은 작업」 오른쪽 끝의 「흐름 보기」는 모든 봇의 남은 작업을 「지금 풀 일」부터 선행 순서의 열로 놓은 화면을 내장 브라우저 탭에 엽니다. <a href="#flow">아래 흐름 보기</a>에서 자세히 봅니다.</dd></div>
             <div><dt>대표 카드</dt><dd>주인의 지시를 받은 봇이 다른 봇에게 일을 넘기면, 넘긴 항목과 받아 실행한 항목을 처음 지시를 받은 봇의 카드 한 장으로 묶습니다. 카드 아래 「이 지시의 실행 N」 줄을 펴면 실행 항목 카드가 나오고, 같은 대화에서 다시 넘긴 것은 「추가 전달」 줄로 적습니다. 대표 항목이 닫혀도 실행이 끝날 때까지 남고, 모두 끝나면 끝낸 작업에 「실행 N건」으로 한 줄만 남습니다. 넘긴 항목 기록에 봇이 적은 메시지 번호와 Orca 메시지 기록이 맞을 때만 잇습니다.</dd></div>
             <div><dt>끝낸 작업</dt><dd>오늘이나 이번 주에 끝낸 일과 걸린 시간을 펼쳐 봅니다. 한 줄을 누르면 그 작업의 타임라인이 열리고, 줄 끝의 답글 아이콘으로 그 작업의 대화에 글을 보냅니다.</dd></div>
-        <div><dt>사무실 관리 탭</dt><dd>작업 현황 옆 탭에서 봇의 모델·지침·SOUL.md·MEMORY.md, 프로젝트, 워커 정리, 동기화, 백업·복원을 다룹니다. 누른 것만 바꿉니다.</dd></div>
+        <div><dt>사무실 관리 탭</dt><dd>작업 현황 옆 탭에서 봇의 모델·지침·SOUL.md·MEMORY.md, 프로젝트, 워커 정리, 백업·복원을 다룹니다. 누른 것만 바꿉니다.</dd></div>
         <div><dt>연결된 컴퓨터</dt><dd>Orca에 연결한 다른 컴퓨터의 봇도 함께 나옵니다. 그 컴퓨터에도 이 플러그인(0.9.1 이상)이 있으면 봇 그림도 같게 보이고, 그림을 바꾸면 패널을 다시 열지 않아도 2분 안에 바뀝니다. 연결이 끊긴 컴퓨터는 빠진 것이 있다고 알려 줍니다.</dd></div>
       </dl>
     </div>
@@ -263,7 +211,7 @@
     <div class="wrap">
       <div class="heading">
         <h2>사무실 관리</h2>
-        <p class="lead">패널 위 탭 줄에서 「작업 현황」 옆의 조직·프로젝트·워커·동기화·백업·복원 탭을 엽니다. 누른 것만 바꿉니다.</p>
+        <p class="lead">패널 위 탭 줄에서 「작업 현황」 옆의 조직·프로젝트·워커·백업·복원 탭을 엽니다. 누른 것만 바꿉니다.</p>
       </div>
       <div class="tiles">
         <div class="tile">
@@ -376,7 +324,7 @@
   <section id="access" class="wrap access">
     <div class="heading">
       <h2>권한과 개인정보</h2>
-      <p class="lead">작업 현황 탭은 작업 내용을 바꾸지 않고, 사무실 관리 탭은 누른 것만 바꿉니다. AI를 부르지 않습니다. 밖으로 보내는 것은 GitHub에서 최신 릴리스 번호를 읽는 요청과, 주인이 고른 동기화 저장 위치에 두는 지침·기억 파일뿐입니다.</p>
+      <p class="lead">작업 현황 탭은 작업 내용을 바꾸지 않고, 사무실 관리 탭은 누른 것만 바꿉니다. AI를 부르지 않습니다. 밖으로 보내는 것은 GitHub에서 최신 릴리스 번호를 읽는 요청뿐입니다.</p>
     </div>
     <div class="access-in">
       <div>
@@ -394,7 +342,6 @@
         <h3>저장하는 것</h3>
         <ul>
           <li>고른 봇, 고른 프로젝트, 새로고침 주기, 사무실 관리 탭의 설정</li>
-          <li>동기화 설정과 마지막으로 맞춘 내용(<code>~/.orca/hossam-orcaboard/sync/</code>)</li>
           <li>봇 그림 기록: 봇마다 id, 그림 값, 바탕색, 줄인 사진을 Orca 플러그인 기록에 한 줄씩 남김. 이름과 경로는 담지 않고, 연결된 컴퓨터의 Orca만 읽음</li>
           <li>사용량 기록: 이 컴퓨터의 AI별 사용률, 풀리는 시각, 계정 표시를 같은 기록에 한 줄로 남김. 토큰과 인증 정보는 담지 않음</li>
           <li>워커의 작업 공간과 터미널을 열 때 <code>workspace:write</code> 권한을 씀</li>
@@ -439,6 +386,10 @@
       <div class="upgrade">
         <h3>자동 업데이트</h3>
         <p>자동 업데이트는 기본 꺼짐입니다(0.9.4부터. 그 전 설치도 이 설정을 건드리지 않았으면 꺼짐). GitHub 최신 릴리스는 Orca를 켤 때 한 번과 오른쪽 위 「업데이트 확인」을 누를 때만 확인하고, 기본 상태에서는 새 버전을 알리기만 합니다. 「업데이트 확인」을 누르면 새 버전을 바로 설치하고, 설정에서 자동 업데이트를 켜면 켤 때 <code>orca plugin update</code>로 스스로 올립니다. 새 권한이 필요한 버전은 설치하지 않고 알리며, 승인은 직접 합니다. 0.8.9 이하는 한 번 직접 <code>orca plugin update leekh4232.hossam-orcaboard</code>를 실행합니다. 폴더(<code>local.</code>)로 설치했으면 <code>orca plugin disable local.hossam-orcaboard</code>, 위 설치 명령, 새 패널 확인, <code>orca plugin uninstall local.hossam-orcaboard</code> 순서로 바꿉니다. 자료 폴더와 설정은 이어집니다.</p>
+      </div>
+      <div class="upgrade">
+        <h3>0.9.13에서 뺀 동기화</h3>
+        <p>0.9.0부터 있던 지침·기억 동기화(사무실 관리의 「동기화」 탭)를 뺐습니다. 백업·복원과 사무실 지침 적용은 그대로입니다. 옛 동기화 설정이 남아 있어도 읽지 않고 그대로 켜지며, 각 컴퓨터의 <code>~/.orca/hossam-orcaboard/sync/</code>와 저장 위치의 <code>orcaboard-sync</code> 폴더, 동기화에 쓴 GitHub 저장소는 지우지 않습니다. 필요 없으면 직접 지웁니다.</p>
       </div>
       <div class="upgrade">
         <h3>0.8.9로 올릴 때</h3>

@@ -52,7 +52,7 @@ function workerMeter(workers, limit) {
 /** 자동화에 고를 수 있는 AI(automations edit --agent). 알파벳 순이고 어느 것도 먼저 고르지 않는다 */
 const AGENTS = ['claude', 'codex']
 
-const NAMES = { org: '조직', models: '모델 목록', projects: '프로젝트', usage: '사용량', cleanup: '워커 정리 목록', backup: '백업', sync: '동기화' }
+const NAMES = { org: '조직', models: '모델 목록', projects: '프로젝트', usage: '사용량', cleanup: '워커 정리 목록', backup: '백업' }
 const LONG = { timeoutMs: 120_000 }
 const MID = { timeoutMs: 60_000 }
 
@@ -91,10 +91,6 @@ const state = {
   menu: null,
   /** 백업·복원 화면에서 펼친 쪽(export|import) */
   backupMode: null,
-  /** 0.9.0 동기화: 화면 자료(undefined: 읽는 중), 저장 위치 입력 초안, 처음 맞추기에서 고른 것 */
-  sync: undefined,
-  syncDraft: null,
-  syncReview: {},
   form: null,
   formSkills: [],
   autoSel: [],
@@ -262,8 +258,7 @@ const loaders = {
   },
   projects: () => load('projects', () => orca.plugin.request('projects.read', undefined, MID)),
   workers: () => Promise.all([load('usage', () => orca.plugin.request('office.usage.read')), load('cleanup', () => orca.plugin.request('cleanup.read', undefined, MID))]),
-  backup: () => load('backup', () => orca.plugin.request('backup.read', undefined, MID)),
-  sync: () => load('sync', () => orca.plugin.request('sync.read', undefined, MID))
+  backup: () => load('backup', () => orca.plugin.request('backup.read', undefined, MID))
 }
 
 /** 지금 보는 화면을 다시 읽음 */
@@ -1193,224 +1188,6 @@ function importPart(info, rp, focus, run) {
 
 // ── 전체 ─────────────────────────────────────────────────
 
-// ── 동기화(0.9.0) ─────────────────────────────────────────
-
-const SYNC_KINDS = [
-  { value: 'dropbox', label: 'Dropbox' },
-  { value: 'gdrive-folder', label: 'Google Drive(데스크톱 앱 폴더)' },
-  { value: 'gdrive', label: 'Google Drive(Orca 연결)' },
-  { value: 'github', label: 'GitHub 비공개 저장소' },
-  { value: 'folder', label: '그 밖의 폴더' }
-]
-const SYNC_STATUS = { ok: '맞춤', offline: '연결 안 됨(다음에 다시)', refused: '쓸 수 없음', error: '실패', never: '아직 안 함' }
-const REVIEW_CHOICES = [
-  { value: 'merge', label: '합치기(양쪽 줄 모두)' },
-  { value: 'mine', label: '이 컴퓨터 것' },
-  { value: 'theirs', label: '저쪽 것' }
-]
-
-/** 저장 위치 입력 초안. 고른 값이 없으면 지금 설정이나 추천에서 채움 */
-function syncDraft(v) {
-  if (state.syncDraft) return state.syncDraft
-  const kind = v.location?.kind ?? 'dropbox'
-  const suggested = v.suggestions.find((x) => x.kind === kind)?.path ?? ''
-  state.syncDraft = { kind, path: v.location?.path ?? suggested, repo: v.location?.repo ?? '' }
-  return state.syncDraft
-}
-
-async function syncAct(title, ask) {
-  state.busy = true
-  result.hidden = true
-  draw()
-  try {
-    state.sync = await ask()
-    const r = state.sync?.last
-    if (r && r.status !== 'never') showResult(title, { name: title, ok: r.status === 'ok' && r.failed.length === 0, message: syncSummary(state.sync) })
-  } catch (error) {
-    showResult(title, { name: title, ok: false, message: errorText(error) })
-  }
-  state.busy = false
-  draw()
-}
-
-function syncSummary(v) {
-  const r = v.last
-  const parts = [`${SYNC_STATUS[r.status] ?? r.status}${r.message ? `: ${r.message}` : ''}`]
-  if (r.applied.length) parts.push(`받아서 바꾼 파일 ${r.applied.length}개`)
-  if (r.published) parts.push('이 컴퓨터 것을 올림')
-  if (v.conflicts.length) parts.push(`충돌 ${v.conflicts.length}건`)
-  if (v.reviews.length) parts.push(`처음 맞추기 확인 ${v.reviews.length}건`)
-  return parts.join(' · ')
-}
-
-function diffPre(diff) {
-  return diff.length ? el('pre', {}, diff.map((d) => `${d.op} ${d.text}`).join('\n')) : null
-}
-
-function syncView() {
-  const v = state.sync
-  const intro = el('p', { class: 'lead' }, '여러 컴퓨터의 봇 지침(SOUL.md·사무실 지침)·기억(MEMORY.md·memory/)·스킬(skills/)을 같게 맞춥니다. 저장 위치를 고르기 전에는 아무것도 하지 않습니다.')
-  if (v === undefined) return el('div', {}, intro, el('p', { class: 'muted' }, '읽는 중'))
-  if (v === null) return el('div', {}, intro, el('p', { class: 'muted' }, '이 실행에서는 동기화를 쓸 수 없습니다.'))
-  const d = syncDraft(v)
-  const note = v.suggestions.find((x) => x.kind === d.kind)?.note ?? ''
-  const needsPath = d.kind === 'dropbox' || d.kind === 'gdrive-folder' || d.kind === 'folder'
-  const place = el(
-    'section',
-    { class: 'box' },
-    el('h3', {}, '저장 위치'),
-    v.location ? el('p', { class: 'small' }, `지금: ${v.label}${v.location.path ? ` · ${v.location.path}` : ''}${v.location.repo ? ` · ${v.location.repo}` : ''}`) : el('p', { class: 'small muted' }, '아직 고르지 않았습니다. 고르기 전에는 동기화하지 않습니다.'),
-    field('종류', select(SYNC_KINDS, d.kind, (value) => { const s = v.suggestions.find((x) => x.kind === value); state.syncDraft = { ...d, kind: value, path: s?.path ?? (value === v.location?.kind ? (v.location?.path ?? '') : '') }; draw() }, '저장 위치 종류')),
-    needsPath ? field('폴더', el('input', { type: 'text', class: 'wide', value: d.path, placeholder: '예: ~/Dropbox', onInput: (e) => (d.path = e.target.value) })) : null,
-    d.kind === 'github' ? field('저장소', el('input', { type: 'text', value: d.repo, placeholder: 'owner/name(비공개만)', onInput: (e) => (d.repo = e.target.value) })) : null,
-    note ? el('p', { class: 'small muted' }, note) : null,
-    needsPath ? el('p', { class: 'small muted' }, '고른 폴더 안에 orcaboard-sync 폴더를 만들어 씁니다. 모든 컴퓨터가 같은 곳을 골라야 합니다.') : null,
-    el(
-      'div',
-      { class: 'row' },
-      button('저장', () => void syncAct('저장 위치', () => orca.plugin.request('sync.setLocation', { location: { kind: d.kind, path: needsPath ? d.path : null, repo: d.kind === 'github' ? d.repo : null } }, MID))),
-      v.location ? button('끄기', () => { state.syncDraft = null; void syncAct('동기화 끄기', () => orca.plugin.request('sync.setLocation', { location: null }, MID)) }, { class: 'link' }) : null
-    )
-  )
-  const cats = [
-    ['guides', '지침', 'SOUL.md·사무실 지침(guides.json)'],
-    ['memory', '기억', 'MEMORY.md·memory/'],
-    ['skills', '스킬', 'skills/']
-  ]
-  const what = el(
-    'section',
-    { class: 'box' },
-    el('h3', {}, '맞출 것'),
-    el(
-      'div',
-      { class: 'row' },
-      cats.map(([key, label, hint]) =>
-        el(
-          'label',
-          { class: 'check-line', title: hint },
-          el('input', { type: 'checkbox', checked: v.categories[key], disabled: state.busy, onChange: (e) => void syncAct('맞출 것', () => orca.plugin.request('sync.setCategories', { categories: { ...v.categories, [key]: e.target.checked } }, MID)) }),
-          ` ${label}`
-        )
-      )
-    ),
-    el('p', { class: 'small muted' }, '봇 이름·모델·강도, 프로젝트, 자동화, 계정, AGENTS.md·CLAUDE.md·bot.json, 대화 기록은 맞추지 않습니다. 봇을 만들거나 지우지 않습니다.')
-  )
-  const r = v.last
-  const status = el(
-    'section',
-    { class: 'box' },
-    el('h3', {}, '상태'),
-    el('p', { class: 'small' }, `이 컴퓨터: ${v.computer.name} · 마지막: ${r.at ? new Date(r.at).toLocaleString('ko-KR') : '-'} · ${SYNC_STATUS[r.status] ?? r.status}${v.running ? ' · 동기화 중' : ''}`),
-    r.message ? el('p', { class: `small${r.status === 'offline' ? ' muted' : ' warn'}` }, r.message) : null,
-    el('p', { class: 'small' }, `연결된 컴퓨터: ${v.computers.length ? v.computers.map((c) => `${c.name}(v${c.plugin}, ${new Date(c.at).toLocaleString('ko-KR')})`).join(', ') : '없음'}`),
-    v.partial.length ? el('p', { class: 'small warn' }, `덜 받은 컴퓨터(다음에 다시): ${v.partial.join(', ')}`) : null,
-    v.secrets ? el('p', { class: 'small muted' }, `비밀값처럼 보이는 줄 ${v.secrets}개는 올리지 않고 이 컴퓨터에만 둡니다.`) : null,
-    [...v.problems, ...v.oneSided, ...v.notes].map((t) => el('p', { class: 'small muted' }, t)),
-    v.held.length
-      ? el('div', { class: 'box warn small' }, v.held.map((t) => el('p', {}, t)), button('확인하고 빼기', () => void syncAct('지금 동기화', () => orca.plugin.request('sync.now', { massOk: true }, LONG))))
-      : null,
-    el('div', { class: 'row' }, button('지금 동기화', () => void syncAct('지금 동기화', () => orca.plugin.request('sync.now', {}, LONG)), { disabled: !v.location || v.running }))
-  )
-  // 처음 맞추기: 다른 줄마다 「이 컴퓨터만」을 고르고, 파일마다 합치기·이쪽·저쪽을 고른 뒤 확인
-  const reviews = v.reviews.map((rv) => {
-    const pick = (state.syncReview[rv.remoteId] ??= { choices: {}, localOnly: {} })
-    return el(
-      'section',
-      { class: 'box warn' },
-      el('h3', {}, `처음 맞추기: ${rv.remoteName}`),
-      el('p', { class: 'small' }, rv.items.length ? '차이를 보고 파일마다 고른 뒤 「확인하고 맞추기」를 누르세요. 이 컴퓨터에만 둘 줄은 「이 컴퓨터만」에 표시하세요. 표시는 동기화 설정에만 남고 봇이 읽는 글은 바꾸지 않습니다.' : '차이가 없습니다. 확인하면 이 컴퓨터와 맞추기 시작합니다.'),
-      rv.items.map((it) =>
-        el(
-          'div',
-          { class: 'sync-item' },
-          el('strong', {}, `${it.botName} · ${it.rel}`),
-          it.mineMissing ? el('span', { class: 'small muted' }, ' (이 컴퓨터에 없음)') : it.theirsMissing ? el('span', { class: 'small muted' }, ' (저쪽에 없음)') : null,
-          field('처리', select(REVIEW_CHOICES, pick.choices[it.key] ?? 'merge', (value) => { pick.choices[it.key] = value; draw() }, `${it.botName} ${it.rel} 처리`)),
-          it.binary ? el('p', { class: 'small muted' }, '글이 아닌 파일이라 차이를 보이지 않습니다.') : diffPre(it.diff),
-          it.onlyMine.length
-            ? el(
-                'div',
-                { class: 'small' },
-                el('p', { class: 'muted' }, '이 컴퓨터에만 있는 줄'),
-                it.onlyMine.map((line) =>
-                  el(
-                    'label',
-                    { class: 'check-line' },
-                    el('input', { type: 'checkbox', checked: (pick.localOnly[it.key] ?? []).includes(line), onChange: (e) => { pick.localOnly[it.key] = toggle(pick.localOnly[it.key] ?? [], line, e.target.checked); draw() } }),
-                    ` 이 컴퓨터만: ${line}`
-                  )
-                )
-              )
-            : null
-        )
-      ),
-      button('확인하고 맞추기', () => void syncAct(`처음 맞추기: ${rv.remoteName}`, async () => { const out = await orca.plugin.request('sync.review', { remoteId: rv.remoteId, choices: pick.choices, localOnly: pick.localOnly }, LONG); delete state.syncReview[rv.remoteId]; return out }))
-    )
-  })
-  const conflicts = v.conflicts.length
-    ? el(
-        'section',
-        { class: 'box warn' },
-        el('h3', {}, `충돌 ${v.conflicts.length}건`),
-        el('p', { class: 'small' }, '양쪽이 같은 곳을 다르게 고쳤습니다. 고르기 전까지 양쪽 모두 그대로 둡니다. 직접 고친 뒤 「이 컴퓨터 것 유지」를 눌러도 됩니다.'),
-        v.conflicts.map((c) =>
-          el(
-            'div',
-            { class: 'sync-item' },
-            el('strong', {}, `${c.botName} · ${c.rel} · ${c.remoteName}`),
-            el('p', { class: 'small muted' }, '- 이 컴퓨터 / + 저쪽'),
-            c.binary ? el('p', { class: 'small muted' }, '글이 아닌 파일입니다.') : diffPre(c.diff),
-            el(
-              'div',
-              { class: 'row' },
-              button('이 컴퓨터 것 유지', () => void syncAct('충돌 고르기', () => orca.plugin.request('sync.resolve', { key: c.key, remoteId: c.remoteId, choice: 'mine' }, LONG))),
-              button('저쪽 것 가져오기', () => void syncAct('충돌 고르기', () => orca.plugin.request('sync.resolve', { key: c.key, remoteId: c.remoteId, choice: 'theirs' }, LONG)))
-            )
-          )
-        )
-      )
-    : null
-  // 봇 짝: 이름이 똑같은 봇끼리 저절로 맞추고, 바꾸면 봇 id로 기억함(이름이 바뀌어도 이어짐)
-  const pairs = el(
-    'section',
-    { class: 'box' },
-    el('h3', {}, '봇 짝'),
-    el('p', { class: 'small muted' }, '다른 컴퓨터의 같은 봇과 짝을 짓습니다. 저절로는 이름이 똑같은 봇끼리 맞춥니다. 이름이 다르면 짝 이름을 골라 주세요.'),
-    table(
-      [{ key: 'name', label: '이 컴퓨터 봇' }, { key: 'pair', label: '짝 이름' }],
-      v.bots.map((b) => ({
-        key: b.id,
-        cells: {
-          name: b.name,
-          pair: select(
-            [{ value: '__auto', label: `저절로${!b.chosen && b.pair ? `(${b.pair})` : ''}` }, ...v.pairOptions.map((p) => ({ value: p, label: p })), { value: '__none', label: '동기화하지 않음' }],
-            !b.chosen ? '__auto' : b.pair === null ? '__none' : b.pair,
-            (value) => void syncAct('봇 짝', () => orca.plugin.request('sync.setPair', { botId: b.id, pair: value === '__none' || value === '__auto' ? null : value, auto: value === '__auto' }, MID)),
-            `${b.name} 짝`
-          )
-        }
-      })),
-      { label: '봇 짝', empty: '이 컴퓨터에 봇이 없습니다' }
-    )
-  )
-  const only = v.localOnly.length
-    ? el(
-        'section',
-        { class: 'box' },
-        el('h3', {}, '이 컴퓨터만 쓰는 줄'),
-        v.localOnly.map((o) =>
-          el(
-            'div',
-            { class: 'sync-item small' },
-            el('strong', {}, o.key.replace(/^bot:/, '').replace('\u001f', ' · ').replace(/^office:/, '사무실 · ')),
-            o.lines.map((line) => el('div', { class: 'row' }, el('code', {}, line), button('빼기', () => void syncAct('이 컴퓨터만', () => orca.plugin.request('sync.setLocalOnly', { key: o.key, lines: o.lines.filter((l) => l !== line) }, MID)), { class: 'link' })))
-          )
-        )
-      )
-    : null
-  return el('div', {}, intro, reviews, conflicts, status, place, what, pairs, only)
-}
-
 function draw() {
   tabs.replaceChildren(
     ...ALL_TABS.map((t) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(state.tab === t.id), onClick: () => leave(() => openTab(t.id)) }, t.label))
@@ -1423,7 +1200,6 @@ function draw() {
   if (state.tab === 'org') body = state.view === 'bot' ? botView() : state.view === 'add' ? addView() : state.view === 'autos' ? autosView() : orgList()
   else if (state.tab === 'projects') body = projectsView()
   else if (state.tab === 'workers') body = workersView()
-  else if (state.tab === 'sync') body = syncView()
   else body = backupView()
   main.replaceChildren(state.error ? el('div', { class: 'box warn small', role: 'alert' }, state.error) : '', body)
   keepDraft()

@@ -197,7 +197,7 @@
 - `<!-- 사무실 지침 시작 -->` ~ `<!-- 사무실 지침 끝 -->` 구간만 넣고 바꿈(0.8.9). 쓸 때는 늘 이 표시로 씀
 - 읽을 때는 0.8.8까지의 옛 표시 `<!-- HOM 지침 시작 -->` ~ `<!-- HOM 지침 끝 -->`도 알아봄(`soul.ts`의 `OLD_START`·`OLD_END`, 패널 `view.js`의 `splitSoul`). 새·옛 표시를 합쳐 시작 하나·끝 하나여야 구간으로 봄. 옛 표시만 다른 구간은 바뀐 것으로 치지 않음(`refreshNotice`)
 - 0.8.9가 처음 켜질 때 한 번(저장소 `soulMarkers`) 모든 봇의 SOUL.md에서 옛 표시 두 줄만 새 표시로 바꿈(`renameMarkers`). 구간 안팎의 글은 한 글자도 바꾸지 않음. 바꾸기 전 원본은 SOUL.md를 바꿀 때처럼 `backups/soul/`에 남김. 옛 표시가 없거나, SOUL.md가 없거나, 표시가 한 쌍이 아니거나, 쓰지 못하면 건너뛰고 까닭을 로그에 남김. 두 번 해도 결과가 같음
-- 구간 첫 줄 안내는 「Hossam OrcaBoard 조직 탭에서 봇을 눌러 바꾸세요」(0.9.6. 0.9.5까지는 `hossam-orcaboard`). HOM이 넣은 옛 안내와 0.9.5까지의 안내(`soul.ts`의 `OLD_NOTICES`)는 안내만 다르면 바뀐 것으로 치지 않고, 그 봇의 SOUL.md나 지침을 저장할 때 함께 새 안내로 바뀜. 구간은 시작·끝 표시로만 찾으므로 안내가 달라도 구간이 둘로 생기지 않음. 0.9.5 이하 컴퓨터는 새 안내를 모르므로, 그 컴퓨터에서 지침을 저장하면 옛 안내로 다시 쓰고 동기화로 그 한 줄이 오갈 수 있음
+- 구간 첫 줄 안내는 「Hossam OrcaBoard 조직 탭에서 봇을 눌러 바꾸세요」(0.9.6. 0.9.5까지는 `hossam-orcaboard`). HOM이 넣은 옛 안내와 0.9.5까지의 안내(`soul.ts`의 `OLD_NOTICES`)는 안내만 다르면 바뀐 것으로 치지 않고, 그 봇의 SOUL.md나 지침을 저장할 때 함께 새 안내로 바뀜. 구간은 시작·끝 표시로만 찾으므로 안내가 달라도 구간이 둘로 생기지 않음. 0.9.5 이하 컴퓨터는 새 안내를 모르므로, 그 컴퓨터에서 지침을 저장하면 옛 안내로 다시 씀
 
 ### 봇 상세 0.8.0
 
@@ -247,7 +247,7 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 
 ### 안전 장치
 
-- orca CLI는 `src/office/cli.ts`의 허용 목록으로만 부름. `worktree rm`, `repo delete`, `automations remove`, `bot create`, `gh`, 파일 삭제는 부를 수 없음. 0.9.0 동기화의 Google Drive(Orca 연결)용으로 `drive list`·`drive read`·`drive mkdir`·`drive upload`만 용도 `sync`에서 열었고, 지우기·옮기기·공유는 열지 않음. 0.9.1 원격 봇 그림용으로 `plugin logs`를 용도 `avatar`에서 실행 중인 자기 설치 key에만, 인자는 `--environment` 하나만 열었음. 0.9.2 원격 사용량도 같은 항목과 같은 읽기 결과를 씀(허용 목록은 그대로). 쓰기 명령은 정한 적용 경로에서 정한 인자만 받음(복원의 `automations create`는 `--disabled`가 꼭 있어야 함)
+- orca CLI는 `src/office/cli.ts`의 허용 목록으로만 부름. `worktree rm`, `repo delete`, `automations remove`, `bot create`, `gh`, 파일 삭제는 부를 수 없음. 0.9.0 동기화용으로 열었던 `drive list`·`drive read`·`drive mkdir`·`drive upload`(용도 `sync`)는 0.9.13에서 동기화와 함께 닫음. 0.9.1 원격 봇 그림용으로 `plugin logs`를 용도 `avatar`에서 실행 중인 자기 설치 key에만, 인자는 `--environment` 하나만 열었음. 0.9.2 원격 사용량도 같은 항목과 같은 읽기 결과를 씀(허용 목록은 그대로). 쓰기 명령은 정한 적용 경로에서 정한 인자만 받음(복원의 `automations create`는 `--disabled`가 꼭 있어야 함)
 - 봇 홈 파일 쓰기는 `~/.orca/bots/<폴더>/`의 SOUL.md·MEMORY.md·`memory/*.md`·`skills/**`·avatar.png만, 그 폴더 `bot.json`의 id가 봇 목록에 있고 심볼릭 링크가 아닐 때만. AGENTS.md·CLAUDE.md·bot.json은 쓰지 않음
 - 봇 모델·강도와 진행 중 항목 수는 CLI에 읽는 명령이 없어 Orca 자료 파일(`profile-state.db`, `bot-items.sqlite`)을 읽기 전용으로 읽음
 
@@ -271,15 +271,10 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - `src/server.ts`: 대시보드를 내보내는 로컬 웹 서버. 토큰 확인, SSE 연결로 닫힘 감지
 - `src/office/`: 사무실 관리 탭의 worker(옛 HOM). `worker.ts`가 요청 처리와 타이머(사용량 1분, 미사용 1시간, 새 폴더 10분, 자동 내보내기 1시간), `import.ts`가 HOM 자료 가져오기, `profile.ts`가 guides.json. 두 쪽이 같은 이름을 쓰던 요청은 사무실 쪽을 `office.usage.read`, `office.avatar.read`로 바꿈
 - `src/update.ts`: 0.9.0 자동 업데이트. 0.9.2부터 켜고 60초 뒤 한 번(`start(true)`, 되풀이 타이머 없음)과 「업데이트 확인」 단추(`update.check` → `check(true)`)를 누를 때만 `https://api.github.com/repos/leekh4232/hossam-orcaboard/releases/latest`를 읽음(User-Agent `hossam-orcaboard-updater`, 다른 값은 보내지 않음). `orca plugin list --json`에서 자기 설치(`findSelf`)의 key와 출처를 찾아 Git·카탈로그면 `orca plugin update <key> --json`을 분리된 자식 프로세스로 실행함. `--approve`는 넣지 않으며 exit 3(`approval_required`)이면 「승인 필요」로 알림. 폴더 설치는 안내만, 개발판은 하지 않음. 실패하면 같은 버전은 6·12·24·48시간이 지난 뒤의 켤 때만 저절로 다시 시도하고, 누르면 바로 다시 시도. 바쁘면 30초마다 잠금만 다시 보며 GitHub에 다시 묻지 않고, 6시간(`BUSY_LIMIT_MS`)이 지나면 설치하지 않았다고 남김. 설치를 시작해 아직 새 버전으로 켜지지 않았으면(`pending`이 30분 안) 켤 때의 확인은 설치를 되풀이하지 않음. 0.9.4부터 자동 업데이트는 기본 꺼짐: `autoUpdateOn`이 설정 값이 `true`일 때만 켜짐으로 보고, 설정을 읽지 못하면(`autoEnabled` 실패) 꺼짐으로 봄. 꺼져 있으면 켤 때의 확인은 알리기만 하고 설치하지 않음. 자동 업데이트 설정을 꺼도 누르면 설치함. 설치 명령의 출력 `update-run.json`은 `updateRunDir`(`~/.orca/hossam-orcaboard/update/`)에 둠. 같은 때 두 번 누르면 한 확인을 함께 기다림. 단추(`panel/appbar.js`의 `checkButton`)는 확인 중·설치 대기·설치 중에는 `aria-disabled`. 바뀐 뒤 처음 켜질 때 알림
-- `src/busy.ts`: 백업·복원·설정 쓰기·동기화가 진행 중인지 세는 카운터. 업데이트는 0이 될 때까지 미루고, 업데이트 중에는 새 쓰기를 거절함
-- `src/instance.ts`: 같은 컴퓨터에 설치가 둘(`local.`·`leekh4232.` 등) 켜졌을 때 `~/.orca/hossam-orcaboard/instance.json`을 먼저 잡은 쪽만 자동 업데이트·자동 내보내기·동기화를 맡음. 각 설치는 1분마다 `instances/<key>.json`을 적고, 3분 넘게 소식이 없으면 다른 설치가 이어받음. 두 패널 모두에 겹침 경고를 보임. 0.8.9 이하는 이 파일을 모름
-- `src/office/pairing.ts`: 복구 대상 추천(`recommendTarget`). 0.9.5부터 이름이 똑같은 봇만 추천하고 이름을 잘라 비교하지 않음(0.9.4까지는 앞 `[...]`를 뗀 이름이 같으면 추천). 동기화 봇 짝(`sync/engine.ts`의 `pairBots`)도 고른 짝이 없으면 봇 이름 그대로를 짝 이름으로 씀
-- `src/office/sync/`: 0.9.0 동기화
-  - `merge.ts`: 세 방향 줄 합치기(`merge3`), MEMORY.md 줄 단위 합치기, 「이 컴퓨터만」 줄과 비밀값 줄 숨기기·되살리기
-  - `store.ts`: 저장 위치. `FolderStore`(Dropbox·Drive 데스크톱 폴더·그 밖 폴더, `<위치>/orcaboard-sync/computers/<id>/objects/<sha>`와 마지막에 쓰는 `manifest.json`. 0.9.4부터 `parseManifest`가 목록의 해시(`bots`·`office`·`resolved`·`seen`)가 하나라도 `validSha`(`/^[0-9a-f]{64}$/`)가 아니면 그 목록을 버려 그 칸은 덜 받은 것으로 둠. 자료 폴더 `sync/objects/`도 같은 검사를 거친 이름만 읽고 씀), `GitStore`(`validRepo`가 `-`로 시작하는 이름과 `..`을 거부, `gh repo view --json isPrivate,visibility -- <repo>`와 `git clone --quiet -- <url> <dir>`처럼 이름·주소 앞에 `--`를 둠, 비공개를 확인하지 못하면 거부, 작업 사본에서 자기 칸만 `git add`, 거절되면 `pull --rebase` 뒤 한 번 더 push, 강제 push 없음), `DriveStore`(`orca drive`로 꾸러미 하나씩 올림, 550KB 넘으면 거부)
-  - `engine.ts`: 봇 짝, 파일 목록, 세 방향 비교 계획(`planSync`). 맞춘 때 순서는 Lamport 시계(`clock`)와 `seen`·`marks`로 가려 컴퓨터 시계 차이와 무관함
-  - `runner.ts`: 한 번 맞추기(`syncOnce`). 쓰기 직전 바뀌었으면 다시 계산하고, 지문이 같으면 올리지 않음
-  - `service.ts`: 설정·상태(`~/.orca/hossam-orcaboard/sync/`), 타이머(켜고 20초, 바뀐 뒤 1분 잠잠, 5분), 패널 요청 처리
+- `src/busy.ts`: 백업·복원·설정 쓰기가 진행 중인지 세는 카운터. 업데이트는 0이 될 때까지 미루고, 업데이트 중에는 새 쓰기를 거절함
+- `src/instance.ts`: 같은 컴퓨터에 설치가 둘(`local.`·`leekh4232.` 등) 켜졌을 때 `~/.orca/hossam-orcaboard/instance.json`을 먼저 잡은 쪽만 자동 업데이트·자동 내보내기를 맡음. 각 설치는 1분마다 `instances/<key>.json`을 적고, 3분 넘게 소식이 없으면 다른 설치가 이어받음. 두 패널 모두에 겹침 경고를 보임. 0.8.9 이하는 이 파일을 모름
+- `src/office/pairing.ts`: 복구 대상 추천(`recommendTarget`). 0.9.5부터 이름이 똑같은 봇만 추천하고 이름을 잘라 비교하지 않음(0.9.4까지는 앞 `[...]`를 뗀 이름이 같으면 추천).
+- 0.9.0의 지침·기억 동기화(`src/office/sync/`, 사무실 관리의 「동기화」 탭, `sync.*` 요청)는 0.9.13에서 뺌. 각 컴퓨터의 `~/.orca/hossam-orcaboard/sync/`와 저장 위치의 `orcaboard-sync/`는 읽지도 지우지도 않음. 저장해 둔 마지막 탭이 `sync`면 패널은 작업 현황으로 열고 저장값을 고침
 - `panel/appbar.js`: 세 화면 오른쪽 위의 이름·버전·업데이트 상태 줄. 값은 `app.info`로 받은 매니페스트 값
 - `panel/`: 사이드바 화면. `panel/office/`는 사무실 관리 탭과 탭 줄. 두 화면의 CSS는 `#board-root`, `#office-root` 안에만 걸림
 - `timeline/`: 대시보드 화면. `format.js`는 위치와 글자 계산, `timeline.js`는 그리기, `api.js`는 서버에 묻기와 SSE 연결. `flow.*`는 흐름 보기

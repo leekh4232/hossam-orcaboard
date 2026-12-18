@@ -1,4 +1,4 @@
-// 0.9.0 다른 컴퓨터 봇과의 짝(복구 대상·동기화)
+// 0.9.0 다른 컴퓨터 봇과의 짝(복구 대상)
 import { assert, test } from 'orca/testing'
 import { choiceProblems, defaultChoices, recommendTarget, renameSelf } from './pairing'
 

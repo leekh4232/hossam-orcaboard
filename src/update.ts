@@ -157,8 +157,6 @@ export type AppInfo = {
   auto: boolean
   /** 같은 컴퓨터에 이 플러그인이 둘 이상 켜져 있을 때의 알림(없으면 null) */
   duplicate: string | null
-  /** 동기화에 문제가 있을 때만 한 줄(없으면 null) */
-  sync: string | null
 }
 
 const LABEL: Record<Status, string> = {
@@ -186,7 +184,7 @@ export function folderGuide(pluginKey: string | null): string[] {
   ]
 }
 
-export function appInfo(manifest: { name: string; version: string }, state: UpdateState, auto: boolean, duplicate: string | null = null, sync: string | null = null): AppInfo {
+export function appInfo(manifest: { name: string; version: string }, state: UpdateState, auto: boolean, duplicate: string | null = null): AppInfo {
   const v = (x: string | null) => (x ? `v${x.replace(/^v/i, '')}` : '')
   const key = state.pluginKey ?? '<플러그인 key>'
   const latestNewer = state.latest !== null && compareVersions(state.latest, manifest.version) > 0
@@ -244,8 +242,7 @@ export function appInfo(manifest: { name: string; version: string }, state: Upda
     latest: state.latest,
     guide: state.install === 'folder' ? folderGuide(state.pluginKey) : null,
     auto,
-    duplicate,
-    sync
+    duplicate
   }
 }
 
@@ -269,8 +266,6 @@ export type UpdaterDeps = {
   later?: (run: () => void, ms: number) => () => void
   /** 같은 컴퓨터에 이 플러그인이 둘 켜졌을 때 자동 설치를 맡았는지와 알림(없으면 늘 맡음) */
   instance?: { active(): boolean; note(): string | null }
-  /** 동기화 문제 한 줄 */
-  syncNote?: () => string | null
 }
 
 export type Updater = {
@@ -297,9 +292,9 @@ export function createUpdater(deps: UpdaterDeps): Updater {
   const load = async () => readState(await deps.storage.get(STATE_KEY))
   const save = async (state: UpdateState) => {
     await deps.storage.set(STATE_KEY, state as never)
-    deps.post(appInfo(manifest, state, await deps.autoEnabled().catch(() => false), deps.instance?.note() ?? null, deps.syncNote?.() ?? null))
+    deps.post(appInfo(manifest, state, await deps.autoEnabled().catch(() => false), deps.instance?.note() ?? null))
   }
-  const info = async () => appInfo(manifest, await load(), await deps.autoEnabled().catch(() => false), deps.instance?.note() ?? null, deps.syncNote?.() ?? null)
+  const info = async () => appInfo(manifest, await load(), await deps.autoEnabled().catch(() => false), deps.instance?.note() ?? null)
 
   /** 같은 알림은 한 번만 */
   const notifyOnce = async (state: UpdateState, key: string, title: string, body: string) => {
