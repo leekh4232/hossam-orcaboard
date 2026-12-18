@@ -42,6 +42,7 @@ body {
   font-weight: 600;
 }
 :is(#board-root, #usage-root) h3,
+#usage-root h4,
 :is(#board-root, #usage-root) p,
 :is(#board-root, #usage-root) ul,
 :is(#board-root, #usage-root) dl,
@@ -314,10 +315,10 @@ body {
   color: var(--orca-foreground);
 }
 /* 계정을 모르는 값은 계정 자리에 받은 컴퓨터를 작게 */
-#usage-root .ai-usage h3 .from {
+#usage-root .ai-usage h4 .from {
   font-size: 11px;
 }
-#usage-root .ai-usage h3 .note {
+#usage-root .ai-usage h4 .note {
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -328,37 +329,54 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* AI마다 한 묶음. 값이 없는 AI도 이름과 「확인 불가」를 보인다. */
-#usage-root .ai-usage h3 {
+/* 계정마다 한 칸. 값이 없는 계정도 이메일과 까닭을 보인다 */
+#usage-root .ai-usage h4 {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
   gap: 0 10px;
   margin: 12px 0 6px;
   font-size: 12px;
 }
-#usage-root .ai-usage h3 span {
+#usage-root .ai-usage h4 span {
   font-weight: 400;
 }
 /* 0.9.0 AI 이름 옆 계정. 줄바꿈 없이 줄이고 마우스를 올리면 전체(title) */
-#usage-root .ai-usage h3 .ai-title {
+/* 0.9.15 칸 머리는 계정(이메일)과 언제 값인지. 폭이 모자라면 글을 줄바꿈하지 않고 언제 값인지를 둘째 줄로 내린다 */
+#usage-root .ai-usage h4 .ai-title {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  flex: 1 1 0;
+  flex: 1 1 14em;
   min-width: 0;
 }
-#usage-root .ai-usage h3 .ai-label {
-  flex-shrink: 0;
-  font-weight: 600;
-}
-#usage-root .ai-usage h3 .account {
+#usage-root .ai-usage h4 .account {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--orca-muted-foreground);
+  font-weight: 600;
+}
+
+/* 0.9.15 AI 공급자(Claude, Codex)마다 섹션. 머리글에 공급자 이름과 계정 수 */
+#usage-root .provider {
+  margin-bottom: 14px;
+}
+#usage-root .provider-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 2px solid var(--orca-border);
+  white-space: nowrap;
+}
+#usage-root .provider-head span {
+  font-size: 11px;
+  font-weight: 400;
+}
+#usage-root .provider .ai-usage:last-child {
+  border-bottom: 0;
 }
 
 /* 0.9.15 AI 사용량 탭. 쓰는 계정은 위의 큰 고리, 쓰지 않는 계정은 작은 고리 두 줄 */
@@ -366,7 +384,7 @@ body {
   padding: 2px 0 10px;
   border-bottom: 1px solid var(--orca-border);
 }
-#usage-root .ai-usage h3 .tag {
+#usage-root .ai-usage h4 .tag {
   flex-shrink: 0;
   padding: 0 5px;
   border: 1px solid var(--orca-border);

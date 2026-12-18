@@ -283,7 +283,7 @@ function accountsOfReport(report) {
  * 0.9.15 이 컴퓨터와 연결된 컴퓨터의 계정을 같은 계정끼리 한 칸으로 합친다(sameAccount). 쓰지 않는 계정도 넣는다.
  * - 값은 Orca가 받은 시각이 가장 새로운 것을 쓴다(같으면 이 컴퓨터). 그 값이 낡은 컴퓨터에서 왔으면 언제 값인지 적는다
  * - 이메일도 원본 id도 모르는 계정은 합치지 않고 받은 컴퓨터를 이메일 자리에 적는다
- * - 정렬: AI 종류 → 이 컴퓨터에서 사용 중 → 다른 컴퓨터에서 사용 중 → 이메일
+ * - 정렬: AI 종류 → 이 컴퓨터에서 사용 중 → 다른 컴퓨터에서 사용 중 → 이메일. AI 종류마다 providerSections로 섹션을 나눈다
  * - 받은 값이 없는 컴퓨터는 칸을 만들지 않고 missing으로 알린다
  * @param {UsageReport | null} local @param {RemoteUsage[]} remotes @param {number} now
  * @returns {{ cards: AccountCard[], missing: string[] }}
@@ -369,6 +369,23 @@ function cardOrder(a, b) {
     tier(a) - tier(b) ||
     (a.email ?? '').toLowerCase().localeCompare((b.email ?? '').toLowerCase())
   )
+}
+
+/** @typedef {{ agent: string, name: string, cards: AccountCard[] }} ProviderSection */
+
+/**
+ * 0.9.15 AI 사용량 탭의 공급자 섹션. mergeAccounts가 정렬한 칸을 AI 종류마다 묶는다(순서는 그대로)
+ * @param {AccountCard[]} cards @returns {ProviderSection[]}
+ */
+export function providerSections(cards) {
+  /** @type {ProviderSection[]} */
+  const sections = []
+  for (const card of cards) {
+    const last = sections.at(-1)
+    if (last?.agent === card.agent) last.cards.push(card)
+    else sections.push({ agent: card.agent, name: card.name, cards: [card] })
+  }
+  return sections
 }
 
 /**

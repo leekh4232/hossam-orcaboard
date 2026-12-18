@@ -1,6 +1,6 @@
 // @ts-check
 import { assert, test } from 'orca/testing'
-import { accountLabel, ageText, aiLines, emphasisOf, grade, groupColor, mergeAccounts, meters, remoteNote, sameAccount, switchWarning, usageGroups } from './usage.js'
+import { accountLabel, ageText, aiLines, emphasisOf, grade, groupColor, mergeAccounts, meters, providerSections, remoteNote, sameAccount, switchWarning, usageGroups } from './usage.js'
 /** @typedef {import('../src/protocol').Usage} Usage */
 /** @typedef {import('../src/protocol').UsageLimit} UsageLimit */
 /** @typedef {import('../src/protocol').Runner} Runner */
@@ -205,6 +205,20 @@ test('0.9.3 같은 AI·계정은 어느 컴퓨터에서 받았든 한 칸이고,
   // 계정이 다르거나 AI가 다르면 따로
   const split = mergeAccounts({ failed: false, ais: [withLimit({ account: A }), withLimit({ account: B }), withLimit({ agent: 'codex', account: A })] }, [], NOW)
   assert.deepEqual(split.cards.map(({ name, email }) => `${name} ${email}`), [`Claude ${A}`, `Claude ${B}`, `Codex ${A}`])
+})
+
+test('0.9.15 공급자마다 섹션으로 나누고 섹션 안 칸 순서는 mergeAccounts 정렬 그대로다', () => {
+  const { cards } = mergeAccounts(
+    { failed: false, ais: [withLimit({ agent: 'codex', account: B }), withLimit({ account: B }), withLimit({ agent: 'codex', account: A }), withLimit({ account: A })] },
+    [],
+    NOW
+  )
+  const sections = providerSections(cards)
+  assert.deepEqual(sections.map(({ agent, name, cards: mine }) => [agent, name, mine.map(({ email }) => email)]), [
+    ['claude', 'Claude', [A, B]],
+    ['codex', 'Codex', [A, B]]
+  ])
+  assert.deepEqual(providerSections([]), [])
 })
 
 test('0.9.3 계정을 모르는 값은 합치지 않고 받은 컴퓨터를 적는다', () => {

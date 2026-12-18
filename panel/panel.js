@@ -31,7 +31,7 @@ import {
   workerLines,
   workerSummary
 } from './format.js'
-import { accountLabel, aiLines, aiName, mergeAccounts, switchWarning } from './usage.js'
+import { accountLabel, aiLines, aiName, mergeAccounts, providerSections, switchWarning } from './usage.js'
 import { startAppBar } from './appbar.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
@@ -1272,11 +1272,11 @@ function drawConfirm(card, cards) {
  * @param {AccountCard} card @param {AccountCard[]} cards
  */
 function drawAccount(card, cards) {
-  const { key, name, email, from, plan, system, used, local, askable, only, meters: list, note, old, reason, color } = card
+  const { key, email, from, plan, system, used, local, askable, only, meters: list, note, old, reason, color } = card
   const big = used.length > 0
-  const who = email ?? from
-  const chip = who ? el('span', from ? 'account from' : 'account', `${who}${plan ? ` · ${plan}` : ''}`) : null
-  if (chip) chip.title = from ? `계정을 모르는 값: ${from}에서 받음` : chip.textContent ?? ''
+  // AI 이름은 섹션 머리글에 있으므로 칸 머리에는 계정만 적는다
+  const chip = el('span', from ? 'account from' : 'account', `${email ?? from ?? '이메일 모름'}${plan ? ` · ${plan}` : ''}`)
+  chip.title = from ? `계정을 모르는 값: ${from}에서 받음` : chip.textContent ?? ''
   const usedLine = used.length
     ? el(
         'p',
@@ -1303,9 +1303,9 @@ function drawAccount(card, cards) {
     'div',
     'ai-usage',
     el(
-      'h3',
+      'h4',
       '',
-      el('span', 'ai-title', el('span', 'ai-label', name), chip, system ? el('span', 'tag', '시스템 기본') : null),
+      el('span', 'ai-title', chip, system ? el('span', 'tag', '시스템 기본') : null),
       note ? el('span', 'muted note', note) : null
     ),
     usedLine,
@@ -1319,7 +1319,8 @@ function drawAccount(card, cards) {
 }
 
 /**
- * 0.9.15 AI 사용량 탭. 이 컴퓨터와 연결된 컴퓨터의 계정을 같은 계정끼리 합쳐(usage.js의 mergeAccounts) 쓰지 않는 계정까지 그린다.
+ * 0.9.15 AI 사용량 탭. 이 컴퓨터와 연결된 컴퓨터의 계정을 같은 계정끼리 합쳐(usage.js의 mergeAccounts) 쓰지 않는 계정까지,
+ * AI 공급자마다 섹션(머리글 + 계정 칸)으로 나눠 그린다.
  * 다시 그려도 확인 줄과 단추의 초점은 그대로 둔다
  */
 function drawUsage() {
@@ -1331,7 +1332,10 @@ function drawUsage() {
   const left = missing.length ? el('p', 'usage-missing muted', `사용량을 받지 못한 컴퓨터: ${missing.join(', ')}`) : null
   if (left) left.title = '그 컴퓨터가 0.9.2보다 옛 버전이거나 끊겼거나 아직 남기지 않았습니다'
   const empty = cards.length ? null : el('p', 'muted', usage ? '보일 AI 계정이 없습니다.' : '아직 읽지 않았습니다.')
-  usageBox.replaceChildren(el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량')), ...cards.map((card) => drawAccount(card, cards)), ...(empty ? [empty] : []), ...(left ? [left] : []))
+  const sections = providerSections(cards).map(({ name, cards: mine }) =>
+    el('section', 'provider', el('h3', 'provider-head', name, el('span', 'muted', `계정 ${mine.length}개`)), ...mine.map((card) => drawAccount(card, cards)))
+  )
+  usageBox.replaceChildren(el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량')), ...sections, ...(empty ? [empty] : []), ...(left ? [left] : []))
   if (focus) {
     const again = Array.from(usageBox.querySelectorAll('[data-focus]')).find((node) => node instanceof HTMLElement && node.dataset.focus === focus)
     if (again instanceof HTMLElement) again.focus()
