@@ -205,7 +205,9 @@ test('계정 목록: 쓰지 않는 계정의 값과 시스템 기본 계정의 �
       codex: { ...limit(20), usageMetadata: { readingAccount: { accountId: null } } },
       inactiveClaudeAccounts: [
         { accountId: 'c2', rateLimits: limit(97), updatedAt: READ, isFetching: false },
-        { accountId: 'c3', rateLimits: null, updatedAt: 0, isFetching: true }
+        { accountId: 'c3', rateLimits: null, updatedAt: 0, isFetching: true },
+        // 0.9.18 쓰지 않는 시스템 기본 계정의 값은 「<agent>-system-default」에 있다
+        { accountId: 'claude-system-default', rateLimits: limit(60), updatedAt: READ, isFetching: false }
       ],
       inactiveCodexAccounts: [{ accountId: 'x1', rateLimits: limit(5), updatedAt: READ, isFetching: false }]
     }
@@ -218,10 +220,31 @@ test('계정 목록: 쓰지 않는 계정의 값과 시스템 기본 계정의 �
     ['claude', 'c1', 'team@example.com', 'org-a', null, null, null, false, true, false, 40],
     ['claude', 'c2', 'spare@example.com', 'org-b', null, null, null, false, false, true, 97],
     ['claude', 'c3', 'lab@example.com', null, null, null, null, false, false, false, null],
-    ['claude', 'system', 'me@example.com', 'org-s', null, null, null, true, false, false, null],
+    ['claude', 'system', 'me@example.com', 'org-s', null, null, null, true, false, false, 60],
     ['codex', 'x1', 'work@example.com', null, 'p-1', 'w-1', 'Team', false, false, false, 5],
     ['codex', 'system', 'me@example.com', null, 'p-2', null, 'Personal (Pro)', true, true, false, 20]
   ])
+})
+
+test('0.9.18 숫자를 읽은 계정이 「<agent>-system-default」면 시스템 기본 계정의 값이다', async () => {
+  const limit = (used: number) => ({ status: 'ok', updatedAt: READ, weekly: { usedPercent: used, resetsAt: null } })
+  const answer = {
+    codex: {
+      accounts: [{ id: 'x1', email: 'work@example.com', providerAccountId: 'p-1', workspaceAccountId: 'w-1', workspaceLabel: 'Team' }],
+      activeAccountId: null,
+      systemDefault: { email: 'me@example.com', providerAccountId: 'p-2', workspaceAccountId: null, workspaceLabel: 'Personal (Pro)' }
+    },
+    rateLimits: {
+      codex: { ...limit(30), usageMetadata: { readingAccount: { accountId: 'codex-system-default' } } },
+      inactiveCodexAccounts: [{ accountId: 'x1', rateLimits: limit(5), updatedAt: READ, isFetching: false }]
+    }
+  }
+  const report = await createUsageReader(async () => answer)()
+  const weekly = (one: { usage: Pick<Usage, 'limits'> | null } | undefined) => one?.usage?.limits.find(({ kind }) => kind === 'weekly')?.window?.used ?? null
+  const system = report.accounts?.find(({ system }) => system)
+  assert.deepEqual([system?.active, weekly(system)], [true, 30])
+  assert.equal(weekly(report.accounts?.find(({ id }) => id === 'x1')), 5)
+  assert.equal(accountOf(answer, 'codex'), 'me@example.com')
 })
 
 test('계정 목록: 이메일을 모르는 시스템 기본 계정은 쓸 때만 넣고, Orca가 계정 칸을 주지 않은 AI는 넣지 않는다', async () => {

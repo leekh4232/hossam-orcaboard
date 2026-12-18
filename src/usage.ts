@@ -62,6 +62,18 @@ function extraOf(value: unknown): Usage['extra'] {
   return { spent: numberOf(spent), limit: numberOf(spendLimit), currency }
 }
 
+const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null)
+
+/**
+ * 0.9.18 Orca는 시스템 기본 계정의 id를 readingAccount에서는 null이나 「<agent>-system-default」로,
+ * 쓰지 않는 계정의 사용량(inactive…Accounts)에서는 「<agent>-system-default」로 적는다. 모두 'system'으로 맞추고, 그 밖의 id는 그대로(없으면 null)
+ */
+function systemIdOf(agent: string, value: unknown): string | null {
+  if (value === null) return 'system'
+  const id = text(value)
+  return id === `${agent}-system-default` ? 'system' : id
+}
+
 /**
  * 0.9.0 그 AI의 사용량 숫자를 읽은 계정의 이메일. 모르면 짐작하지 않고 null.
  * 1. 사용량의 usageMetadata.readingAccount(숫자를 읽은 계정): accountId가 있으면 그 계정, null이면 시스템 기본 계정
@@ -86,7 +98,7 @@ export function accountOf(answer: unknown, agent: string): string | null {
   const reading = fields(fields(fields(fields(all.rateLimits)[agent]).usageMetadata).readingAccount)
   if ('accountId' in reading) {
     // 숫자를 읽은 계정이 기준. id를 목록에서 찾지 못하면 비워 둔다
-    return reading.accountId === null ? systemEmail() : emailOf(reading.accountId)
+    return systemIdOf(agent, reading.accountId) === 'system' ? systemEmail() : emailOf(reading.accountId)
   }
   const byRuntime = fields(section.activeAccountIdsByRuntime).host
   const active = typeof byRuntime === 'string' && byRuntime ? byRuntime : section.activeAccountId
@@ -110,8 +122,6 @@ function usageOf(agent: string, value: unknown, answer: unknown = null): Usage |
   }
 }
 
-const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null)
-
 /** 쓰지 않는 계정의 사용량을 Orca가 두는 곳 */
 const INACTIVE: Record<string, string> = { claude: 'inactiveClaudeAccounts', codex: 'inactiveCodexAccounts' }
 /** 0.9.15 계정 목록을 읽고 바꿀 수 있는 AI */
@@ -133,12 +143,12 @@ function accountsFor(answer: unknown, agent: string): AiAccount[] {
   const activeId = text(typeof host === 'string' ? host : section.activeAccountId) ?? 'system'
   // 지금 쓰는 계정의 숫자는 그 숫자를 읽은 계정에 붙인다(accountOf와 같은 기준)
   const reading = fields(fields(fields(limits[agent]).usageMetadata).readingAccount)
-  const readingId = 'accountId' in reading ? (text(reading.accountId) ?? 'system') : activeId
+  const readingId = 'accountId' in reading ? (systemIdOf(agent, reading.accountId) ?? 'system') : activeId
   const activeUsage = usageOf(agent, limits[agent])
   const inactive = new Map(
     (Array.isArray(limits[INACTIVE[agent]]) ? (limits[INACTIVE[agent]] as unknown[]) : []).map((entry) => {
       const { accountId, rateLimits } = fields(entry)
-      return [String(accountId), usageOf(agent, rateLimits)] as const
+      return [systemIdOf(agent, accountId) ?? '', usageOf(agent, rateLimits)] as const
     })
   )
   const usageFor = (id: string) => {
