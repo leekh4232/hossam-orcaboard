@@ -375,7 +375,11 @@ body {
   font-size: 11px;
   font-weight: 400;
 }
-/* 0.9.20 공급자 이름 앞 이모지. 띄어쓰기 한 칸보다 조금 넓게 */
+/* 0.9.21 공급자 이름(이모지 포함)은 다른 h3(13px)보다 한 단계 크게 */
+#usage-root .provider-name {
+  font-size: 14px;
+}
+/* 0.9.20 공급자 이름 앞 이모지. 띄어쓰기 한 칸보다 조금 넓게(em이라 글자 크기를 따라감) */
 #usage-root .provider-icon {
   margin-right: 0.4em;
 }
