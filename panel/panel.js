@@ -1127,14 +1127,6 @@ function drawMeter(meter) {
 
 /** @typedef {import('./usage.js').AccountCard} AccountCard */
 
-/** 쓰지 않는 계정의 작은 고리. 이름과 남은 비율 두 줄 @param {import('./usage.js').Meter} meter */
-function drawSmallMeter(meter) {
-  const { left, flag } = meterWords(meter)
-  const node = el('li', meter.level, ring(meter), el('div', 'text', el('b', '', meter.name), el('small', '', [left, flag].filter(Boolean).join(' '))))
-  node.title = [`${meter.name} ${left}`, flag, meter.word, meter.detail].filter(Boolean).join(' · ')
-  return node
-}
-
 /**
  * 0.9.15 계정 전환 확인 줄의 상태. key는 연 칸, computer는 부탁할 다른 컴퓨터(이 컴퓨터를 바꾸면 null).
  * 자동 새로고침이 칸을 다시 그려도 이 값으로 확인 줄과 고른 봇을 그대로 둔다
@@ -1292,24 +1284,24 @@ function drawMachine(card, { computer, here, state, account, note, old, reachabl
 }
 
 /**
- * 계정 칸 하나. 쓰는 계정은 큰 고리, 쓰지 않는 계정은 작은 고리 두 줄, 값이 없으면 까닭 한 줄.
+ * 계정 칸 하나. 고리는 쓰는 계정과 쓰지 않는 계정이 같은 크기이고, 쓰지 않는 계정은 칸에 idle을 붙여 흐리게 한다(0.9.22).
+ * 값이 없으면 까닭 한 줄.
  * 그 아래 이 컴퓨터와 연결된 모든 컴퓨터를 한 줄씩 둔다(0.9.16)
  * @param {AccountCard} card @param {AccountCard[]} cards
  */
 function drawAccount(card, cards) {
   const { key, email, from, plan, system, used, machines, meters: list, note, recalled, old, reason, color } = card
-  const big = used.length > 0
   // AI 이름은 섹션 머리글에 있으므로 칸 머리에는 계정만 적는다
   // 0.9.20 메일을 모르는 시스템 기본 계정은 컴퓨터 이름 대신 「시스템 기본 · 메일 모름」
   const name = email ?? from ?? (system ? '시스템 기본 · 메일 모름' : '이메일 모름')
   const chip = el('span', from ? 'account from' : 'account', `${name}${plan ? ` · ${plan}` : ''}`)
   chip.title = from ? `계정을 모르는 값: ${from}에서 받음` : chip.textContent ?? ''
   const body = list.length
-    ? el('ul', `meters${big ? '' : ' small'}${old ? ' old' : ''}`, ...list.map(big ? drawMeter : drawSmallMeter))
+    ? el('ul', `meters${old ? ' old' : ''}`, ...list.map(drawMeter))
     : el('p', 'reason muted', reason)
   const node = el(
     'div',
-    'ai-usage',
+    used.length ? 'ai-usage' : 'ai-usage idle',
     el(
       'h4',
       '',

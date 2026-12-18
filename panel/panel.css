@@ -387,7 +387,7 @@ body {
   border-bottom: 0;
 }
 
-/* 0.9.15 AI 사용량 탭. 쓰는 계정은 위의 큰 고리, 쓰지 않는 계정은 작은 고리 두 줄 */
+/* 0.9.15 AI 사용량 탭. 0.9.22부터 쓰는 계정과 쓰지 않는 계정의 고리 크기·배치가 같다 */
 #usage-root .ai-usage {
   padding: 2px 0 10px;
   border-bottom: 1px solid var(--orca-border);
@@ -454,16 +454,12 @@ body {
   font-weight: 700;
   background: color-mix(in srgb, var(--level) 14%, transparent);
 }
-#usage-root .meters.small {
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-  gap: 4px 10px;
+/* 0.9.22 쓰지 않는 계정은 고리를 흐리게, 글은 읽을 수 있을 만큼만 낮춘다. 컴퓨터 줄과 단추는 그대로 */
+#usage-root .ai-usage.idle .ring {
+  opacity: 0.45;
 }
-#usage-root .meters.small .ring {
-  width: 30px;
-  height: 30px;
-}
-#usage-root .meters.small .ring strong {
-  font-size: 10px;
+#usage-root .ai-usage.idle .meters .text {
+  opacity: 0.75;
 }
 #usage-root .reason {
   font-size: 12px;
