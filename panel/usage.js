@@ -403,10 +403,16 @@ function cardOf(group, remotes, read, now) {
   }
 }
 
+/**
+ * 사용량 값을 읽지 못한 칸(고리 없이 까닭만 적는 칸). 오래된 값도 고리가 있으면 값이 있는 칸이다.
+ * 0.9.17 섹션 맨 아래로 보내고, 0.9.19 바꾸기·부탁 단추를 그리지 않는다
+ * @param {Pick<AccountCard, 'meters'>} card
+ */
+export const noValue = (card) => card.meters.length === 0
+
 /** @param {AccountCard} a @param {AccountCard} b */
 function cardOrder(a, b) {
-  // 0.9.17 값이 없는 칸(고리 없이 까닭만 적는 칸)은 섹션 맨 아래. 오래된 값도 고리가 있으면 값이 있는 칸이다
-  const empty = (/** @type {AccountCard} */ card) => Number(card.meters.length === 0)
+  const empty = (/** @type {AccountCard} */ card) => Number(noValue(card))
   const tier = (/** @type {AccountCard} */ card) => (card.used.some(({ here }) => here) ? 0 : card.used.length ? 1 : 2)
   return (
     agentRank(a.agent) - agentRank(b.agent) ||

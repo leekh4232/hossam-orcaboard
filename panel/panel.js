@@ -31,7 +31,7 @@ import {
   workerLines,
   workerSummary
 } from './format.js'
-import { accountLabel, aiLines, aiName, mergeAccounts, providerSections, switchWarning } from './usage.js'
+import { accountLabel, aiLines, aiName, mergeAccounts, noValue, providerSections, switchWarning } from './usage.js'
 import { startAppBar } from './appbar.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
@@ -1278,9 +1278,11 @@ function drawMachine(card, { computer, here, state, account, note, old, reachabl
   const name = el('span', 'who', `${here ? '●' : '○'} ${computer}`)
   name.title = computer
   const tail = []
+  // 0.9.19 값을 읽지 못한 계정은 컴퓨터 줄과 사용 중 표시만 두고 바꾸기·부탁 단추는 그리지 않는다
+  const act = !noValue(card)
   if (state === 'using') tail.push(el('span', 'using', '사용 중'))
-  else if (here && state === 'idle' && account?.id && !account.needsSignIn) tail.push(action('바꾸기', `use:${card.key}`, () => void openSwitch(card, null)))
-  else if (!here && reachable) tail.push(action('이 계정 쓰기 부탁', `ask:${card.key}:${computer}`, () => void openSwitch(card, computer)))
+  else if (act && here && state === 'idle' && account?.id && !account.needsSignIn) tail.push(action('바꾸기', `use:${card.key}`, () => void openSwitch(card, null)))
+  else if (act && !here && reachable) tail.push(action('이 계정 쓰기 부탁', `ask:${card.key}:${computer}`, () => void openSwitch(card, computer)))
   if (note) {
     const why = el('span', 'muted why', note)
     why.title = note
@@ -1314,7 +1316,7 @@ function drawAccount(card, cards) {
     ),
     body,
     el('ul', 'machines', ...machines.map((machine) => drawMachine(card, machine))),
-    switching?.key === key ? drawConfirm(card, cards) : null
+    switching?.key === key && !noValue(card) ? drawConfirm(card, cards) : null
   )
   node.style.setProperty('--ai-light', color.light)
   node.style.setProperty('--ai-dark', color.dark)
