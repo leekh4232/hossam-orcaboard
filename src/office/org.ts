@@ -1,6 +1,6 @@
 // 조직 현황 계산. 읽기만 한다.
 import { computerName } from '../board'
-import type { Automation, Bot, GuideRole, Org, Role } from './protocol'
+import type { Automation, Bot, Org, Role, SoulRole } from './protocol'
 import type { Launch } from './orcastate'
 
 export type RawBot = { id: string; name: string; agent: string; paused?: boolean; specialty?: string; linked?: string[]; server?: { name: string; on: string } | null }
@@ -27,11 +27,13 @@ export type BotRecords = { version: 1; bots: Record<string, { model: string | nu
 
 /**
  * 직책. 봇 이름은 보지 않고 플러그인이 SOUL.md에 넣은 사무실 지침 구간(soul.ts guideRoleOf)으로 정한다(0.9.5).
- * 지침 구간이 없거나 깨졌으면 그 밖. SOUL.md를 읽지 못했으면(undefined) null
+ * 지침 구간이 없거나 깨졌으면 그 밖. SOUL.md를 읽지 못했으면(undefined) null.
+ * 옛 「비서실장」 구간은 이름만 바뀐 같은 역할이라 총괄 팀장, 옛 「팀장」 구간은 팀장(옛 지침)으로 둠
  */
-export function roleFromGuide(guide: GuideRole | 'broken' | null | undefined): Role | null {
+export function roleFromGuide(guide: SoulRole | 'broken' | null | undefined): Role | null {
   if (guide === undefined) return null
-  return guide === '비서실장' || guide === '팀장' ? guide : '그 밖'
+  if (guide === '비서실장') return '총괄 팀장'
+  return guide === null || guide === 'broken' ? '그 밖' : guide
 }
 
 export function automationAgent(raw: RawAutomation): string | null {
@@ -98,7 +100,7 @@ export function buildOrg(
   records: BotRecords | null,
   now: number,
   launches: Map<string, Launch> | null = null,
-  guides: Map<string, GuideRole | 'broken' | null> = new Map()
+  guides: Map<string, SoulRole | 'broken' | null> = new Map()
 ): Org {
   const bots: Bot[] = rawBots.map((raw) => {
     const record = botModel(raw.id, raw.name, launches, records)

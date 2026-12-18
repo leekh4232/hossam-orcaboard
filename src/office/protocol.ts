@@ -1,5 +1,6 @@
 // 패널과 워커가 함께 읽는 계약. 자료 모양은 여기 한 곳에만 적는다.
-export type Role = '비서실장' | '팀장' | '그 밖'
+// 팀장은 총괄 팀장 한 명이고 나머지는 팀원. 옛 팀장(lead) 지침 구간은 읽기만 함
+export type Role = '총괄 팀장' | '팀원' | '팀장' | '그 밖'
 
 export type Avatar = { image: string } | { emoji: string }
 
@@ -198,7 +199,11 @@ export type Folders = {
   error: string
 }
 
-export type GuideRole = '비서실장' | '팀장'
+/** 새로 지정할 수 있는 지침 역할 */
+export type GuideRole = '총괄 팀장' | '팀원'
+
+/** SOUL.md 지침 구간에서 읽는 역할. 옛 구간 「비서실장」「팀장」은 읽기만 하고 새로 쓰지 않음 */
+export type SoulRole = GuideRole | '비서실장' | '팀장'
 
 export type DiffLine = { op: ' ' | '+' | '-'; text: string }
 
@@ -355,7 +360,7 @@ export type BotDetail = {
   /** 봇 자신의 도구(MCP 서버)와 AI 설정에서 받은 도구 수. 읽지 못하면 null */
   tools: { own: { name: string; detail: string }[]; inherited: number } | null
   /** SOUL.md 안 사무실 지침 구간의 역할. 없으면 null, 깨졌으면 'broken' */
-  guide: GuideRole | 'broken' | null
+  guide: SoulRole | 'broken' | null
   soul: string
   skills: string[]
   path: string

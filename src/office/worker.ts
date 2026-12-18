@@ -57,7 +57,7 @@ import type {
   SettingValue,
   FolderCandidate,
   Folders,
-  GuideRole,
+  SoulRole,
   JournalAction,
   JournalEntry,
   ModelCatalog,
@@ -379,7 +379,7 @@ export function activateWith(deps: Deps) {
     const readAutos = async () => ((await deps.run(['automations', 'list'])) as { automations: RawAutomation[] }).automations ?? []
     /** 0.9.5 이 컴퓨터 봇마다 SOUL.md의 사무실 지침 구간. 다른 컴퓨터 봇과 읽지 못한 봇은 넣지 않는다(직책을 모름) */
     const readGuides = async (bots: RawBot[]) => {
-      const guides = new Map<string, GuideRole | 'broken' | null>()
+      const guides = new Map<string, SoulRole | 'broken' | null>()
       await Promise.all(
         bots
           .filter((b) => !b.server)
@@ -882,7 +882,7 @@ export function activateWith(deps: Deps) {
     // 주인이 Orca에서 같은 이름으로 봇을 만든 뒤 「설정 복사」를 누르면 SOUL.md·skills·모델을 씀
     orca.panels.handle('bot.template', async ({ source }) => {
       const d = await botDetail(source)
-      return { source, name: '', purpose: d.purpose, agent: d.agent, model: d.model, effort: d.effort, guide: (d.guide === 'broken' || d.guide === null ? 'keep' : d.guide) as GuideChoice, soul: d.soul, skills: d.skills }
+      return { source, name: '', purpose: d.purpose, agent: d.agent, model: d.model, effort: d.effort, guide: d.guide === '총괄 팀장' || d.guide === '팀원' ? d.guide : 'keep', soul: d.soul, skills: d.skills }
     })
 
     orca.panels.handle('bot.copy', async (form: BotForm) => {

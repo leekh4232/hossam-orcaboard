@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { DiffLine, GuideRole } from './protocol'
+import type { DiffLine, GuideRole, SoulRole } from './protocol'
 import type { GuideSection } from './profile'
 
 /** 구간 표시(0.8.9~). 쓸 때는 늘 이것 */
@@ -210,29 +210,39 @@ export const EXAMPLE_SECTIONS: GuideSection[] = [
   {
     // 넘기는 봇과 받는 봇 모두에게 해당하므로 두 역할에 같은 줄을 둔다
     title: '보고',
-    chief: ['맡길 일은 담당 팀장에게 보내고, 보낸 사실을 주인에게 알림', HANDOFF_LINE],
-    lead: ['진행 상황과 결과는 주인에게 직접 보고함', HANDOFF_LINE]
+    chief: ['맡길 일은 담당 팀원에게 직접 지시하고, 지시한 사실을 주인에게 알림', HANDOFF_LINE],
+    member: [
+      '다른 봇에게 업무를 지시하지 않음',
+      '담당 밖의 일과 업무지침 관련 지시는 총괄 팀장에게 넘김',
+      '진행 상황과 결과는 주인에게 직접 보고함',
+      HANDOFF_LINE
+    ]
   },
   {
     title: '워커',
     chief: [],
-    lead: ['코드 작업은 워커에게 맡김', '동시에 일하는 워커는 {workerLimit}개를 넘기지 않음']
+    member: ['실무는 등록 프로젝트의 워커가 함', '동시에 일하는 워커는 {workerLimit}개를 넘기지 않음']
   },
   {
     title: '사용량 확인',
     chief: ['큰 일을 맡기기 전에 사용량을 확인함'],
-    lead: ['워커를 시작하기 전에 사용량을 확인하고, 5시간 {warn5h}% 이상이거나 주간 {warnWeekly}% 이상이면 주인에게 알림']
+    member: ['워커를 시작하기 전에 사용량을 확인하고, 5시간 {warn5h}% 이상이거나 주간 {warnWeekly}% 이상이면 주인에게 알림']
+  },
+  {
+    title: '같은 시험 최대 3번',
+    chief: [],
+    member: ['같은 시험은 최대 3번까지만 실행하고, 3번 안에 결론이 나지 않으면 멈추고 주인에게 보고함']
   },
   {
     title: '주인에게 묻는 방법',
     chief: ['채팅에서 답을 받으면 다른 일보다 먼저 항목 상태를 진행 중으로 되돌리고 답 내용을 기록에 남김'],
-    lead: ['채팅에서 답을 받으면 다른 일보다 먼저 항목 상태를 진행 중으로 되돌리고 답 내용을 기록에 남김']
+    member: ['채팅에서 답을 받으면 다른 일보다 먼저 항목 상태를 진행 중으로 되돌리고 답 내용을 기록에 남김']
   },
   {
     // 작업 현황 카드의 답글 아이콘이 붙이는 머리말과 짝(0.9.8에 생김). 채팅 선택 창의 답은 위 절의 줄이 이미 다룬다
     title: '이어서 지시',
     chief: [FOLLOW_UP_LINE],
-    lead: [FOLLOW_UP_LINE]
+    member: [FOLLOW_UP_LINE]
   }
 ]
 
@@ -245,12 +255,16 @@ const lines = (list: string[], n: GuideNumbers) =>
   list.filter((l) => n.workerLimit > 0 || !l.includes('{workerLimit}')).map((l) => fill(l, n))
 
 export function sections(n: GuideNumbers): Section[] {
-  return (n.sections ?? EXAMPLE_SECTIONS).map((s) => ({ title: s.title, chief: lines(s.chief, n), lead: lines(s.lead, n) }))
+  return (n.sections ?? EXAMPLE_SECTIONS).map((s) => ({ title: s.title, chief: lines(s.chief, n), member: lines(s.member, n) }))
 }
 
-/** 역할에 맞는 지침 본문(마크다운). 구간 표시는 붙이지 않음 */
+/** 새로 지정할 수 있는 역할. 옛 「팀장」「비서실장」 구간은 읽기만 함 */
+export const GUIDE_ROLES: readonly GuideRole[] = ['총괄 팀장', '팀원']
+
+/** 역할에 맞는 지침 본문(마크다운). 구간 표시는 붙이지 않음. 패널이 보낸 값이 옛 역할이면 거절 */
 export function guideText(role: GuideRole, n: GuideNumbers): string {
-  const pick = (s: Section) => (role === '비서실장' ? s.chief : s.lead)
+  if (!GUIDE_ROLES.includes(role)) throw new Error(`「${role}」 지침은 새로 지정할 수 없습니다. 총괄 팀장 또는 팀원을 골라 주세요.`)
+  const pick = (s: Section) => (role === '총괄 팀장' ? s.chief : s.member)
   const parts = [`## 사무실 지침(${role})`]
   for (const s of sections(n)) {
     const lines = pick(s)
@@ -299,8 +313,8 @@ export function setSoulPurpose(text: string, purpose: string): string {
   return next.join(eol)
 }
 
-/** SOUL.md 안 사무실 지침 구간의 역할. 구간이 없으면 null, 표시가 깨졌으면 'broken' */
-export function guideRoleOf(text: string): GuideRole | 'broken' | null {
+/** SOUL.md 안 사무실 지침 구간의 역할. 구간이 없으면 null, 표시가 깨졌으면 'broken'. 옛 제목(비서실장·팀장)은 그대로 돌려줌 */
+export function guideRoleOf(text: string): SoulRole | 'broken' | null {
   let found: SoulBlock
   try {
     found = findBlock(text)
@@ -309,8 +323,8 @@ export function guideRoleOf(text: string): GuideRole | 'broken' | null {
   }
   if (!found) return null
   const block = text.slice(found.start, found.end)
-  if (block.includes('사무실 지침(비서실장)')) return '비서실장'
-  if (block.includes('사무실 지침(팀장)')) return '팀장'
+  const role = ([...GUIDE_ROLES, '비서실장', '팀장'] as const).find((r) => block.includes(`사무실 지침(${r})`))
+  return role ?? null
   return null
 }
 

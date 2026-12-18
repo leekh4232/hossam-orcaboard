@@ -75,8 +75,8 @@ test('SOUL.md 하는 일 문단과 지침 구간', () => {
   const next = setSoulPurpose(soul, '화면도 맡습니다.')
   assert.equal(next, '# 개발팀장\n\n화면도 맡습니다.\n\n## How I work\n\n- 원래 줄\n')
   const n = { warn5h: 80, warnWeekly: 90, workerLimit: 4, idleHours: 24 }
-  const withGuide = applyBlock(next, soulBlock('팀장', n as never)).next
-  assert.equal(guideRoleOf(withGuide), '팀장')
+  const withGuide = applyBlock(next, soulBlock('팀원', n as never)).next
+  assert.equal(guideRoleOf(withGuide), '팀원')
   assert.equal(guideRoleOf(next), null)
   assert.equal(removeBlock(withGuide), next)
 })

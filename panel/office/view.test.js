@@ -47,8 +47,11 @@ test('봇 상세 드롭다운: 그대로 없이 지금 값에 ✓, 기본값·�
   assert.deepEqual(modelChoices(CATALOG, 'claude', null)[0], { value: '', label: 'Orca 기본값', current: true })
   assert.deepEqual(cur(effortChoices(CATALOG, 'claude', 'opus', 'high', 'opus')), ['high'])
   assert.deepEqual(cur(effortChoices(CATALOG, 'claude', 'sonnet', 'high', 'opus')), [])
-  assert.deepEqual(guideChoices(null).map((c) => [c.label, c.current]), [['팀장 지침', false], ['비서실장 지침', false], ['없음', true]])
+  assert.deepEqual(guideChoices(null).map((c) => [c.label, c.current]), [['총괄 팀장 지침', false], ['팀원 지침', false], ['없음', true]])
   assert.equal(guideChoices('broken')[0].label, '표시 깨짐')
+  // 옛 구간은 지금 값일 때만 보이고 고를 목록에는 없음
+  assert.deepEqual(guideChoices('팀장').map((c) => [c.value, c.label, c.current]), [['팀장', '팀장 지침(옛 문안)', true], ['총괄 팀장', '총괄 팀장 지침', false], ['팀원', '팀원 지침', false], ['none', '없음', false]])
+  assert.equal(guideChoices('비서실장')[0].label, '총괄 팀장 지침(옛 문안)')
   const d = { name: '봇', model: 'opus', effort: 'high', guide: '팀장', soul: 'a', soulHash: 's', memoryHash: 'm' }
   const keep = { soulHash: 's', forget: [], add: [], memoryHash: 'm' }
   assert.deepEqual(saveRequest(d, { model: 'opus', effort: 'high', guide: '팀장', soul: 'a', forget: [], add: '' }), { bot: '봇', model: null, effort: null, purpose: null, guide: 'keep', soul: null, ...keep })

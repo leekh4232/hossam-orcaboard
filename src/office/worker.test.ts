@@ -126,7 +126,7 @@ test('조직·사용량·지침 복사', async () => {
   assert.equal(usage.workerLimit, 0)
   assert.deepEqual(usage.warnings, ['Codex 5시간 84% (기준 80%)'])
   const guides = await worker.request('guides.read')
-  assert.deepEqual(guides.map((g) => g.id), ['chief', 'lead'])
+  assert.deepEqual(guides.map((g) => g.id), ['chief', 'member'])
   await worker.request('guides.copy', { id: 'chief' })
   assert.match(copied[0], /전달을 마치면 주인에게 알림/)
   assert.match(guides[1].text, /5시간 80% 이상이거나 주간 90% 이상/)
@@ -182,7 +182,7 @@ test('자동화: AI 바꾸기 미리보기 → 적용, 지우거나 끄는 명�
 
 test('SOUL.md: 차이 미리보기 → 반영(구간 밖 그대로, 백업)', async () => {
   const { worker, files, writes, backups } = await start()
-  const plan = await worker.request('soul.preview', { bot: '개발팀장', role: '팀장' })
+  const plan = await worker.request('soul.preview', { bot: '개발팀장', role: '팀원' })
   assert.equal(plan.mode, 'insert')
   assert.ok(plan.diff.some((d) => d.op === '+' && d.text.includes('<!-- 사무실 지침 시작 -->')))
   assert.deepEqual(writes, [])
@@ -195,24 +195,27 @@ test('SOUL.md: 차이 미리보기 → 반영(구간 밖 그대로, 백업)', as
   assert.deepEqual(backups, [SOUL_TEXT])
 
   // 같은 지침이면 바꿀 것이 없음
-  assert.equal((await worker.request('soul.preview', { bot: '개발팀장', role: '팀장' })).mode, 'same')
+  assert.equal((await worker.request('soul.preview', { bot: '개발팀장', role: '팀원' })).mode, 'same')
   // 역할을 바꾸면 구간만 바뀜
-  const chief = await worker.request('soul.preview', { bot: '개발팀장', role: '비서실장' })
+  const chief = await worker.request('soul.preview', { bot: '개발팀장', role: '총괄 팀장' })
   assert.equal(chief.mode, 'replace')
   assert.match(result.message, /backups\/soul\//)
 })
 
 test('SOUL.md: 미리보기 뒤 파일이 바뀌면 반영하지 않음', async () => {
   const { worker, files } = await start()
-  const plan = await worker.request('soul.preview', { bot: '개발팀장', role: '팀장' })
+  const plan = await worker.request('soul.preview', { bot: '개발팀장', role: '팀원' })
   files.set(SOUL_PATH, SOUL_TEXT + '주인이 더한 줄\n')
   const refused = await worker.request('soul.apply', { planId: plan.id })
   assert.equal(refused.ok, false)
   assert.match(refused.message, /미리보기 뒤 SOUL.md가 바뀌었/)
 
-  const again = await worker.request('soul.preview', { bot: '개발팀장', role: '팀장' })
+  const again = await worker.request('soul.preview', { bot: '개발팀장', role: '팀원' })
   assert.equal((await worker.request('soul.apply', { planId: again.id })).ok, true)
-  await assert.rejects(worker.request('soul.preview', { bot: '없는 봇', role: '팀장' }), /봇을 찾지 못했습니다/)
+  await assert.rejects(worker.request('soul.preview', { bot: '없는 봇', role: '팀원' }), /봇을 찾지 못했습니다/)
+  // 팀장(lead) 지침은 새로 지정하지 못함
+  await assert.rejects(worker.request('soul.preview', { bot: '개발팀장', role: '팀장' as never }), /새로 지정할 수 없습니다/)
+
 })
 
 // ── 0.3.0 ─────────────────────────────────────────────────────
@@ -232,14 +235,21 @@ test('봇 설정: 하는 일·지침·모델을 저장 한 번에', async () => 
   const { worker, calls, files } = await start()
   const d = await worker.request('bot.read', { bot: '개발팀장' })
   assert.deepEqual([d.purpose, d.guide, d.agent], ['주인 글', null, 'claude'])
-  const { outcomes: out } = await worker.request('bot.save', { bot: '개발팀장', model: 'claude-opus-5-5', effort: 'high', purpose: '플러그인을 만듭니다.', guide: '팀장' })
+  const { outcomes: out } = await worker.request('bot.save', { bot: '개발팀장', model: 'claude-opus-5-5', effort: 'high', purpose: '플러그인을 만듭니다.', guide: '팀원' })
   assert.ok(out.every((o) => o.ok), JSON.stringify(out))
   assert.deepEqual(calls.filter((c) => c[1] === 'set').at(-1), ['bot', 'set', '--bot', '개발팀장', '--model', 'claude-opus-5-5', '--effort', 'high'])
   const soul = files.get(SOUL_PATH)!
   assert.match(soul, /^# 개발팀장\n\n플러그인을 만듭니다\.\n/)
   assert.match(soul, /<!-- 사무실 지침 시작 -->/)
   const again = await worker.request('bot.read', { bot: '개발팀장' })
-  assert.equal(again.guide, '팀장')
+  assert.equal(again.guide, '팀원')
+  assert.equal(again.role, '팀원')
+  assert.match(files.get(SOUL_PATH)!, /## 사무실 지침\(팀원\)/)
+  // 팀장(lead) 지침은 새로 지정하지 못하고 SOUL.md도 그대로 둠
+  const kept = files.get(SOUL_PATH)
+  const { outcomes: lead } = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '팀장' as never })
+  assert.deepEqual(lead.map((o) => [o.ok, /새로 지정할 수 없습니다/.test(o.message)]), [[false, true]])
+  assert.equal(files.get(SOUL_PATH), kept)
   // 같은 값이면 바꿀 것 없음
   const { outcomes: same } = await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: '플러그인을 만듭니다.', guide: 'keep' })
   assert.deepEqual(same.map((o) => o.message), ['바꿀 것이 없습니다.'])
@@ -608,7 +618,7 @@ test('0.8.9 옛 표시가 든 SOUL.md에 지침을 다시 적용하면 새 표�
   // 켤 때 바꾸기를 이미 한 뒤(예: 그 뒤 옛 파일을 되살림)를 흉내 냄
   const { worker, files } = await start()
   files.set(SOUL_PATH, `${SOUL_TEXT}\n${OLD_BLOCK}\n`)
-  const plan = await worker.request('soul.preview', { bot: '개발팀장', role: '팀장' })
+  const plan = await worker.request('soul.preview', { bot: '개발팀장', role: '팀원' })
   assert.equal(plan.mode, 'replace')
   assert.equal((await worker.request('soul.apply', { planId: plan.id })).ok, true)
   const soul = files.get(SOUL_PATH)!

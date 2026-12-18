@@ -4,14 +4,17 @@ import { parseProfile } from './profile'
 import { buildUsage, newAlerts, statusText } from './usage'
 
 test('역할: 이름은 보지 않고 SOUL.md 지침 구간으로 가름(0.9.5)', () => {
-  assert.equal(roleFromGuide('비서실장'), '비서실장')
+  assert.equal(roleFromGuide('총괄 팀장'), '총괄 팀장')
+  assert.equal(roleFromGuide('팀원'), '팀원')
+  // 옛 구간: 비서실장은 이름만 바뀐 총괄 팀장, 팀장은 옛 지침으로 그대로 보임
+  assert.equal(roleFromGuide('비서실장'), '총괄 팀장')
   assert.equal(roleFromGuide('팀장'), '팀장')
   assert.equal(roleFromGuide(null), '그 밖')
   assert.equal(roleFromGuide('broken'), '그 밖')
   assert.equal(roleFromGuide(undefined), null)
   // 이름에 「팀장」이 들어 있어도 지침 구간을 읽지 못했으면 모름
-  const org = buildOrg([{ id: 'b1', name: '개발팀장', agent: 'claude' }, { id: 'b2', name: '도우미', agent: 'claude' }], [], null, 10, null, new Map([['b2', '비서실장' as const]]))
-  assert.deepEqual(org.bots.map((b) => b.role), [null, '비서실장'])
+  const org = buildOrg([{ id: 'b1', name: '개발팀장', agent: 'claude' }, { id: 'b2', name: '도우미', agent: 'claude' }], [], null, 10, null, new Map([['b2', '총괄 팀장' as const]]))
+  assert.deepEqual(org.bots.map((b) => b.role), [null, '총괄 팀장'])
 })
 
 test('조직: 어느 AI도 기준으로 삼지 않아 AI가 달라도 어긋남으로 세지 않음', () => {
@@ -85,4 +88,21 @@ test('워커 기준 0은 제한 없음: 워커가 많아도 경고와 알림을 
   const on = buildUsage({ rateLimits: {} }, 5, SETTINGS, NOW)
   assert.deepEqual(on.warnings, ['일하는 워커 5개 (기준 4개)'])
   assert.deepEqual(newAlerts(on, {}).messages, ['일하는 워커 5개 (기준 4개)'])
+})
+
+test('지침 파일: 팀원 문안(member)이 없는 옛 절은 팀장 문안(lead)을 팀원 문안으로 읽음', () => {
+  const profile = parseProfile(
+    JSON.stringify({
+      sections: [
+        { title: '옛 절', chief: ['가'], lead: ['나'] },
+        { title: '새 절', chief: ['다'], lead: ['쓰지 않음'], member: ['라'] },
+        { title: '팀원 뺌', chief: ['마'], lead: ['쓰지 않음'], member: [] }
+      ]
+    })
+  )
+  assert.deepEqual(profile?.sections, [
+    { title: '옛 절', chief: ['가'], member: ['나'] },
+    { title: '새 절', chief: ['다'], member: ['라'] },
+    { title: '팀원 뺌', chief: ['마'], member: [] }
+  ])
 })

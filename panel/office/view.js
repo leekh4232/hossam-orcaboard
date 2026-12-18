@@ -12,8 +12,8 @@ export const TABS = [
 
 export const GUIDES = [
   { value: 'keep', label: '그대로' },
-  { value: '팀장', label: '팀장 지침' },
-  { value: '비서실장', label: '비서실장 지침' },
+  { value: '총괄 팀장', label: '총괄 팀장 지침' },
+  { value: '팀원', label: '팀원 지침' },
   { value: 'none', label: '지침 빼기' }
 ]
 
@@ -67,13 +67,16 @@ export function effortChoices(catalog, agent, model, current, currentModel) {
   return withCurrent(list, current ?? '', (v) => (v ? v : '기본'))
 }
 
+/** 옛 지침 구간(SOUL.md에서 읽기만 함)의 이름. 고를 수는 없고 지금 값일 때만 보임 */
+const OLD_GUIDES = { 비서실장: '총괄 팀장 지침(옛 문안)', 팀장: '팀장 지침(옛 문안)' }
+
 export function guideChoices(current) {
   const list = [
-    { value: '팀장', label: '팀장 지침' },
-    { value: '비서실장', label: '비서실장 지침' },
+    { value: '총괄 팀장', label: '총괄 팀장 지침' },
+    { value: '팀원', label: '팀원 지침' },
     { value: 'none', label: '없음' }
   ]
-  return withCurrent(list, current === null ? 'none' : current, () => '표시 깨짐')
+  return withCurrent(list, current === null ? 'none' : current, (v) => OLD_GUIDES[v] ?? '표시 깨짐')
 }
 
 // SOUL.md의 사무실 지침 구간 표시(src/office/soul.ts의 START·END·OLD_START·OLD_END와 같은 글). 표식 글은 바꾸지 않는다.
@@ -215,7 +218,7 @@ export function agoText(ms) {
   return `${Math.floor(h / 24)}일 전`
 }
 
-export const roleText = (role) => (role === '그 밖' ? '봇' : role)
+export const roleText = (role) => (role === '그 밖' ? '봇' : role === '팀장' ? '팀장(옛 지침)' : role)
 
 /** 프로젝트 줄의 상태 칸 */
 export function projectState(row) {

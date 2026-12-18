@@ -3,8 +3,11 @@
 // 이 파일은 백업·복원으로 옮겨지지 않는다(컴퓨터마다 따로 둔다).
 import { readFile } from 'node:fs/promises'
 
-/** 지침 문안 한 절. 글 안의 {warn5h}, {warnWeekly}, {workerLimit}는 지금 설정값으로 바꾼다 */
-export type GuideSection = { title: string; chief: string[]; lead: string[] }
+/**
+ * 지침 문안 한 절. chief는 총괄 팀장, member는 팀원 문안이다.
+ * 글 안의 {warn5h}, {warnWeekly}, {workerLimit}는 지금 설정값으로 바꾼다
+ */
+export type GuideSection = { title: string; chief: string[]; member: string[] }
 
 /** 어느 AI도 기준으로 삼지 않는다(0.8.7). 예전 파일에 남은 chiefAgent·automationAgent는 읽지 않는다 */
 export type OfficePolicy = {
@@ -31,7 +34,8 @@ export function parseProfile(text: string): OfficeProfile | null {
   const list = Array.isArray(sections)
     ? sections
         .filter((s): s is Record<string, unknown> => typeof s === 'object' && s !== null && typeof (s as { title?: unknown }).title === 'string')
-        .map((s) => ({ title: String(s.title), chief: strings(s.chief), lead: strings(s.lead) }))
+        // 팀원 문안(member)이 없는 옛 파일은 그 절의 옛 팀장 문안(lead)을 팀원 문안으로 읽는다. member: []는 그 절을 팀원 지침에서 뺀다
+        .map((s) => ({ title: String(s.title), chief: strings(s.chief), member: strings(s.member === undefined ? s.lead : s.member) }))
     : null
   const p = typeof policy === 'object' && policy ? policy : {}
   return {

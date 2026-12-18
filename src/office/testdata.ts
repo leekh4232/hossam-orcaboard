@@ -154,8 +154,8 @@ export function memoryFs(files: Map<string, string>, dirs: Set<string> = new Set
 /** 시험용 지침 문안과 조직 정책(guides.json 모양). 실제 사람의 지침이 아님 */
 export const TEST_PROFILE: OfficeProfile = {
   sections: [
-    { title: '보고', chief: ['전달을 마치면 주인에게 알림'], lead: ['결과를 직접 보고함'] },
-    { title: '워커', chief: [], lead: ['새 워커는 Claude를 먼저 씀', '5시간 {warn5h}% 이상이거나 주간 {warnWeekly}% 이상이면 미룸'] }
+    { title: '보고', chief: ['전달을 마치면 주인에게 알림'], member: ['결과를 직접 보고함'] },
+    { title: '워커', chief: [], member: ['새 워커는 Claude를 먼저 씀', '5시간 {warn5h}% 이상이거나 주간 {warnWeekly}% 이상이면 미룸'] }
   ],
   policy: { notes: ['자동화는 켜기 전에 주인이 확인함'] }
 }
