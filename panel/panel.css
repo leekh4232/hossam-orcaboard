@@ -563,7 +563,8 @@ nav#tabs {
   background: none;
 }
 #board-root .open-button.timeline,
-#board-root .open-button.flow {
+#board-root .open-button.flow,
+#board-root .open-button.fold-all {
   border-color: var(--orca-border);
   color: var(--orca-foreground);
 }
@@ -578,10 +579,11 @@ nav#tabs {
   gap: 0 10px;
   margin: 20px 0 8px;
 }
+/* 0.9.26 「내 답을 기다리는 일」도 이 줄을 쓴다. 단추는 오른쪽 끝에 모이고 「모두 접기」가 맨 끝에 온다 */
 #board-root .rest-head h2 {
-  margin: 0;
+  margin: 0 auto 0 0;
 }
-#board-root .rest-head .flow-open {
+#board-root .rest-head :is(.flow-open, .fold-all) {
   padding: 1px 8px;
   font-size: 12px;
 }

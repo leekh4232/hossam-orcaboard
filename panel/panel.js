@@ -365,6 +365,8 @@ function foldButton(id, title, folded) {
   button.setAttribute('aria-expanded', String(!folded))
   button.setAttribute('aria-label', `${title} ${folded ? '펴기' : '접기'}`)
   button.title = folded ? '펴기' : '접기'
+  button.dataset.task = id
+  button.dataset.action = 'fold'
   button.addEventListener('click', (event) => {
     event.stopPropagation()
     if (folded) cardsClosed.delete(id)
@@ -709,6 +711,29 @@ function flowButton() {
   return button
 }
 
+/**
+ * 0.9.26 묶음 제목 줄 오른쪽 끝의 「모두 접기」·「모두 펼치기」. 그 묶음에 그려진 카드를 대상으로 하고,
+ * 하나라도 펼쳐져 있으면 모두 접고 모두 접혀 있으면 모두 편다. 카드가 없으면 그리지 않는다
+ * @param {string} group @param {HTMLElement[]} cards
+ */
+function foldAllButton(group, cards) {
+  const ids = cards.flatMap((card) => [...card.querySelectorAll('.fold')].map((button) => button.dataset.task ?? ''))
+  if (!ids.length) return null
+  const anyOpen = ids.some((id) => !cardsClosed.has(id))
+  const button = el('button', 'open-button fold-all', anyOpen ? '모두 접기' : '모두 펼치기')
+  button.setAttribute('type', 'button')
+  button.dataset.task = group
+  button.dataset.action = 'fold-all'
+  button.addEventListener('click', () => {
+    for (const id of ids) {
+      if (anyOpen) cardsClosed.add(id)
+      else cardsClosed.delete(id)
+    }
+    draw()
+  })
+  return button
+}
+
 /** @param {string} id */
 const openingTimeline = (id) => opening?.id === id && opening.action === 'timeline'
 
@@ -741,10 +766,10 @@ function redraw(list, children) {
  * @param {ReturnType<typeof waitTree>} tree
  */
 function drawAskingList(tasks, chats, now, tree) {
+  const cards = [...chats.map(drawWaitingChat), ...tasks.flatMap((task) => drawBranch(task, now, tree, 0))]
   redraw(askingList, [
-    ...(tasks.length || chats.length ? [el('h2', '', '내 답을 기다리는 일')] : []),
-    ...chats.map(drawWaitingChat),
-    ...tasks.flatMap((task) => drawBranch(task, now, tree, 0))
+    ...(cards.length ? [el('div', 'rest-head', el('h2', '', '내 답을 기다리는 일'), foldAllButton('fold-all:asking', cards))] : []),
+    ...cards
   ])
 }
 
@@ -1072,12 +1097,14 @@ function draw(force = false) {
   const tree = waitTree(shown.open)
   const placed = new Set(tree.roots.map(({ id }) => id))
   drawAskingList(asking.filter(({ id }) => placed.has(id)), shown.waitingChats, now, tree)
-  const restRoots = rest.filter(({ id }) => placed.has(id))
+  const restCards = [
+    ...rest.filter(({ id }) => placed.has(id)).flatMap((task) => drawBranch(task, now, tree, 0)),
+    ...workingChats.map((chat) => drawWorkingChat(chat, now))
+  ]
   redraw(get('rest', HTMLElement), [
-    el('div', 'rest-head', el('h2', '', '남은 작업'), flowButton()),
+    el('div', 'rest-head', el('h2', '', '남은 작업'), flowButton(), foldAllButton('fold-all:rest', restCards)),
     ...(opened?.id === FLOW ? [/** @type {HTMLElement} */ (drawOpened(FLOW))] : []),
-    ...restRoots.flatMap((task) => drawBranch(task, now, tree, 0)),
-    ...workingChats.map((chat) => drawWorkingChat(chat, now)),
+    ...restCards,
     ...(rest.length || workingChats.length ? [] : [el('p', 'muted', '남은 작업이 없습니다')])
   ])
   drawDone(shown)
