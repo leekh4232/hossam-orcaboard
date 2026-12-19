@@ -113,6 +113,8 @@ const workersOpen = new Set()
 const waitersClosed = new Set()
 /** 대표 카드의 「이 지시의 실행」 줄을 접은 작업. 기본은 펼침 @type {Set<string>} */
 const membersClosed = new Set()
+/** 0.9.25 제목 줄만 남기고 접은 카드. 기본은 펼침이고, 다시 그려도 접은 채로 둔다 @type {Set<string>} */
+const cardsClosed = new Set()
 /** @typedef {{ id: string, text: string, failed: boolean }} Opened */
 /** 마지막으로 누른 결과 @type {Opened | null} */
 let opened = null
@@ -314,15 +316,9 @@ function taskBox(task, plain, at, className, side, dashboard, ...body) {
   const press = cardPress(undefined, at)
   const label = press === 'answer' ? 'Orca에 항목 열기' : asking && id.startsWith('chat:') ? '답할 대화 열기' : '채팅 열기'
   const elsewhere = answerText(at)
-  const box = el(
-    'article',
-    press ? `${className} openable` : className,
-    el(
-      'div',
-      'head',
-      el('h3', '', press ? titleButton(id, title, press, label) : title),
-      ...side
-    ),
+  const folded = cardsClosed.has(id)
+  // 접으면 제목 줄만 그린다
+  const rest = folded ? [] : [
     el(
       'div',
       'labels',
@@ -346,11 +342,36 @@ function taskBox(task, plain, at, className, side, dashboard, ...body) {
     stopForm(task, title),
     elsewhere ? el('p', 'elsewhere', elsewhere) : null,
     drawOpened(id)
+  ]
+  const box = el(
+    'article',
+    press ? `${className} openable` : className,
+    el('div', 'head', foldButton(id, title, folded), el('h3', '', press ? titleButton(id, title, press, label) : title), ...side),
+    ...rest
   )
   return onPress(box, (button) => {
     const action = cardPress(button, at)
     if (action) void open(id, action, openedText(id, action))
   })
+}
+
+/**
+ * 0.9.25 카드 제목 줄 왼쪽의 접기·펴기 단추. 누른 것은 상자까지 전하지 않아 대화가 함께 열리지 않는다
+ * @param {string} id @param {string} title @param {boolean} folded
+ */
+function foldButton(id, title, folded) {
+  const button = el('button', 'fold', el('span', 'chev'))
+  button.setAttribute('type', 'button')
+  button.setAttribute('aria-expanded', String(!folded))
+  button.setAttribute('aria-label', `${title} ${folded ? '펴기' : '접기'}`)
+  button.title = folded ? '펴기' : '접기'
+  button.addEventListener('click', (event) => {
+    event.stopPropagation()
+    if (folded) cardsClosed.delete(id)
+    else cardsClosed.add(id)
+    draw()
+  })
+  return button
 }
 
 /**
