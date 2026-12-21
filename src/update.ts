@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process'
 import { mkdir, open, readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { Busy } from './busy'
-import { findCli, type RunOrca } from './cli'
+import { orcaCommand, type RunOrca } from './cli'
 import { DATA_DIR_NAME } from './office/datadir'
 import { findSelf, type ListedPlugin } from './tab'
 
@@ -520,15 +520,13 @@ export async function spawnUpdate(pluginKey: string, outDir: string): Promise<Up
   await mkdir(outDir, { recursive: true })
   const out = join(outDir, 'update-run.json')
   const handle = await open(out, 'w')
-  const cli = findCli()
-  // 윈도우의 orca.cmd는 바로 실행할 수 없어 Orca의 Node로 CLI 스크립트를 실행한다(cli.ts와 같은 방법)
-  const [file, prefix] = cli ? [process.execPath, [cli]] : ['orca', []]
+  const { file, prefix, env } = orcaCommand()
   let child: ReturnType<typeof spawn>
   try {
     child = spawn(file, [...prefix, ...args], {
       detached: true,
       stdio: ['ignore', handle.fd, handle.fd],
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      env,
       windowsHide: true
     })
   } finally {

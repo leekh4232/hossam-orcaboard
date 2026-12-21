@@ -2,7 +2,7 @@
 // 파일·워크트리·저장소·자동화를 지우는 명령(worktree rm, repo delete, automations remove, gh …)은 목록에 없다.
 // 봇 도구 빼기(bot tools rm)는 봇 상세에서 주인이 고른 도구에만 연다(0.8.0, 아래 TOOL_WRITES).
 import { execFile } from 'node:child_process'
-import { findCli } from '../cli'
+import { orcaCommand } from '../cli'
 
 /** 읽기만 하는 명령 */
 export const READ_COMMANDS = [
@@ -139,14 +139,13 @@ export function createRun(exec: Exec): Run {
 }
 
 const execOrca: Exec = (args) => {
-  const cli = findCli()
-  const [file, prefix] = cli ? [process.execPath, [cli]] : ['orca', []]
+  const { file, prefix, env } = orcaCommand()
   return new Promise((resolve, reject) => {
     execFile(
       file,
       [...prefix, ...args, '--json'],
       {
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+        env,
         timeout: 30_000,
         maxBuffer: 32 * 1024 * 1024,
         windowsHide: true

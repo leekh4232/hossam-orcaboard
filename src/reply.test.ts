@@ -126,7 +126,7 @@ test('진짜 프로세스로 실행해도 따옴표·줄바꿈·$()·백틱이 �
     process.env.CHAT = CHAT
     const seen: string[][] = []
     const run = async (args: string[]) => {
-      const answer = (await runWith(process.execPath, [cli], args)) as { argv: string[] }
+      const answer = (await runWith({ file: process.execPath, prefix: [cli], env: process.env }, args)) as { argv: string[] }
       seen.push(answer.argv)
       return answer
     }

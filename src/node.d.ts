@@ -98,6 +98,7 @@ declare const process: {
   execPath: string
   pid: number
   platform: string
+  versions: Record<string, string | undefined>
   env: Record<string, string | undefined>
 }
 declare module 'node:crypto' {
