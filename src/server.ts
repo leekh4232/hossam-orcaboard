@@ -16,6 +16,12 @@ const FILES: Record<string, string> = {
   'timeline/flow.html': 'text/html; charset=utf-8',
   'timeline/flow.js': 'text/javascript; charset=utf-8',
   'timeline/flow.css': 'text/css; charset=utf-8',
+  // 0.9.30 조직 탭 「조직도」
+  'timeline/org.html': 'text/html; charset=utf-8',
+  'timeline/org.js': 'text/javascript; charset=utf-8',
+  'timeline/org.css': 'text/css; charset=utf-8',
+  // 조직도가 봇별 작업을 패널 조직 탭과 같이 센다(unfold)
+  'panel/office/view.js': 'text/javascript; charset=utf-8',
   'panel/format.js': 'text/javascript; charset=utf-8',
   // 흐름 보기의 워커 줄이 패널과 같은 AI 이름(aiName)을 쓴다
   'panel/usage.js': 'text/javascript; charset=utf-8',
@@ -38,6 +44,8 @@ export type Dashboard = {
   url(id: string, worker?: string): string
   /** 「남은 작업」 전체의 흐름 보기 주소. 토큰이 들어 있다 */
   flowUrl(): string
+  /** 0.9.30 조직 탭 「조직도」 주소. 토큰이 들어 있다 */
+  orgUrl(): string
   /** 지금 열려 있는 대시보드 페이지 수 */
   clients(): number
   /** 열린 페이지에 보여 줄 작업을 바꾸라고 알린다 */
@@ -163,6 +171,7 @@ export async function startDashboard({
   return {
     url: (id, worker) => `${base}timeline/index.html?id=${encodeURIComponent(id)}${worker ? `&worker=${encodeURIComponent(worker)}` : ''}`,
     flowUrl: () => `${base}timeline/flow.html`,
+    orgUrl: () => `${base}timeline/org.html`,
     clients: () => streams.size,
     show(id, worker) {
       for (const res of streams) res.write(`event: show\ndata: ${JSON.stringify(worker ? { id, worker } : { id })}\n\n`)

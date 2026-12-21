@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>조직도</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="timeline.css" />
+    <link rel="stylesheet" href="org.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>조직도와 담당 업무</h1>
+        <p id="meta" class="muted">읽는 중</p>
+      </div>
+    </header>
+    <p id="lost" class="warn" role="status" hidden>대시보드 서버와 연결이 끊겼습니다. Hossam OrcaBoard 조직 탭에서 「조직도」 단추를 다시 눌러 주세요.</p>
+    <p id="problem" class="warn" role="status"></p>
+    <section id="kpi" class="kpi" hidden></section>
+    <main id="tree" class="tree" hidden></main>
+    <p class="legend muted">색 표시: 초록 진행 중, 노랑 주의(예상보다 늦어짐), 빨강 주인 결정 필요, 회색 대기(외부 대기·시작 전)</p>
+    <script type="module" src="org.js"></script>
+  </body>
+</html>

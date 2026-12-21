@@ -375,7 +375,7 @@ function orgList() {
   return el(
     'div',
     {},
-    el('div', { class: 'head' }, el('h2', {}, `봇 ${org.bots.length}개`), el('div', { class: 'head-actions' }, sortMenu(), button('봇 추가', () => go('add')))),
+    el('div', { class: 'head' }, el('h2', {}, `봇 ${org.bots.length}개`), el('div', { class: 'head-actions' }, sortMenu(), button('봇 추가', () => go('add')), button('조직도', openChart))),
     el(
       'div',
       { class: 'cards' },
@@ -395,6 +395,16 @@ function orgList() {
     ),
     el('p', {}, button(`자동화 ${org.automations.length}개 ›`, () => go('autos'), { class: 'link' }))
   )
+}
+
+/** 0.9.30 「조직도」: 팀·직책·직원을 선으로 이은 화면을 Orca 내장 브라우저 탭에 연다(흐름 보기와 같은 서버) */
+async function openChart() {
+  try {
+    await orca.plugin.request('orgchart.open', null, MID)
+  } catch (error) {
+    state.error = `조직도 열기 실패: ${errorText(error)}`
+    draw()
+  }
 }
 
 /** 봇 카드 아래 맡은 일: 개수와 항목마다 한 줄(제목 · 진행률). 긴 제목은 말줄임, 전체 제목은 마우스를 올리면 보임 */

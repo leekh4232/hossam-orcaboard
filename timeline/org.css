@@ -1,0 +1,243 @@
+/* 0.9.30 조직도. 색과 글꼴 변수는 timeline.css의 것을 쓴다. 모서리는 모두 네모다 */
+:root {
+  --wire: color-mix(in srgb, var(--orca-foreground) 45%, var(--orca-background));
+  --ok: var(--done);
+  --idle: var(--work);
+}
+body {
+  max-width: none;
+}
+.tree *,
+.kpi * {
+  border-radius: 0;
+}
+.kpi {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  gap: 10px;
+  max-width: 900px;
+  margin: 16px 0 10px;
+}
+.kpi div {
+  background: var(--orca-card);
+  border: 1px solid var(--orca-border);
+  padding: 8px 10px;
+}
+.kpi b {
+  display: block;
+  font-size: 1.4em;
+}
+/* 창이 좁으면 왼쪽이 잘리지 않게 트리를 내용 폭으로 두고 옆으로 민다 */
+.tree {
+  overflow-x: auto;
+  padding-bottom: 10px;
+}
+.tree > ul.t {
+  padding-top: 0;
+  width: max-content;
+  min-width: 100%;
+}
+.tree ul.t {
+  display: flex;
+  justify-content: center;
+  position: relative;
+  margin: 0;
+  padding: 22px 0 0;
+}
+.tree li.t {
+  list-style: none;
+  position: relative;
+  padding: 22px 6px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+/* 형제 상자를 잇는 가로선과 위로 올라가는 세로선 */
+.tree li.t::before,
+.tree li.t::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 50%;
+  width: 50%;
+  height: 22px;
+  border-top: 2px solid var(--wire);
+}
+.tree li.t::after {
+  right: auto;
+  left: 50%;
+  border-left: 2px solid var(--wire);
+}
+.tree li.t:only-child::before,
+.tree li.t:only-child::after {
+  display: none;
+}
+.tree li.t:only-child {
+  padding-top: 0;
+}
+.tree li.t:first-child::before,
+.tree li.t:last-child::after {
+  border: 0 none;
+}
+.tree li.t:last-child::before {
+  border-right: 2px solid var(--wire);
+}
+.tree ul.t ul.t::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 22px;
+  border-left: 2px solid var(--wire);
+}
+.tree details:not(.more) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.leads {
+  display: flex;
+  gap: 10px;
+}
+.node {
+  display: inline-block;
+  background: var(--orca-card);
+  border: 2px solid var(--orca-foreground);
+  padding: 7px 16px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+  text-align: center;
+}
+.node::-webkit-details-marker {
+  display: none;
+}
+.node::before {
+  content: '▾ ';
+  color: var(--orca-muted-foreground);
+}
+details:not([open]) > .node::before {
+  content: '▸ ';
+}
+.node span {
+  display: block;
+  font-weight: 400;
+  color: var(--orca-muted-foreground);
+  font-size: 0.85em;
+}
+.node.team {
+  font-size: 1.1em;
+}
+.node.pos {
+  border-width: 1px;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 22px;
+  position: relative;
+}
+.stack::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 22px;
+  border-left: 2px solid var(--wire);
+}
+.card {
+  width: 260px;
+  background: var(--orca-background);
+  border: 1px solid var(--orca-border);
+  padding: 10px;
+  text-align: left;
+}
+.card.lead {
+  width: 340px;
+}
+.card header {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.face {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  overflow: hidden;
+  font-size: 22px;
+  border: 1px solid var(--orca-border);
+  background: var(--orca-card);
+}
+.face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.card h3 {
+  margin: 0;
+  font-size: 1em;
+}
+.where {
+  margin: 0;
+  color: var(--orca-muted-foreground);
+  font-size: 0.88em;
+}
+.card h4 {
+  margin: 8px 0 2px;
+  font-size: 0.82em;
+  color: var(--orca-muted-foreground);
+}
+.role {
+  font-weight: 600;
+}
+.small {
+  font-size: 0.9em;
+}
+ul.duty {
+  margin: 0;
+  padding-left: 1.15em;
+}
+ul.duty li {
+  list-style: disc;
+}
+ul.list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.list li {
+  border-left: 4px solid var(--idle);
+  padding: 2px 0 2px 7px;
+  margin: 3px 0;
+  font-size: 0.92em;
+}
+.st-ok { border-left-color: var(--ok); }
+.st-warn { border-left-color: var(--warn); }
+.st-bad { border-left-color: var(--bad); }
+.st-ok b { color: var(--ok); }
+.st-warn b { color: var(--warn); }
+.st-bad b { color: var(--bad); }
+.st-idle b { color: var(--idle); }
+.more {
+  margin-top: 8px;
+  border-top: 1px solid var(--orca-border);
+  padding-top: 6px;
+}
+.more > summary {
+  cursor: pointer;
+  font-size: 0.88em;
+  font-weight: 600;
+  color: var(--orca-muted-foreground);
+}
+.more > summary span {
+  font-weight: 400;
+}
+.legend {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 0.88em;
+}

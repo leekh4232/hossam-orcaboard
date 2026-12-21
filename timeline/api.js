@@ -6,7 +6,7 @@ const base = new URL('../', location.href)
 
 /**
  * 패널의 orca.plugin.request와 같은 자료를 서버에 묻는다
- * @template {'avatar.read' | 'task.read' | 'task.usage' | 'board.read' | 'chat.open' | 'app.info' | 'update.check'} K
+ * @template {'avatar.read' | 'task.read' | 'task.usage' | 'board.read' | 'chat.open' | 'org.chart' | 'app.info' | 'update.check'} K
  * @param {K} name @param {import('orca').PluginRequests[K]['input']} input
  * @returns {Promise<import('orca').PluginRequests[K]['output']>}
  */
