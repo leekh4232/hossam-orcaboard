@@ -5,9 +5,8 @@ import { dirname, join } from 'node:path'
 
 export type RunOrca = (args: string[], signal?: AbortSignal) => Promise<unknown>
 
-// worker는 Orca 안의 Node로 돌아가므로, 실행 파일에서 위로 올라가며 같은 앱의 CLI를 찾는다.
-// 윈도우의 orca.cmd는 execFile로 실행할 수 없어서(EINVAL) CLI 스크립트를 직접 실행한다.
-export function findCli(): string | null {
+// 실행 파일에서 위로 올라가며 같은 앱의 CLI를 찾는다.
+function findCli(): string | null {
   for (let dir = dirname(process.execPath); dir !== dirname(dir); dir = dirname(dir)) {
     for (const resources of ['Resources', 'resources']) {
       const cli = join(dir, resources, 'app.asar.unpacked', 'out', 'cli', 'index.js')
@@ -17,27 +16,44 @@ export function findCli(): string | null {
   return null
 }
 
-/** 설치된 Orca의 화면 그림이 든 폴더. Electron의 Node는 app.asar 안을 폴더처럼 읽는다 */
+/** 설치된 Orca의 화면 그림이 든 폴더. Electron의 Node만 app.asar 안을 폴더처럼 읽어서, Bun에서는 풀려 있는 쪽을 읽는다 */
 export function findAssets(): string | null {
   const cli = findCli()
   if (!cli) return null
   const resources = join(dirname(cli), '..', '..', '..')
-  return join(resources, 'app.asar', 'out', 'renderer', 'assets')
+  return join(resources, process.versions.bun ? 'app.asar.unpacked' : 'app.asar', 'out', 'renderer', 'assets')
 }
 
-export const runOrca: RunOrca = (args, signal) => {
+export type OrcaCommand = { file: string; prefix: string[]; env: Record<string, string | undefined> }
+
+/**
+ * orca CLI를 실행할 파일, 앞 인자, 환경 변수.
+ * 윈도우의 orca.cmd는 execFile로 실행할 수 없어서(EINVAL) worker를 돌리는 실행 파일로 CLI를 직접 실행한다.
+ * Orca 1.4.317에서 worker가 Bun으로 만든 orca-runtime으로 돌 수 있다. 이 파일은 스크립트 경로를 명령 이름으로 읽으므로
+ * Orca의 실행 스크립트(bin/orca)와 같은 인자로 부른다. Electron의 Node로 돌면 CLI 스크립트 경로를 준다
+ */
+export function orcaCommand(): OrcaCommand {
+  const env = { ...process.env }
+  if (process.versions.bun) {
+    delete env.ELECTRON_RUN_AS_NODE
+    delete env.BUN_OPTIONS
+    return { file: process.execPath, prefix: ['--orca-internal-child', 'cli'], env }
+  }
+  env.ELECTRON_RUN_AS_NODE = '1'
   const cli = findCli()
-  return cli ? runWith(process.execPath, [cli], args, signal) : runWith('orca', [], args, signal)
+  return cli ? { file: process.execPath, prefix: [cli], env } : { file: 'orca', prefix: [], env }
 }
+
+export const runOrca: RunOrca = (args, signal) => runWith(orcaCommand(), args, signal)
 
 /** 실행 파일과 앞 인자를 정해 CLI를 실행한다. 인자는 셸을 거치지 않고 그대로 넘어간다(시험은 가짜 CLI로 이것을 확인) */
-export function runWith(file: string, prefix: string[], args: string[], signal?: AbortSignal): Promise<unknown> {
+export function runWith({ file, prefix, env }: OrcaCommand, args: string[], signal?: AbortSignal): Promise<unknown> {
   return new Promise((resolve, reject) => {
     execFile(
       file,
       [...prefix, ...args, '--json'],
       {
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+        env,
         timeout: 15_000,
         maxBuffer: 32 * 1024 * 1024,
         windowsHide: true,
