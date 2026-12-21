@@ -81,6 +81,8 @@ const state = {
   reapply: null,
   /** 0.9.36 다른 컴퓨터에 보낸 「지침 다시 적용」 요청과 결과(guide.reapply.remote) */
   remoteAsks: [],
+  /** 0.9.37 지침이 바뀌어 스스로 다시 적용한 최근 결과(guide.reapply.auto). 없으면 null */
+  autoReapply: null,
   /** 조직 탭 봇 카드의 정렬 기준(0.9.2). 플러그인 저장소 orgSort에 둠 */
   orgSort: 'name-asc',
   /** 작업 상태순 정렬에 쓰는 작업 현황 자료와 받은 시각. 작업 현황 탭이 읽은 것을 함께 쓴다 */
@@ -191,6 +193,13 @@ async function loadRemoteAsks() {
   } catch {}
 }
 
+/** 0.9.37 최근 자동 다시 적용 결과. 곁들이는 자료라 읽지 못해도 오류를 띄우지 않음 */
+async function loadAutoReapply() {
+  try {
+    state.autoReapply = await orca.plugin.request('guide.reapply.auto')
+  } catch {}
+}
+
 // 0.9.36 결과를 기다리는 요청이 있으면 조직 탭 목록을 보는 동안 10초마다 묻는다
 setInterval(() => {
   if (state.tab === 'org' && state.view === 'list' && !document.hidden && state.remoteAsks.some((a) => a.state === 'sent')) void loadRemoteAsks()
@@ -276,7 +285,7 @@ const loaders = {
   board: async () => window.dispatchEvent(new Event('board:shown')),
   usage: async () => window.dispatchEvent(new Event('usage:shown')),
   org: async () => {
-    await Promise.all([load('org', () => orca.plugin.request('org.read')), state.models ? null : load('models', () => orca.plugin.request('models.read', { refresh: false }, LONG)), loadRemoteAsks()])
+    await Promise.all([load('org', () => orca.plugin.request('org.read')), state.models ? null : load('models', () => orca.plugin.request('models.read', { refresh: false }, LONG)), loadRemoteAsks(), loadAutoReapply()])
     if (state.org) void loadAvatars(state.org.bots)
     void loadBoard()
   },
@@ -397,6 +406,7 @@ function orgList() {
     el('div', { class: 'head' }, el('h2', {}, `봇 ${org.bots.length}개`), el('div', { class: 'head-actions' }, sortMenu(), button('봇 추가', () => go('add')), button('조직도', openChart), button('지침 다시 적용', () => reapplyPreview(null), { title: '고친 지침 문안(guides.json)을 모든 봇의 사무실 지침 구간에 역할 그대로 다시 씁니다. 다른 컴퓨터 봇은 그 컴퓨터에 요청을 보냅니다. 먼저 확인 창을 띄웁니다' }))),
     reapplyBox(null),
     remoteAskBox(),
+    autoReapplyBox(),
     el(
       'div',
       { class: 'cards' },
@@ -518,6 +528,22 @@ function remoteAskBox() {
         ...a.outcomes.map((o) => el('p', { class: o.ok ? 'muted' : 'warn' }, `${o.ok ? '✓' : '✕'} ${o.name}: ${o.message}`))
       )
     )
+  )
+}
+
+const AUTO_STATUS = { written: '다시 씀', failed: '실패', skip: '건너뜀' }
+
+/** 0.9.37 지침이 바뀌어 스스로 다시 적용한 최근 결과. 한 줄과, 다시 씀·실패·건너뜀 봇의 까닭 */
+function autoReapplyBox() {
+  const a = state.autoReapply
+  if (!a) return null
+  const when = new Date(a.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return el(
+    'div',
+    { class: 'box small' },
+    el('strong', {}, '최근 자동 지침 다시 적용'),
+    el('p', { class: a.failed > 0 ? 'warn' : '' }, `${when} · ${a.written}개 다시 씀 · ${a.same}개 이미 같음 · ${a.skipped}개 건너뜀${a.failed > 0 ? ` · ${a.failed}개 실패` : ''}`),
+    ...a.rows.map((r) => el('p', { class: r.status === 'failed' ? 'warn' : 'muted' }, `${AUTO_STATUS[r.status]} · ${r.name}: ${r.reason}`))
   )
 }
 

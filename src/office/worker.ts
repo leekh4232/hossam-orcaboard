@@ -72,7 +72,8 @@ import type {
   RemoteReapply,
   SoulPlan,
   Usage,
-  Avatar
+  Avatar,
+  AutoReapply
 } from './protocol'
 import {
   applyBlock,
@@ -180,6 +181,8 @@ export type Deps = {
   pluginKey?: string | null
   /** 시험용: 받는 쪽 30초 주기 일(요청 읽기·처리·상태 줄 남기기)을 받음. 시험은 타이머가 꺼져 있어 직접 부름 */
   remoteTick?: (tick: () => Promise<void>) => void
+  /** 시험용: 0.9.37 지침이 바뀌었는지 보는 30초 주기 일을 받음 */
+  autoTick?: (tick: () => Promise<void>) => void
 }
 
 /** 0.9.0 중간에 끊기면 안 되는 요청(백업·복원·봇 저장·설정 쓰기 등). 진행 중이면 자동 업데이트가 끝날 때까지 미룸 */
@@ -215,7 +218,7 @@ const FOLDER_MS = 10 * 60_000
 const AGENTS = ['claude', 'codex']
 const PLAN_TTL_MS = 10 * 60_000
 const RESTORE_TTL_MS = 30 * 60_000
-/** 0.9.36 연결된 컴퓨터의 기록에서 지침 다시 적용 요청·결과를 읽고 자기 상태 줄을 남기는 간격 */
+/** 0.9.36 연결된 컴퓨터의 기록에서 지침 다시 적용 요청·결과를 읽고 자기 상태 줄을 남기는 간격. 0.9.37 지침이 바뀌었는지도 같은 간격으로 봄 */
 const REMOTE_GUIDE_MS = 30_000
 /** 자기 기록에 상태 줄이 남아 있는지(Orca를 다시 켜면 비움) 다시 보는 간격 */
 const STATE_CHECK_MS = 10 * 60_000
@@ -236,6 +239,8 @@ type Settings = {
   autoExportHours: number
   /** 0.9.36 다른 컴퓨터에서 온 「지침 다시 적용」 요청을 받는지(기본 켜짐) */
   receiveGuides: boolean
+  /** 0.9.37 guides.json 문안이 바뀌면 이 컴퓨터 봇에 스스로 다시 적용하는지(기본 켜짐) */
+  autoReapply: boolean
   /** 지침 문안(guides.json). null이면 일반 예시 문안 */
   sections: GuideSection[] | null
   policy: OfficePolicy
@@ -290,6 +295,7 @@ export function activateWith(deps: Deps) {
         backupDir: typeof all.backupDir === 'string' ? all.backupDir.trim() : '',
         autoExportHours: num(all.autoExportHours, 0),
         receiveGuides: all.receiveGuides !== false,
+        autoReapply: all.autoReapplyGuides !== false,
         sections: profile?.sections ?? null,
         policy: profile?.policy ?? NO_POLICY
       }
@@ -965,6 +971,45 @@ export function activateWith(deps: Deps) {
         orca.log(`다른 컴퓨터 지침 요청 확인 실패: ${error}`)
       }
     }
+
+    // ── 0.9.37 지침이 바뀌면 자동 다시 적용 ─────────────────────
+    // guides.json의 sections가 마지막으로 자동 적용한 것과 다르면(기억이 없으면 처음 켠 것으로 보고) 이 컴퓨터 봇에
+    // 버튼과 같은 planLocalReapply·writeReapply로 다시 씀. 한 번 돈 문안은 봇별 실패가 있어도 다시 시도하지 않음
+
+    type AutoSaved = { version: 1; hash: string; last: AutoReapply }
+
+    const tickAutoReapply = async () => {
+      if (deps.leader?.() === false) return
+      try {
+        const s = await settings()
+        // 파일이 없거나 쓰는 중이라 JSON이 깨졌으면 sections가 null: 기억하지 않고 다음 확인 때 다시 봄
+        if (!s.autoReapply || !s.sections) return
+        const hash = hashText(JSON.stringify(s.sections))
+        const saved = (await orca.storage.get('guideAuto')) as AutoSaved | null
+        if (saved?.version === 1 && saved.hash === hash) return
+        const last = await busy.run(async () => {
+          const all = await readBots()
+          const { rows, writes } = await planLocalReapply(all.filter((b) => !b.server), s)
+          const written = await writeReapply(writes, new Set(all.map((b) => b.id)))
+          const result: AutoReapply['rows'] = [
+            ...writes.map((w, i) => ({ name: w.name, status: written[i].ok ? ('written' as const) : ('failed' as const), reason: written[i].message })),
+            ...rows.filter((r) => r.status === 'skip').map((r) => ({ name: r.name, status: 'skip' as const, reason: r.reason }))
+          ]
+          const count = (status: string) => result.filter((r) => r.status === status).length
+          return { at: deps.now(), written: count('written'), failed: count('failed'), same: rows.filter((r) => r.status === 'same').length, skipped: count('skip'), rows: result }
+        })
+        const next: AutoSaved = { version: 1, hash, last }
+        await orca.storage.set('guideAuto', next)
+        if (last.written + last.failed === 0) return
+        changed()
+        const failed = last.failed > 0 ? `, ${last.failed}개 실패` : ''
+        await notify('지침 다시 적용', `${last.written}개 다시 씀, ${last.same}개 이미 같음, ${last.skipped}개 건너뜀${failed}. 바꾸기 전 원본은 backups/soul/에 있습니다.`)
+      } catch (error) {
+        orca.log(`지침 자동 다시 적용 실패: ${error}`)
+      }
+    }
+
+    orca.panels.handle('guide.reapply.auto', async () => ((await orca.storage.get('guideAuto')) as AutoSaved | null)?.last ?? null)
 
     function baseSoulEntry(action: JournalAction, bot: string, undoOf: string | null): JournalEntry {
       return {
@@ -1937,6 +1982,22 @@ export function activateWith(deps: Deps) {
     })
     deps.started?.(startup)
     deps.remoteTick?.(tickRemoteGuide)
+    deps.autoTick?.(tickAutoReapply)
+    /**
+     * 원격 요청을 먼저 처리한 뒤 자동 적용. 받은 요청으로 guides.json이 바뀌면 같은 차례에 나머지 봇도 맞춤(이미 쓴 봇은 이미 같음).
+     * 한 차례가 30초를 넘기면 다음 차례는 건너뜀(같은 문안을 두 번 쓰지 않게)
+     */
+    let guiding = false
+    const tickGuides = async () => {
+      if (guiding) return
+      guiding = true
+      try {
+        await tickRemoteGuide()
+        await tickAutoReapply()
+      } finally {
+        guiding = false
+      }
+    }
 
     deps.startUpdater?.()
 
@@ -1945,12 +2006,13 @@ export function activateWith(deps: Deps) {
       void tickIdle()
       void tickFolders()
       void tickExport()
-      void tickRemoteGuide()
+      // 켤 때 할 일(구간 표시 바꾸기 등)이 끝난 뒤 첫 확인
+      void startup.then(tickGuides)
       const a = setInterval(tickUsage, USAGE_MS)
       const b = setInterval(tickIdle, IDLE_MS)
       const c = setInterval(tickFolders, FOLDER_MS)
       const d = setInterval(tickExport, AUTO_EXPORT_MS)
-      const e = setInterval(tickRemoteGuide, REMOTE_GUIDE_MS)
+      const e = setInterval(tickGuides, REMOTE_GUIDE_MS)
       stopTimers = () => {
         clearInterval(a)
         clearInterval(b)

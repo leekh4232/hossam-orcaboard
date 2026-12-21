@@ -215,6 +215,11 @@
   - 요청 줄 `orcaboard-reapply/1`: `{id, at, from, to, bots, sha, part, parts, sections}`. id는 `r-…`, to는 받을 설치의 self, bots는 change인 봇 id, sha는 sections 전체의 해시. 한 줄 8000자 안에 들게 절 단위로 나눠 최대 8줄(`MAX_PARTS`), 넘거나 한 절이 한 줄에 안 들면 보내지 않음. 보낸 요청은 worker 메모리(`remoteAsks`, 최근 20개)에만 둠
   - 받는 쪽: 사무실 worker가 30초마다(`REMOTE_GUIDE_MS`, 같은 컴퓨터에 둘 켜졌으면 맡은 쪽만) `bot list`의 서버마다 기록을 읽어 자기 self로 온 요청을 모음(`asksFor`: 조각이 다 와야 처리, 머리가 섞이거나 해시·형식이 틀리면 invalid). 처리 번호 최근 100개와 적용한 가장 새 요청 시각을 저장소 `guideReceived`에 둠. 받기 꺼짐(설정 `receiveGuides`, 기본 켜짐)이면 off, 30분(`ASK_TTL_MS`)이 지났으면 expired, 틀렸으면 invalid, 더 새 요청을 이미 적용했으면 older로 답하고 쓰지 않음. 그 밖에는 `guides.json`의 sections만 받은 문안으로 바꾸고(같으면 쓰지 않음, 바꾸기 전 파일은 `backups/guides/guides-<시각>.json`, sections 밖 키는 그대로, 파일이 없으면 `{version: 1, sections}`로 만듦) `planLocalReapply`·`writeReapply`로 요청의 봇만 다시 씀. 받은 문안은 제어 문자와 `<!--`·`-->`가 없고 절 60개·절마다 줄 100개·줄 2000자 이하여야 함
   - 결과 줄 `orcaboard-reapply-done/1`: `{id, at, from, state, outcomes}`. 보내는 쪽은 같은 30초 주기와 `guide.reapply.remote`(패널이 결과를 기다리는 동안 10초마다)에서 그 서버 기록의 결과 줄을 찾아, 받은 설치의 self가 요청의 to와 같을 때만 반영하고 알림을 한 번 보임. 35분(`ASK_WAIT_MS`) 넘게 없으면 timeout
+- 지침이 바뀌면 자동 다시 적용(0.9.37, `worker.ts`의 `tickAutoReapply`): 같은 30초 타이머에서 원격 요청 처리(`tickRemoteGuide`) 뒤에 차례로 돎(`tickGuides`, 켤 때는 `startup` 뒤 첫 확인). 같은 컴퓨터에 둘 켜졌으면 맡은 쪽만. 설정 `autoReapplyGuides`(기본 켜짐)가 꺼졌거나 `settings()`의 sections가 null(파일 없음·JSON 깨짐·절 없음)이면 아무것도 기억하지 않고 다음 차례에 다시 봄
+  - 바뀜 판단: `hashText(JSON.stringify(sections))`를 저장소 `guideAuto`(`{version: 1, hash, last}`)의 hash와 견줌. 원문 대신 sections만 보므로 policy·note만 고치면 돌지 않음. 기억이 없으면(새 설치) 처음 확인 때 돎
+  - 쓰기: 이 컴퓨터 봇(`!server`)에 단추와 같은 `planLocalReapply`·`writeReapply`(→ `writeSoulWithRecord`: 해시 확인·`backups/soul/` 사본). `busy.run`으로 감싸 업데이트 설치와 겹치지 않게 함. 끝나면 봇별 실패가 있어도 hash를 기억해 같은 문안으로 다시 시도하지 않음. 봇 목록을 읽지 못하는 등 도중에 throw하면 기억하지 않음
+  - 알림·패널: 다시 씀·실패가 1개 이상일 때만 `notifications.show` 하나와 `office.changed`. `last`(`AutoReapply`: 개수와 다시 씀·실패·건너뜀 줄)는 `guide.reapply.auto`로 패널 조직 탭 위 「최근 자동 지침 다시 적용」에 보임
+  - 원격 요청과 겹침: 받은 요청이 `guides.json`의 sections를 바꾸면 같은 차례의 자동 적용이 나머지 봇을 맞추고, 요청으로 이미 쓴 봇은 `same`이라 다시 쓰지 않음. 버튼·원격 요청 동작은 그대로임
 
 ### 봇 상세 0.8.0
 

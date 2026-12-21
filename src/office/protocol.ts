@@ -240,6 +240,19 @@ export type RemoteReapply = {
   outcomes: Outcome[]
 }
 
+/**
+ * 0.9.37 guides.json 문안(sections)이 바뀌어 이 컴퓨터 봇에 스스로 다시 적용한 최근 결과.
+ * rows는 다시 씀(written)·쓰다 실패(failed)·건너뜀(skip)만 담고, 이미 같은 봇은 same 수로만 셈
+ */
+export type AutoReapply = {
+  at: number
+  written: number
+  failed: number
+  same: number
+  skipped: number
+  rows: { name: string; status: 'written' | 'failed' | 'skip'; reason: string }[]
+}
+
 export type Guide = { id: string; title: string; text: string }
 
 // ── 0.3.0 백업·복원 ─────────────────────────────────────────
@@ -467,6 +480,8 @@ declare module 'orca' {
     'guide.reapply.apply': { input: { planId: string }; output: Outcome[] }
     /** 0.9.36 다른 컴퓨터에 보낸 요청과 결과(최근 것부터). 기다리는 요청이 있으면 그 컴퓨터의 기록을 다시 읽음 */
     'guide.reapply.remote': { output: RemoteReapply[] }
+    /** 0.9.37 지침이 바뀌어 스스로 다시 적용한 최근 결과. 아직 없으면 null */
+    'guide.reapply.auto': { output: AutoReapply | null }
     /** 고른 프로젝트에 미리보기 없이 바로 적용(0.3.0) */
     'projects.act': { input: { action: Action; ids: string[] }; output: Outcome[] }
     'bot.read': { input: { bot: string }; output: BotDetail }

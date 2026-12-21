@@ -305,6 +305,92 @@ test('지침 다시 적용: 미리보기 뒤 파일이 바뀌거나 guides.json�
   assert.deepEqual(writes2, [])
 })
 
+/** 0.9.37 자동 다시 적용 시험: 바꿀 수 있는 지침 문안과 30초 주기 일 */
+async function autoStart(settings: Record<string, boolean> = {}, soulText = OLD_MEMBER) {
+  let profile: OfficeProfile | null = TEST_PROFILE
+  let tick: () => Promise<void> = async () => {}
+  const started = await start([], REAPPLY_ANSWERS, NO_STATE, TEST_PROFILE, DATA, soulText, {
+    deps: { profile: async () => profile, autoTick: (t) => void (tick = t) },
+    host: { settings }
+  })
+  return { ...started, tick: () => tick(), setProfile: (next: OfficeProfile | null) => void (profile = next) }
+}
+
+test('0.9.37 자동 다시 적용: 처음 켜면 바뀔 봇만 다시 쓰고 알림 하나, 같은 문안은 다시 보지 않으며 문안이 바뀌면 다시 씀', async () => {
+  const { worker, host, files, writes, backups, tick, setProfile } = await autoStart()
+  await tick()
+  assert.equal(writes.length, 1)
+  assert.deepEqual(backups, [OLD_MEMBER])
+  assert.match(files.get(SOUL_PATH)!, /새 워커는 Claude를 먼저 씀/)
+  const [note] = host.callsOf('notifications.show') as { title: string; body: string }[]
+  assert.equal(note.title, '지침 다시 적용')
+  assert.match(note.body, /1개 다시 씀, 0개 이미 같음, 1개 건너뜀/)
+  const last = await worker.request('guide.reapply.auto')
+  assert.equal(last?.written, 1)
+  // 다른 컴퓨터 봇은 자동 적용 대상이 아님(그 컴퓨터가 스스로 처리)
+  assert.deepEqual(last?.rows.map((r) => [r.name, r.status]), [['개발팀장', 'written'], ['비서실장', 'skip']])
+
+  await tick()
+  assert.equal(writes.length, 1)
+  assert.equal(host.callsOf('notifications.show').length, 1)
+
+  // 문안이 바뀌면 다시 씀
+  const sections = TEST_PROFILE.sections!.map((sec, i) => (i === 0 ? { ...sec, member: [...sec.member, '- 새로 더한 줄'] } : sec))
+  setProfile({ ...TEST_PROFILE, sections })
+  await tick()
+  assert.equal(writes.length, 2)
+  assert.match(files.get(SOUL_PATH)!, /새로 더한 줄/)
+})
+
+test('0.9.37 자동 다시 적용: 모두 이미 같으면 알림 없이 기억만, 꺼져 있거나 문안을 못 읽으면 쓰지도 기억하지도 않음', async () => {
+  // 버튼으로 먼저 맞춘 뒤 자동 적용: 이미 같음이라 쓰지 않고 알리지 않음
+  const same = await autoStart()
+  const plan = await same.worker.request('guide.reapply.preview', { bot: '개발팀장' })
+  await same.worker.request('guide.reapply.apply', { planId: plan.id })
+  await same.tick()
+  assert.equal(same.writes.length, 1)
+  assert.deepEqual(same.host.callsOf('notifications.show'), [])
+  assert.equal((await same.worker.request('guide.reapply.auto'))?.same, 1)
+
+  const off = await autoStart({ autoReapplyGuides: false })
+  await off.tick()
+  assert.deepEqual(off.writes, [])
+  assert.equal(await off.worker.request('guide.reapply.auto'), null)
+
+  // 쓰는 중이라 JSON이 깨진 파일(profile null): 쓰지 않고 다음 확인 때 다시 봄
+  const broken = await autoStart()
+  broken.setProfile(null)
+  await broken.tick()
+  assert.deepEqual(broken.writes, [])
+  assert.equal(await broken.worker.request('guide.reapply.auto'), null)
+  broken.setProfile(TEST_PROFILE)
+  await broken.tick()
+  assert.equal(broken.writes.length, 1)
+})
+
+test('0.9.37 자동 다시 적용: 쓰다 실패한 봇은 알리고, 같은 문안으로 다시 시도하지 않음', async () => {
+  let tries = 0
+  const soul: Deps['soul'] = {
+    home: async (botId) => (botId === 'b2' ? '/home/me/.orca/bots/bot-1' : null),
+    read: async () => OLD_MEMBER,
+    write: async () => {
+      tries++
+      throw new Error('쓰기 거절')
+    },
+    backup: async () => {}
+  }
+  let tick: () => Promise<void> = async () => {}
+  const { worker, host } = await start([], REAPPLY_ANSWERS, NO_STATE, TEST_PROFILE, DATA, OLD_MEMBER, { deps: { soul, autoTick: (t) => void (tick = t) } })
+  await tick()
+  assert.equal(tries, 1)
+  const [note] = host.callsOf('notifications.show') as { title: string; body: string }[]
+  assert.match(note.body, /0개 다시 씀, 0개 이미 같음, 1개 건너뜀, 1개 실패/)
+  const last = await worker.request('guide.reapply.auto')
+  assert.equal(last?.rows.find((r) => r.name === '개발팀장')?.status, 'failed')
+  await tick()
+  assert.equal(tries, 1)
+})
+
 // ── 0.3.0 ─────────────────────────────────────────────────────
 
 const HOME1 = '/home/me/.orca/bots/bot-1'
