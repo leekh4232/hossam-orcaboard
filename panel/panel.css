@@ -396,9 +396,9 @@ nav#tabs {
   font-size: 11px;
   font-weight: 400;
 }
-/* 0.9.21 공급자 이름(이모지 포함)은 다른 h3(13px)보다 한 단계 크게 */
+/* 0.9.21 공급자 이름(이모지 포함)은 다른 h3(13px)보다 한 단계 크게. 0.9.27 그 14px의 1.3배 */
 #usage-root .provider-name {
-  font-size: 14px;
+  font-size: calc(14px * 1.3);
 }
 /* 0.9.20 공급자 이름 앞 이모지. 띄어쓰기 한 칸보다 조금 넓게(em이라 글자 크기를 따라감) */
 #usage-root .provider-icon {
@@ -715,7 +715,8 @@ nav#tabs {
   font-variant-numeric: tabular-nums;
 }
 /* 0.9.25 카드 접기·펴기 단추. 「이 일을 기다리는 작업」 줄과 같은 꺾쇠를 쓴다 */
-#board-root .head .fold {
+#board-root .head .fold,
+#usage-root .fold {
   flex: none;
   align-self: center;
   display: inline-flex;
@@ -734,7 +735,8 @@ nav#tabs {
 #board-root .head:has(.fold) h3 {
   flex: 1;
 }
-#board-root .head .fold .chev {
+#board-root .head .fold .chev,
+#usage-root .fold .chev {
   width: 6px;
   height: 6px;
   border-right: 1.5px solid currentColor;
@@ -742,12 +744,18 @@ nav#tabs {
   transform: rotate(-45deg);
   opacity: 0.7;
 }
-#board-root .head .fold[aria-expanded='true'] .chev {
+#board-root .head .fold[aria-expanded='true'] .chev,
+#usage-root .fold[aria-expanded='true'] .chev {
   transform: rotate(45deg);
 }
-#board-root .head .fold:focus-visible {
+#board-root .head .fold:focus-visible,
+#usage-root .fold:focus-visible {
   outline: 2px solid var(--orca-ring);
   outline-offset: 1px;
+}
+/* 0.9.27 AI 사용량 탭의 섹션·계정 칸 꺾쇠는 줄 오른쪽 끝 */
+#usage-root .fold {
+  margin: 0 0 0 auto;
 }
 /* 진행 중 표시. 제목 오른쪽에 자기 자리를 차지해 제목과 진행률을 가리지 않는다. */
 #board-root .head:has(.spinner) h3 {

@@ -18,6 +18,7 @@ import {
   type AutomationTarget
 } from './changes'
 import { browse, nodeBrowseFs, type BrowseFs } from './browse'
+import { computerName as serverName } from '../board'
 import { copyText } from './clipboard'
 import { backupFolderName, computerName, HOM_VERSION, stamp, remoteOf, safeName as safeFolderName, versionNotes, type BackupSettings } from './backup'
 import { collectBot, hashBytes, listBundles, makeBundle, nodeFs, readBundle, toBytes, toText, writeBundle, writeZip, type Bundle, type Fs, type ReadBundle } from './backupfs'
@@ -528,23 +529,31 @@ export function activateWith(deps: Deps) {
     }
 
     // ── SOUL.md ─────────────────────────────────────────────
+    // 0.9.27 이름이 같은 봇이 이 컴퓨터와 다른 컴퓨터에 함께 있으면 이 컴퓨터 봇을 고른다
     const botByName = async (name: string) => {
       const bots = await readBots()
-      const bot = bots.find((b) => b.name === name)
+      const bot = bots.find((b) => b.name === name && !b.server) ?? bots.find((b) => b.name === name)
       if (!bot) throw new Error(`봇을 찾지 못했습니다: ${name}`)
       return { bot, ids: new Set(bots.map((b) => b.id)) }
     }
 
-    const soulPath = async (botId: string) => {
-      const home = await deps.soul.home(botId)
+    /**
+     * 봇 홈 폴더. 0.9.27 다른 컴퓨터 봇은 이 컴퓨터에 홈이 없어 「봇 홈 폴더를 찾지 못했습니다」로 실패했다.
+     * Orca CLI·플러그인 API에는 연결된 컴퓨터의 파일을 읽고 쓰는 수단이 없어 그 까닭을 알린다(이 컴퓨터 봇은 그대로)
+     */
+    const homeOf = async (bot: RawBot) => {
+      if (bot.server) {
+        throw new Error(`「${bot.name}」은(는) 다른 컴퓨터(${serverName(bot.server.name)})의 봇입니다. Orca에 연결된 컴퓨터의 파일을 읽고 쓰는 명령이 없어 이 컴퓨터에서는 SOUL.md·MEMORY.md를 열거나 저장할 수 없습니다. 그 컴퓨터의 OrcaBoard 조직 탭에서 고쳐 주세요.`)
+      }
+      const home = await deps.soul.home(bot.id)
       if (!home) throw new Error('봇 홈 폴더를 찾지 못했습니다.')
-      return join(home, 'SOUL.md')
+      return home
     }
 
     orca.panels.handle('soul.preview', async ({ bot: name, role }) => {
       const { bot } = await botByName(name)
       if (role === '총괄 팀장') await refuseSecondChief(bot.id)
-      const path = await soulPath(bot.id)
+      const path = join(await homeOf(bot), 'SOUL.md')
       const before = await deps.soul.read(path)
       const { next, mode } = applyBlock(before, soulBlock(role, await settings()))
       const plan: SoulPlan = {
@@ -619,9 +628,7 @@ export function activateWith(deps: Deps) {
     const fs = deps.backup.fs
     const botHome = async (name: string) => {
       const { bot, ids } = await botByName(name)
-      const home = await deps.soul.home(bot.id)
-      if (!home) throw new Error('봇 홈 폴더를 찾지 못했습니다.')
-      return { bot, ids, home }
+      return { bot, ids, home: await homeOf(bot) }
     }
 
     const skillsOf = async (home: string) => (await fs.list(join(home, 'skills'))).filter((e) => e.kind === 'dir').map((e) => e.name).sort()

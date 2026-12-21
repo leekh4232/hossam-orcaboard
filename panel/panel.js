@@ -356,10 +356,11 @@ function taskBox(task, plain, at, className, side, dashboard, ...body) {
 }
 
 /**
- * 0.9.25 카드 제목 줄 왼쪽의 접기·펴기 단추. 누른 것은 상자까지 전하지 않아 대화가 함께 열리지 않는다
- * @param {string} id @param {string} title @param {boolean} folded
+ * 0.9.25 카드 제목 줄 왼쪽의 접기·펴기 단추. 누른 것은 상자까지 전하지 않아 대화가 함께 열리지 않는다.
+ * 0.9.27 AI 사용량 탭도 같은 단추와 cardsClosed를 쓰고 drawUsage로 다시 그린다
+ * @param {string} id @param {string} title @param {boolean} folded @param {() => void} [redraw]
  */
-function foldButton(id, title, folded) {
+function foldButton(id, title, folded, redraw = draw) {
   const button = el('button', 'fold', el('span', 'chev'))
   button.setAttribute('type', 'button')
   button.setAttribute('aria-expanded', String(!folded))
@@ -367,11 +368,12 @@ function foldButton(id, title, folded) {
   button.title = folded ? '펴기' : '접기'
   button.dataset.task = id
   button.dataset.action = 'fold'
+  button.dataset.focus = id
   button.addEventListener('click', (event) => {
     event.stopPropagation()
     if (folded) cardsClosed.delete(id)
     else cardsClosed.add(id)
-    draw()
+    redraw()
   })
   return button
 }
@@ -1344,9 +1346,14 @@ function drawAccount(card, cards) {
   const name = email ?? from ?? (system ? '시스템 기본 · 메일 모름' : '이메일 모름')
   const chip = el('span', from ? 'account from' : 'account', `${name}${plan ? ` · ${plan}` : ''}`)
   chip.title = from ? `계정을 모르는 값: ${from}에서 받음` : chip.textContent ?? ''
-  const body = list.length
-    ? el('ul', `meters${old ? ' old' : ''}`, ...list.map(drawMeter))
-    : el('p', 'reason muted', reason)
+  const fold = usageFoldKey(card.agent, key)
+  const folded = cardsClosed.has(fold)
+  // 0.9.27 접으면 칸 머리만 그린다
+  const rest = folded ? [] : [
+    list.length ? el('ul', `meters${old ? ' old' : ''}`, ...list.map(drawMeter)) : el('p', 'reason muted', reason),
+    el('ul', 'machines', ...machines.map((machine) => drawMachine(card, machine))),
+    switching?.key === key && !noValue(card) ? drawConfirm(card, cards) : null
+  ]
   const node = el(
     'div',
     used.length ? 'ai-usage' : 'ai-usage idle',
@@ -1354,16 +1361,22 @@ function drawAccount(card, cards) {
       'h4',
       '',
       el('span', 'ai-title', chip, system && email ? el('span', 'tag', '시스템 기본') : null),
-      recalled || note ? el('span', 'muted note', [recalled, note].filter(Boolean).join(' · ')) : null
+      recalled || note ? el('span', 'muted note', [recalled, note].filter(Boolean).join(' · ')) : null,
+      foldButton(fold, name, folded, drawUsage)
     ),
-    body,
-    el('ul', 'machines', ...machines.map((machine) => drawMachine(card, machine))),
-    switching?.key === key && !noValue(card) ? drawConfirm(card, cards) : null
+    ...rest
   )
   node.style.setProperty('--ai-light', color.light)
   node.style.setProperty('--ai-dark', color.dark)
   return node
 }
+
+/**
+ * 0.9.27 AI 사용량 탭의 접힘 열쇠. 작업 카드와 같은 cardsClosed에 두되 'usage' 머리로 나눈다.
+ * 계정 칸은 칸의 key(AI 종류, 메일·모르면 받은 컴퓨터, 원본 id)를 그대로 써 다른 컴퓨터나 계정의 상태와 섞이지 않는다
+ * @param {string} agent @param {string} [account] 칸의 key. 없으면 섹션
+ */
+const usageFoldKey = (agent, account) => ['usage', agent, account ?? ''].join('\u0000')
 
 /**
  * 0.9.15 AI 사용량 탭. 이 컴퓨터와 연결된 컴퓨터의 계정을 같은 계정끼리 합쳐(usage.js의 mergeAccounts) 쓰지 않는 계정까지,
@@ -1384,8 +1397,11 @@ function drawUsage() {
     const emoji = aiIcon(agent)
     const icon = emoji ? el('span', 'provider-icon', emoji) : null
     icon?.setAttribute('aria-hidden', 'true')
-    const head = el('h3', 'provider-head', el('span', 'provider-name', icon, name), el('span', 'muted', `계정 ${mine.length}개`))
-    return el('section', 'provider', head, ...mine.map((card) => drawAccount(card, cards)))
+    const fold = usageFoldKey(agent)
+    const folded = cardsClosed.has(fold)
+    const head = el('h3', 'provider-head', el('span', 'provider-name', icon, name), el('span', 'muted', `계정 ${mine.length}개`), foldButton(fold, name, folded, drawUsage))
+    // 0.9.27 섹션을 접어도 계정 칸의 접힘 상태는 따로 남는다
+    return el('section', 'provider', head, ...(folded ? [] : mine.map((card) => drawAccount(card, cards))))
   })
   usageBox.replaceChildren(el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량')), ...sections, ...(empty ? [empty] : []), ...(left ? [left] : []))
   if (focus) {
