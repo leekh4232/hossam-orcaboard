@@ -397,7 +397,7 @@ function orgList() {
   )
 }
 
-/** 0.9.30 「조직도」: 팀·직책·직원을 선으로 이은 화면을 Orca 내장 브라우저 탭에 연다(흐름 보기와 같은 서버) */
+/** 0.9.30 「조직도」: 팀·직책·직원을 선으로 이은 화면을 연다. 0.9.31부터 시스템 기본 웹 브라우저로 연다(흐름 보기와 같은 서버) */
 async function openChart() {
   try {
     await orca.plugin.request('orgchart.open', null, MID)

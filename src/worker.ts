@@ -19,6 +19,7 @@ import { createUsageReader } from './usage'
 import { askAccount, selectAccount, switchWarnOf, targetsOf } from './accounts'
 import { askGuide } from './remoteguide'
 import { readChart } from './orgchart'
+import { systemComputerName } from './computer'
 import { countSpending, type Files } from './spending'
 import { activateOffice } from './office/worker'
 import { afterImport, carryOverInstall, importOfficeData } from './office/import'
@@ -161,7 +162,7 @@ function startPublishing(orca: OrcaWorkerApi, key: string | null) {
     })())
   const publisher = createPublisher({ cards: () => localCards(BOTS_DIR, undefined, shrunk), ownLines, log: (line) => orca.log(line) })
   const readUsage = createUsageReader(runOrca)
-  const usage = createUsagePublisher({ read: () => readUsage(), ownLines, log: (line) => orca.log(line), now: () => Date.now() })
+  const usage = createUsagePublisher({ read: () => readUsage(), ownLines, log: (line) => orca.log(line), now: () => Date.now(), name: systemComputerName })
   let fullAt = -Infinity
   let usageAt = -Infinity
   let running = false
@@ -329,18 +330,18 @@ export function activateAll(
     // 흐름 보기 상세의 「채팅」 단추. 패널의 chat.open과 같다. 대화로 옮겨 가며 멈추지 않게 signal을 넘기지 않는다
     'chat.open': (input) => chatOpen(idOf(input).id),
     // 0.9.30 조직도가 읽는 직원 자료. 열린 항목은 board.read로 따로 읽는다
-    'org.chart': (_input, signal) => readChart(runOrca, Date.now(), signal),
+    'org.chart': (_input, signal) => readChart(runOrca, Date.now(), { here: systemComputerName, remote: remoteUsage }, signal),
     // 0.9.0 대시보드 오른쪽 위 이름·버전과 업데이트 상태
     'app.info': () => updater.info(),
     'update.check': () => updater.check(true)
   }
 
   // 대시보드는 Orca 내장 브라우저 탭에 연다. 서버는 탭이 닫히면(연결이 모두 끊기고 10초 뒤) 스스로 꺼진다.
-  // 흐름 보기(flow)와 조직도(org, 0.9.30)도 같은 서버로 따로 탭을 연다. 탭이 모두 닫히면 서버가 꺼진다.
-  let dashboard: { server: Dashboard; tab: BrowserTab | null; flow: BrowserTab | null; org: BrowserTab | null } | null = null
+  // 흐름 보기(flow)도 같은 서버로 따로 탭을 열고, 조직도(0.9.31)는 같은 서버를 시스템 기본 웹 브라우저로 연다. 모두 닫히면 서버가 꺼진다.
+  let dashboard: { server: Dashboard; tab: BrowserTab | null; flow: BrowserTab | null } | null = null
   async function startServer() {
     const server = await startDashboard({ root: ROOT, api, awake: () => orca.storage.get('view'), log: orca.log })
-    const entry = { server, tab: null as BrowserTab | null, flow: null as BrowserTab | null, org: null as BrowserTab | null }
+    const entry = { server, tab: null as BrowserTab | null, flow: null as BrowserTab | null }
     void server.closed.then(() => {
       if (dashboard === entry) dashboard = null
       orca.log('대시보드 탭이 닫혀 서버를 끔')
@@ -370,25 +371,28 @@ export function activateAll(
     return null
   })
   // 「남은 작업」 옆 「흐름 보기」. 여는 방식은 대시보드와 같다: 지금 보는 작업 공간에 열린 탭이 있으면 앞으로 보이고 다시 읽게 한다.
-  // 0.9.30 조직 탭의 「조직도」도 같은 방식이다
-  async function openPage(kind: 'flow' | 'org', url: (server: Dashboard) => string) {
+  orca.panels.handle('flow.open', async () => {
     const live = dashboard
-    const tab = live?.[kind]
-    if (live && tab && live.server.clients() > 0) {
-      if (await showBrowserTab(runOrca, tab).catch(() => false)) {
+    if (live?.flow && live.server.clients() > 0) {
+      if (await showBrowserTab(runOrca, live.flow).catch(() => false)) {
         live.server.reread()
         await openBoard()
         return null
       }
-      await runOrca(['tab', 'close', '--page', tab.page]).catch(() => undefined)
+      await runOrca(['tab', 'close', '--page', live.flow.page]).catch(() => undefined)
     }
     const current = dashboard ?? (dashboard = await startServer())
-    current[kind] = await openBrowserTab(runOrca, url(current.server))
+    current.flow = await openBrowserTab(runOrca, current.server.flowUrl())
     await openBoard()
     return null
-  }
-  orca.panels.handle('flow.open', () => openPage('flow', (server) => server.flowUrl()))
-  orca.panels.handle('orgchart.open', () => openPage('org', (server) => server.orgUrl()))
+  })
+  // 0.9.31 조직 탭의 「조직도」는 시스템 기본 웹 브라우저로 연다(주인 결정). 이미 연 창을 앞으로 가져올 길이 없어 누를 때마다 새로 연다.
+  // 브라우저에서 닫으면 다른 페이지처럼 연결이 끊겨, 열린 대시보드·흐름 보기 탭이 없으면 10초 뒤 서버가 꺼진다
+  orca.panels.handle('orgchart.open', async () => {
+    const current = dashboard ?? (dashboard = await startServer())
+    await openUrl(current.server.orgUrl())
+    return null
+  })
   // 「Hossam OrcaBoard 열기」는 열린 패널이 사무실 탭에 있어도 작업 현황 탭을 보인다.
   orca.commands.register('open', async () => {
     await orca.storage.set('tab', 'board')

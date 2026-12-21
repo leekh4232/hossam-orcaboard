@@ -7,6 +7,7 @@
 // - 원격에서 온 값은 믿지 않는다. 형식·범위·길이를 검사하고 걸리면 그 줄을 버린다
 // - 0.9.15 줄에 accounts(그 컴퓨터에 등록된 계정마다 이메일, 원본 계정 id, 쓰는지, 사용량)를 더한다. 이 컴퓨터의 계정 id(select 값)는 담지 않는다.
 //   옛 판은 모르는 키를 건너뛰고 ais만 읽는다. accounts가 틀리면 그것만 버리고 ais는 쓴다. 줄이 길면 쓰지 않는 계정의 사용량부터 뺀다
+// - 0.9.31 줄에 name(그 컴퓨터의 시스템 설정 이름)을 더한다. 사용량 줄을 남길 때만 함께 가므로 AI 사용량을 한 번도 읽지 못한 컴퓨터는 이름도 남지 않는다. 조직도가 연결된 컴퓨터를 server 이름 대신 이 이름으로 보인다
 import type { AiAccount, RemoteUsage, Usage, UsageLimit, UsageReport } from './protocol'
 
 export const USAGE_TAG = 'orcaboard-usage/1 '
@@ -18,7 +19,7 @@ export const USAGE_BEAT_MS = 30 * 60_000
 /** 받는 쪽: 남긴 지 이보다 오래된 값은 모름으로 보인다(다시 남기는 간격 30분 + 여유) */
 export const USAGE_STALE_MS = 45 * 60_000
 
-export type Sent = { at: number; ais: Usage[]; accounts?: AiAccount[] }
+export type Sent = { at: number; ais: Usage[]; accounts?: AiAccount[]; name?: string }
 
 const AGENT = /^[a-z][a-z0-9-]{0,19}$/
 const KINDS = ['session', 'weekly', 'model', 'monthly']
@@ -107,16 +108,21 @@ function sendableAccount(one: AiAccount): AiAccount {
   return { agent, id: id !== null && ACCOUNT_ID.test(id) ? id : null, email, org, provider, workspace, plan, system, active, needsSignIn, usage: usage && sendableNumbers(usage) }
 }
 
-export function usageLineOf(sent: Sent): string {
-  return USAGE_TAG + JSON.stringify(sent.accounts ? { at: sent.at, ais: sent.ais, accounts: sent.accounts } : { at: sent.at, ais: sent.ais })
+export function usageLineOf({ at, ais, accounts, name }: Sent): string {
+  return USAGE_TAG + JSON.stringify({ at, ais, ...(accounts ? { accounts } : {}), ...(name ? { name } : {}) })
 }
+
+/** 0.9.31 받은 컴퓨터 이름. 화면에 글자로만 넣지만 길이와 꺾쇠·따옴표·제어 문자는 막는다 */
+const nameOk = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= 63 && !/[<>"'&\\\u0000-\u001f\u007f]/.test(value)
 
 /** 길이 안에 드는 줄. 넘으면 쓰지 않는 계정의 사용량을 빼고, 그래도 넘으면 계정 목록을 뺀다(옛 판과 같은 줄). 다 넘으면 null */
 function fittedLine(sent: Sent): string | null {
   const tries: Sent[] = [sent]
-  if (sent.accounts) {
-    tries.push({ ...sent, accounts: sent.accounts.map((one) => (one.active ? one : { ...one, usage: null })) })
-    tries.push({ at: sent.at, ais: sent.ais })
+  const { accounts, ...bare } = sent
+  if (accounts) {
+    tries.push({ ...bare, accounts: accounts.map((one) => (one.active ? one : { ...one, usage: null })) })
+    tries.push(bare)
   }
   for (const one of tries) {
     const line = usageLineOf(one)
@@ -135,7 +141,7 @@ export function parseUsageLine(line: unknown): Sent | null {
     return null
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const { at, ais, accounts } = value as Record<string, unknown>
+  const { at, ais, accounts, name } = value as Record<string, unknown>
   if (!num(at, 1) || !Array.isArray(ais) || ais.length > 8) return null
   const parsed = ais.map(usageOf)
   if (parsed.some((one) => one === null)) return null
@@ -145,6 +151,7 @@ export function parseUsageLine(line: unknown): Sent | null {
     const list = accounts.map(accountOf)
     if (!list.some((one) => one === null)) sent.accounts = list as AiAccount[]
   }
+  if (nameOk(name)) sent.name = name
   return sent
 }
 
@@ -212,10 +219,11 @@ export function recallSystem(memory: RecallMemory, server: string, accounts: AiA
 }
 
 /** 바뀌었는지 견줄 값. Orca가 값을 받은 시각만 바뀐 것은 바뀐 것으로 치지 않는다 */
-const contentOf = ({ ais, accounts }: Pick<Sent, 'ais' | 'accounts'>) =>
+const contentOf = ({ ais, accounts, name }: Omit<Sent, 'at'>) =>
   JSON.stringify([
     ais.map((one) => ({ ...one, updatedAt: null })),
-    accounts?.map((one) => ({ ...one, usage: one.usage && { ...one.usage, updatedAt: null } })) ?? null
+    accounts?.map((one) => ({ ...one, usage: one.usage && { ...one.usage, updatedAt: null } })) ?? null,
+    name ?? null
   ])
 
 // ── 남기는 쪽 ─────────────────────────────────────────────
@@ -226,6 +234,8 @@ export function createUsagePublisher(deps: {
   ownLines: () => Promise<string[]>
   log: (line: string) => void
   now: () => number
+  /** 0.9.31 이 컴퓨터의 시스템 설정 이름. 읽지 못하면 줄에 넣지 않는다 */
+  name?: () => Promise<string>
 }) {
   let last: { content: string; at: number } | null = null
   return {
@@ -247,14 +257,15 @@ export function createUsagePublisher(deps: {
       if (report.ais.length === 0) return false
       const ais = report.ais.map(sendable)
       const accounts = report.accounts?.map(sendableAccount)
-      const content = contentOf({ ais, accounts })
+      const name = await deps.name?.().catch(() => undefined)
+      const content = contentOf({ ais, accounts, name })
       const now = deps.now()
       if (last) {
         const since = now - last.at
         if (since < USAGE_MIN_MS) return false
         if (content === last.content && since < USAGE_BEAT_MS) return false
       }
-      const line = fittedLine({ at: now, ais, accounts })
+      const line = fittedLine({ at: now, ais, accounts, name })
       if (!line) return false
       deps.log(line)
       last = { content, at: now }
@@ -304,7 +315,7 @@ export function createRemoteUsage(deps: {
         if (!got) return { computer, state: ok ? 'none' : 'offline', at: null, report: null }
         const stale = deps.now() - got.at > USAGE_STALE_MS
         const report: UsageReport = { failed: !ok || stale, ais: got.ais, ...(got.accounts ? { accounts: recallSystem(recall, on, got.accounts) } : {}) }
-        return { computer, state: !ok ? 'offline' : stale ? 'stale' : 'ok', at: got.at, report }
+        return { computer, ...(got.name ? { name: got.name } : {}), state: !ok ? 'offline' : stale ? 'stale' : 'ok', at: got.at, report }
       })
     )
     if (changed) await deps.storage?.set(RECALL_KEY, recall).catch(() => undefined)

@@ -1,26 +1,71 @@
-/* 0.9.30 조직도. 색과 글꼴 변수는 timeline.css의 것을 쓴다. 모서리는 모두 네모다 */
+/* 0.9.30 조직도. 0.9.31부터 시스템 기본 웹 브라우저로 열어, 주인이 확정한 견본(조직도-견본.html)의 색·글꼴·간격을 그대로 쓴다.
+   timeline.css를 쓰지 않고 이 파일만 쓴다. 밝기는 브라우저의 색 설정을 따르고, 모서리는 모두 네모다 */
 :root {
-  --wire: color-mix(in srgb, var(--orca-foreground) 45%, var(--orca-background));
-  --ok: var(--done);
-  --idle: var(--work);
+  color-scheme: light dark;
+  --bg: #f6f7f9;
+  --fg: #1b1f24;
+  --mut: #5b6470;
+  --card: #fff;
+  --line: #9aa3ad;
+  --box: #d5dae1;
+  --ok: #1f8a4c;
+  --warn: #b7791f;
+  --bad: #c53030;
+  --idle: #7a828c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15181c;
+    --fg: #e6e9ed;
+    --mut: #9aa3ad;
+    --card: #1e2227;
+    --line: #5b6470;
+    --box: #363c44;
+    --ok: #48bb78;
+    --warn: #ecc94b;
+    --bad: #fc8181;
+    --idle: #9aa3ad;
+  }
+}
+[hidden] {
+  display: none !important;
+}
+* {
+  box-sizing: border-box;
+  border-radius: 0;
 }
 body {
-  max-width: none;
+  margin: 0;
+  padding: 20px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.45 -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
 }
-.tree *,
-.kpi * {
-  border-radius: 0;
+h1 {
+  font-size: 1.4em;
+  margin: 0 0 4px;
+}
+.meta {
+  color: var(--mut);
+  margin: 0 0 14px;
+}
+.meta > * + *::before {
+  content: '·';
+  margin: 0 6px;
+}
+.warn {
+  color: var(--warn);
 }
 .kpi {
   display: grid;
   grid-template-columns: repeat(4, minmax(120px, 1fr));
   gap: 10px;
+  margin: 0 auto 10px;
   max-width: 900px;
-  margin: 16px 0 10px;
 }
 .kpi div {
-  background: var(--orca-card);
-  border: 1px solid var(--orca-border);
+  background: var(--card);
+  border: 1px solid var(--box);
   padding: 8px 10px;
 }
 .kpi b {
@@ -32,17 +77,17 @@ body {
   overflow-x: auto;
   padding-bottom: 10px;
 }
-.tree > ul.t {
-  padding-top: 0;
-  width: max-content;
-  min-width: 100%;
-}
 .tree ul.t {
   display: flex;
   justify-content: center;
   position: relative;
   margin: 0;
   padding: 22px 0 0;
+}
+.tree > ul.t {
+  padding-top: 0;
+  width: max-content;
+  min-width: 100%;
 }
 .tree li.t {
   list-style: none;
@@ -61,12 +106,12 @@ body {
   right: 50%;
   width: 50%;
   height: 22px;
-  border-top: 2px solid var(--wire);
+  border-top: 2px solid var(--line);
 }
 .tree li.t::after {
   right: auto;
   left: 50%;
-  border-left: 2px solid var(--wire);
+  border-left: 2px solid var(--line);
 }
 .tree li.t:only-child::before,
 .tree li.t:only-child::after {
@@ -80,7 +125,7 @@ body {
   border: 0 none;
 }
 .tree li.t:last-child::before {
-  border-right: 2px solid var(--wire);
+  border-right: 2px solid var(--line);
 }
 .tree ul.t ul.t::before {
   content: '';
@@ -88,7 +133,7 @@ body {
   top: 0;
   left: 50%;
   height: 22px;
-  border-left: 2px solid var(--wire);
+  border-left: 2px solid var(--line);
 }
 .tree details:not(.more) {
   display: flex;
@@ -101,8 +146,8 @@ body {
 }
 .node {
   display: inline-block;
-  background: var(--orca-card);
-  border: 2px solid var(--orca-foreground);
+  background: var(--card);
+  border: 2px solid var(--fg);
   padding: 7px 16px;
   font-weight: 700;
   cursor: pointer;
@@ -114,7 +159,7 @@ body {
 }
 .node::before {
   content: '▾ ';
-  color: var(--orca-muted-foreground);
+  color: var(--mut);
 }
 details:not([open]) > .node::before {
   content: '▸ ';
@@ -122,7 +167,7 @@ details:not([open]) > .node::before {
 .node span {
   display: block;
   font-weight: 400;
-  color: var(--orca-muted-foreground);
+  color: var(--mut);
   font-size: 0.85em;
 }
 .node.team {
@@ -144,12 +189,12 @@ details:not([open]) > .node::before {
   top: 0;
   left: 50%;
   height: 22px;
-  border-left: 2px solid var(--wire);
+  border-left: 2px solid var(--line);
 }
 .card {
-  width: 260px;
-  background: var(--orca-background);
-  border: 1px solid var(--orca-border);
+  width: 250px;
+  background: var(--card);
+  border: 1px solid var(--box);
   padding: 10px;
   text-align: left;
 }
@@ -169,8 +214,8 @@ details:not([open]) > .node::before {
   height: 54px;
   overflow: hidden;
   font-size: 22px;
-  border: 1px solid var(--orca-border);
-  background: var(--orca-card);
+  border: 1px solid var(--box);
+  background: var(--bg);
 }
 .face img {
   width: 100%;
@@ -183,19 +228,17 @@ details:not([open]) > .node::before {
 }
 .where {
   margin: 0;
-  color: var(--orca-muted-foreground);
+  color: var(--mut);
   font-size: 0.88em;
 }
 .card h4 {
   margin: 8px 0 2px;
   font-size: 0.82em;
-  color: var(--orca-muted-foreground);
+  color: var(--mut);
 }
 .role {
+  margin: 0;
   font-weight: 600;
-}
-.small {
-  font-size: 0.9em;
 }
 ul.list {
   list-style: none;
@@ -208,6 +251,10 @@ ul.list {
   margin: 3px 0;
   font-size: 0.92em;
 }
+.list li.none {
+  border-left-color: var(--box);
+  color: var(--mut);
+}
 .st-ok { border-left-color: var(--ok); }
 .st-warn { border-left-color: var(--warn); }
 .st-bad { border-left-color: var(--bad); }
@@ -217,19 +264,22 @@ ul.list {
 .st-idle b { color: var(--idle); }
 .more {
   margin-top: 8px;
-  border-top: 1px solid var(--orca-border);
+  border-top: 1px solid var(--box);
   padding-top: 6px;
 }
 .more > summary {
   cursor: pointer;
   font-size: 0.88em;
   font-weight: 600;
-  color: var(--orca-muted-foreground);
+  color: var(--mut);
 }
 .more > summary span {
   font-weight: 400;
+  margin-left: 4px;
 }
+/* 색 표시 안내는 본문 크기(주인 결정, 0.9.30) */
 .legend {
+  color: var(--mut);
   margin-top: 14px;
   text-align: center;
 }

@@ -1,4 +1,5 @@
-// 0.9.30 조직 탭 「조직도」. 총괄 → 팀 → 직책 → 직원을 선으로 잇는다. 읽기만 한다.
+// 0.9.30 조직 탭 「조직도」. 총괄 → 팀 → 직책 → 직원을 선으로 잇는다. 읽기만 한다. 0.9.31부터 시스템 기본 웹 브라우저로 열린다.
+// 밝기는 org.css가 브라우저의 색 설정(prefers-color-scheme)으로 정한다.
 // 직원 자료는 org.chart(지금 연결된 컴퓨터의 봇 목록), 진행 중인 작업은 흐름 보기와 같은 board.read로 읽는다.
 // @ts-check
 import { connect, request } from './api.js'
@@ -100,7 +101,7 @@ function drawCard(bot, tasks, lead = false) {
           return el('li', `st-${tone}`, el('b', '', word), ` #${task.number} ${task.title}${percent === null ? '' : ` · ${percent}%`}`)
         })
       )
-    : el('p', 'muted small', '진행 중인 작업 없음')
+    : el('ul', 'list', el('li', 'none', '진행 중인 작업 없음'))
   return el(
     'article',
     lead ? 'card lead' : 'card',
@@ -167,7 +168,8 @@ function draw() {
   get('meta').replaceChildren(
     el('span', '', `기준 시각 ${clock(board?.readAt ?? chart.readAt)}`),
     board ? null : el('span', '', '작업을 아직 읽지 못함'),
-    chart.offline.length ? el('span', '', `연결 안 된 컴퓨터(${chart.offline.join(', ')})의 봇은 뺌`) : null
+    chart.offline.length ? el('span', '', `연결 안 된 컴퓨터(${chart.offline.join(', ')})의 봇은 뺌`) : null,
+    el('span', '', '팀·직책 상자를 누르면 접히고 펼쳐짐')
   )
 }
 
@@ -195,17 +197,7 @@ async function read() {
   schedule()
 }
 
-// 브라우저의 색 설정(prefers-color-scheme)을 따른다.
-const dark = matchMedia('(prefers-color-scheme: dark)')
-const paint = () => document.documentElement.classList.toggle('dark', dark.matches)
-dark.addEventListener('change', paint)
-paint()
-
 connect({
-  // 조직 탭에서 「조직도」를 다시 누르면 바로 다시 읽는다.
-  reread() {
-    if (Date.now() - lastRead > 1000) void read()
-  },
   lost(lost) {
     get('lost').hidden = !lost
   }

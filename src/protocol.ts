@@ -243,6 +243,8 @@ export type AccountTargets = {
 export type RemoteUsage = {
   /** 보드가 쓰는 컴퓨터 이름(카드의 ai.computer와 같음) */
   computer: string
+  /** 0.9.31 그 컴퓨터가 알린 시스템 설정 이름(조직도에 씀). 0.9.30 이하이거나 아직 받지 못했으면 없음 */
+  name?: string
   /** ok: 받은 값 / stale: 남긴 지 45분이 넘음 / none: 그 컴퓨터가 남긴 값이 없음(0.9.1 이하이거나 아직) / offline: 기록을 읽지 못함 */
   state: 'ok' | 'stale' | 'none' | 'offline'
   /** 그 컴퓨터가 값을 남긴 시각. 받은 적이 없으면 null */

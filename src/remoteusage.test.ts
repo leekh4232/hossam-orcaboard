@@ -40,6 +40,13 @@ test('사용량 한 줄은 정해 둔 값만 담고 검사를 통과한다', () 
   assert.equal(JSON.stringify(parseUsageLine(USAGE_TAG + JSON.stringify(extra))).includes('secret'), false)
 })
 
+test('0.9.31 컴퓨터 이름: 줄에 담아 받고, 이상한 이름은 그 칸만 버린다', () => {
+  assert.deepEqual(parseUsageLine(usageLineOf({ at: NOW, ais: [claude(1)], name: 'Mac Studio' })), { at: NOW, ais: [claude(1)], name: 'Mac Studio' })
+  const named = (name: unknown) => parseUsageLine(USAGE_TAG + JSON.stringify({ at: NOW, ais: [claude(1)], name }))
+  assert.deepEqual(named('<b>'), { at: NOW, ais: [claude(1)] })
+  assert.deepEqual(named('x'.repeat(64)), { at: NOW, ais: [claude(1)] })
+})
+
 test('원격에서 온 이상한 값은 그 줄을 버린다', () => {
   const bad = (ais: unknown, at: unknown = NOW) => parseUsageLine(USAGE_TAG + JSON.stringify({ at, ais }))
   assert.equal(bad([{ ...claude(1), agent: 'Claude<script>' }]), null)
