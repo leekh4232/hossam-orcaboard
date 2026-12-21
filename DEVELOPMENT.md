@@ -75,6 +75,13 @@
 - 색: 브라우저 탭에는 Orca가 플러그인 화면에 넣어 주는 `--orca-*` 변수가 없어 `timeline.css`에 직접 둠. 밝기는 브라우저의 `prefers-color-scheme`을 따름
 - 연결이 끊김: 서버가 꺼졌으면 페이지 위에 「대시보드 서버와 연결이 끊겼습니다」를 띄우고 「대시보드」 단추를 다시 누르라고 알림
 
+## 조직도(0.9.30)
+
+- 화면: `timeline/org.html`, `org.js`, `org.css`. 조직 탭 「봇 추가」 오른쪽 「조직도」가 `orgchart.open`을 부르고, 흐름 보기와 같은 서버·탭 여는 방식(`src/worker.ts`의 `openPage`)으로 엶
+- 자료: 직원은 `org.chart`(`src/orgchart.ts`의 `readChart`)가 `bot list`에서 읽음. `unreachable`에 든 컴퓨터의 봇은 빼고 그 이름만 `offline`으로 넘김. 컴퓨터는 이 컴퓨터면 `os.hostname()`(끝의 `.local` 뺌), 연결된 컴퓨터면 `server.name` 그대로. 역할·주요 담당 업무는 `specialty`(SOUL.md 첫 문단) 하나만 씀. 팀·직책은 `nameParts`가 이름의 `[ ]`와 `ㅣ` 뒤에서 나눔
+- 작업: `board.read`를 조직 탭과 같은 `unfold`(`panel/office/view.js`, 서버가 함께 내보냄)로 봇마다 셈. 상태는 답 대기(답했음 아님) 결정 필요, 기다림 외부 대기, 시작 전, 늦어짐(`lateMinutes` > 0), 그 밖 진행 중
+- 접고 편 상태는 페이지 메모리에만 두어 30초마다 다시 그려도 남고, 탭을 닫으면 잊음
+
 ## 흐름 보기
 
 - 화면: `timeline/flow.html`, `flow.js`, `flow.css`. 색 변수와 봇 그림·색은 `timeline.css`를 함께 씀
@@ -92,7 +99,7 @@
 ## 대시보드 서버
 
 - 켜기: `task.open`이 처음 불릴 때 worker 안에서 `127.0.0.1`의 빈 포트(0번으로 listen)에 띄움(`src/server.ts`의 `startDashboard`). 실행마다 32바이트 접근 토큰을 새로 만들고, 주소는 `http://127.0.0.1:<포트>/<토큰>/timeline/index.html?id=<작업>`. 토큰을 경로 맨 앞에 두어 페이지가 상대 주소로 부르는 파일과 요청에도 토큰이 붙음
-- 거부: 첫 경로가 토큰이 아니면 403. 내보내는 파일은 `timeline/index.html`, `timeline.js`, `format.js`, `api.js`, `timeline.css`, 흐름 보기의 `flow.html`, `flow.js`, `flow.css`, `panel/format.js`, 흐름 보기의 워커 줄이 쓰는 `panel/usage.js`, 오른쪽 위 이름·버전 줄의 `panel/appbar.js`·`panel/appbar.css` 열둘뿐이고 나머지는 404. 자료 요청은 `POST /<토큰>/api/<이름>`이며 `avatar.read`, `task.read`, `task.usage`, 흐름 보기의 `board.read`와 `chat.open`, 0.9.0 이름·버전 줄의 `app.info`와 `update.check` 일곱만 받음(패널 요청과 같은 함수를 씀). 본문은 64KB까지. CORS 머리글을 보내지 않고, `Content-Security-Policy`로 같은 서버의 파일과 `data:` 그림만 허용하며 다른 페이지가 틀(iframe)에 넣지 못하게 함
+- 거부: 첫 경로가 토큰이 아니면 403. 내보내는 파일은 `timeline/index.html`, `timeline.js`, `format.js`, `api.js`, `timeline.css`, 흐름 보기의 `flow.html`, `flow.js`, `flow.css`, `panel/format.js`, 흐름 보기의 워커 줄이 쓰는 `panel/usage.js`, 오른쪽 위 이름·버전 줄의 `panel/appbar.js`·`panel/appbar.css`, 0.9.30 조직도의 `org.html`·`org.js`·`org.css`·`panel/office/view.js` 열여섯뿐이고 나머지는 404. 자료 요청은 `POST /<토큰>/api/<이름>`이며 `avatar.read`, `task.read`, `task.usage`, 흐름 보기의 `board.read`와 `chat.open`, 0.9.0 이름·버전 줄의 `app.info`와 `update.check`, 0.9.30 조직도의 `org.chart` 여덟만 받음(패널 요청과 같은 함수를 씀). 본문은 64KB까지. CORS 머리글을 보내지 않고, `Content-Security-Policy`로 같은 서버의 파일과 `data:` 그림만 허용하며 다른 페이지가 틀(iframe)에 넣지 못하게 함
 - 닫힘 감지: 페이지가 `GET /<토큰>/events`로 SSE 연결을 열어 둠. 숨겨진 탭은 타이머가 크게 느려져 주기 신호(heartbeat)로 판단하면 열린 탭도 닫힌 것으로 볼 수 있어, 계속 열린 연결이 끊기는 것을 기준으로 함. 연결이 모두 끊기고 10초(유예)가 지나면 서버를 끔. 새로고침은 잠깐 끊겼다가 10초 안에 다시 붙으므로 끄지 않음. 탭을 닫으면 연결이 끊기므로 `pagehide` 알림은 따로 보내지 않음(새로고침에서도 `pagehide`가 나서 닫힘과 가를 수 없음). 연결이 살아 있게 25초마다 SSE 주석을 보냄
 - 붙지 않음: 서버를 켜고 60초 안에 페이지가 한 번도 붙지 않으면(탭을 열지 못함 등) 끔
 - worker 깨어 있기: Orca는 한동안 요청이 없는 worker를 멈추는데, 대시보드의 자료 요청은 Orca를 거치지 않아 요청으로 세지 않음. 서버가 켜져 있는 동안 1분마다 `storage.get`을 불러 깨어 있게 함(0.6.x의 닫힘 감시에서 쓰던 방법). 실제 Orca에서 이 방법으로 worker가 계속 살아 있는지는 0.7.0에서 확인하지 못함. worker가 멈추면 서버도 함께 꺼지고 페이지에 연결이 끊겼다고 뜸
