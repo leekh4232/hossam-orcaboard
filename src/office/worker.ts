@@ -31,6 +31,7 @@ import { buildGuides } from './guides'
 import { baseEntry, perform } from './journal'
 import { buildOrg, botModel, roleFromGuide, scheduleText, settleLaunches, setupEffort, setupModel, type BotRecords, type PendingSet, type RawAutomation, type RawBot } from './org'
 import { createOrcaState, type OrcaState } from './orcastate'
+import { computerName as screenName } from '../board'
 import {
   buildRows,
   parseProtectedPaths,
@@ -66,6 +67,8 @@ import type {
   Plan,
   ProjectRow,
   Projects,
+  ReapplyPlan,
+  ReapplyRow,
   SoulPlan,
   Usage,
   Avatar
@@ -80,6 +83,7 @@ import {
   hashText,
   outside,
   readSoul,
+  reapplyBlock,
   refreshNotice,
   removeBlock,
   renameMarkers,
@@ -156,6 +160,7 @@ export const WRITE_HANDLERS = new Set([
   'projects.act',
   'changes.apply',
   'soul.apply',
+  'guide.reapply.apply',
   'bot.save',
   'bot.tools.add',
   'bot.tools.rm',
@@ -223,6 +228,9 @@ export function activateWith(deps: Deps) {
     let orgAt = 0
     const changePlans = new Map<string, { plan: ChangePlan; pending: Pending }>()
     const soulPlans = new Map<string, { plan: SoulPlan; botId: string; before: string; next: string; beforeHash: string }>()
+    /** 「지침 다시 적용」 미리보기와 다시 쓸 봇마다 읽은 글·새 글 */
+    type ReapplyWrite = { name: string; path: string; before: string; next: string }
+    const reapplyPlans = new Map<string, { plan: ReapplyPlan; writes: ReapplyWrite[] }>()
     /** 봇 id → 성공했지만 Orca 저장소에 아직 안 보이는 bot set(settleLaunches) */
     const pendingSets = new Map<string, PendingSet>()
     const readLaunches = async () => settleLaunches(await deps.state.launches(), pendingSets)
@@ -586,6 +594,69 @@ export function activateWith(deps: Deps) {
       }
       changed()
       return { name: plan.bot, ok: entry.ok, message: entry.message }
+    })
+
+    // 「지침 다시 적용」: guides.json을 고친 뒤, 저장된 역할 그대로 사무실 지침 구간만 새 문안으로 다시 씀.
+    // 드롭다운은 같은 역할을 다시 고르면 쓰지 않아(nextSoul) 이 길을 따로 둔다. 쓰기는 이 컴퓨터 봇만 하고 다른 컴퓨터 봇은 줄에 까닭만 보임
+    orca.panels.handle('guide.reapply.preview', async ({ bot: only }) => {
+      const s = await settings()
+      const all = await readBots()
+      const bots = only === null ? all : all.filter((b) => b.name === only && !b.server)
+      if (only !== null && bots.length === 0) throw new Error(`봇을 찾지 못했습니다: ${only}`)
+      const rows: ReapplyRow[] = []
+      const writes: ReapplyWrite[] = []
+      for (const b of bots) {
+        const row: ReapplyRow = { name: b.name, computer: b.server ? screenName(b.server.name) : null, role: null, status: 'skip', reason: '' }
+        rows.push(row)
+        if (b.server) {
+          row.reason = '다른 컴퓨터라 제외합니다.'
+          continue
+        }
+        // 드롭다운(nextSoul)과 같은 까닭: 문안 파일이 없는 컴퓨터에서 구간을 예시 문안으로 덮지 않는다
+        if (!s.sections) {
+          row.reason = `이 컴퓨터에 지침 문안 파일(${PROFILE_NAME})이 없어 다시 적용하지 않습니다.`
+          continue
+        }
+        try {
+          const path = join(await homeOf(b.id), 'SOUL.md')
+          const before = await deps.soul.read(path)
+          const out = reapplyBlock(before, s)
+          row.role = out.role
+          if ('skip' in out) row.reason = out.skip
+          else if (out.next === null) {
+            row.status = 'same'
+            row.reason = '이미 새 문안과 같아 쓰지 않습니다.'
+          } else {
+            row.status = 'change'
+            row.reason = `${out.role} 지침 구간을 새 문안으로 다시 씁니다.`
+            writes.push({ name: b.name, path, before, next: out.next })
+          }
+        } catch (error) {
+          row.reason = error instanceof Error ? error.message : String(error)
+        }
+      }
+      const plan: ReapplyPlan = { id: newId('g'), rows, createdAt: deps.now() }
+      reapplyPlans.set(plan.id, { plan, writes })
+      return plan
+    })
+
+    orca.panels.handle('guide.reapply.apply', async ({ planId }) => {
+      const saved = reapplyPlans.get(planId)
+      reapplyPlans.delete(planId)
+      if (!saved || deps.now() - saved.plan.createdAt > PLAN_TTL_MS) throw new Error('미리보기가 오래되었거나 없습니다. 다시 눌러 주세요.')
+      const ids = new Set((await readBots()).map((b) => b.id))
+      const outcomes: Outcome[] = []
+      for (const w of saved.writes) {
+        // 구간 밖 글은 한 글자도 바뀌지 않아야 함. 미리보기 뒤 바뀐 파일은 writeSoulWithRecord가 해시로 거름
+        if (outside(w.next) !== outside(w.before)) {
+          outcomes.push({ name: `${w.name} · SOUL.md`, ok: false, message: '구간 밖 글이 달라져 쓰지 않았습니다.' })
+          continue
+        }
+        outcomes.push(await writeSoulWithRecord(w.name, w.path, w.before, w.next, ids, '사무실 지침 구간을 새 문안으로 다시 썼습니다. 바꾸기 전 원본은 사무실 자료 폴더의 backups/soul/에 남겼습니다.'))
+      }
+      if (outcomes.length === 0) outcomes.push({ name: '지침 다시 적용', ok: true, message: '다시 쓸 봇이 없습니다.' })
+      changed()
+      return outcomes
     })
 
     function baseSoulEntry(action: JournalAction, bot: string, undoOf: string | null): JournalEntry {

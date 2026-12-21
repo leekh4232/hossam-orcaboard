@@ -77,6 +77,8 @@ const state = {
   detail: null,
   /** 0.9.28 다른 컴퓨터 봇 화면 { bot, file, text, confirm, busy, result } */
   remote: null,
+  /** 「지침 다시 적용」 확인 창 { bot, plan }. bot이 null이면 모든 봇(조직 탭 머리), 이름이면 그 봇 상세 */
+  reapply: null,
   /** 조직 탭 봇 카드의 정렬 기준(0.9.2). 플러그인 저장소 orgSort에 둠 */
   orgSort: 'name-asc',
   /** 작업 상태순 정렬에 쓰는 작업 현황 자료와 받은 시각. 작업 현황 탭이 읽은 것을 함께 쓴다 */
@@ -375,7 +377,8 @@ function orgList() {
   return el(
     'div',
     {},
-    el('div', { class: 'head' }, el('h2', {}, `봇 ${org.bots.length}개`), el('div', { class: 'head-actions' }, sortMenu(), button('봇 추가', () => go('add')), button('조직도', openChart))),
+    el('div', { class: 'head' }, el('h2', {}, `봇 ${org.bots.length}개`), el('div', { class: 'head-actions' }, sortMenu(), button('봇 추가', () => go('add')), button('조직도', openChart), button('지침 다시 적용', () => reapplyPreview(null), { title: '고친 지침 문안(guides.json)을 이 컴퓨터 봇들의 사무실 지침 구간에 역할 그대로 다시 씁니다. 먼저 확인 창을 띄웁니다' }))),
+    reapplyBox(null),
     el(
       'div',
       { class: 'cards' },
@@ -394,6 +397,72 @@ function orgList() {
       )
     ),
     el('p', {}, button(`자동화 ${org.automations.length}개 ›`, () => go('autos'), { class: 'link' }))
+  )
+}
+
+const REAPPLY_STATUS = { change: '다시 씀', same: '이미 같음', skip: '쓰지 않음' }
+
+/** 「지침 다시 적용」: 바뀔 봇·이미 같은 봇·쓰지 않는 봇(까닭)을 먼저 받아 확인 창으로 보임. 쓰기는 확인을 눌러야 함 */
+async function reapplyPreview(bot) {
+  if (editing(bot)) return
+  state.busy = true
+  state.reapply = null
+  result.hidden = true
+  draw()
+  try {
+    state.reapply = { bot, plan: await orca.plugin.request('guide.reapply.preview', { bot }, MID) }
+  } catch (error) {
+    showResult('지침 다시 적용', { name: '지침 다시 적용', ok: false, message: errorText(error) })
+  }
+  state.busy = false
+  draw()
+}
+
+/**
+ * 봇 상세에서 저장하지 않은 편집이 있으면 쓰지 않음. 다시 쓴 뒤 새 SOUL.md를 읽어 편집 칸을 바꾸므로 고친 글이 사라지기 때문.
+ * 글 입력은 화면을 다시 그리지 않아(drawBar) 단추를 막아 두지 않고 누를 때 봄
+ */
+function editing(bot) {
+  if (bot === null || unsaved().length === 0) return false
+  showResult('지침 다시 적용', { name: bot, ok: false, message: '바꾼 값을 저장하거나 취소한 뒤 눌러 주세요.' })
+  return true
+}
+
+/** 확인 창. 바뀔 봇, 이미 같은 봇, 쓰지 않는 봇 순서로 보임 */
+function reapplyBox(bot) {
+  const r = state.reapply
+  if (!r || r.bot !== bot) return null
+  const order = Object.keys(REAPPLY_STATUS)
+  const rows = [...r.plan.rows].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status))
+  const count = rows.filter((x) => x.status === 'change').length
+  const after = async () => {
+    state.reapply = null
+    // 봇 상세는 새 SOUL.md를 다시 읽음. 저장하지 않은 편집이 있으면 editing()이 막아 버릴 것이 없음
+    if (bot !== null && state.view === 'bot') {
+      state.detail = await orca.plugin.request('bot.read', { bot }, MID)
+      state.edit = editOf(state.detail)
+    }
+  }
+  return el(
+    'div',
+    { class: 'box' },
+    el('strong', {}, '지침 다시 적용'),
+    el('p', { class: 'small muted' }, '저장된 역할 그대로 지금 지침 문안으로 사무실 지침 구간만 다시 씁니다. 구간 밖 글은 바꾸지 않고, 바꾸기 전 원본은 backups/soul/에 남깁니다.'),
+    table(
+      [
+        { key: 'name', label: '봇' },
+        { key: 'role', label: '역할' },
+        { key: 'status', label: '결과' },
+        { key: 'reason', label: '까닭' }
+      ],
+      rows.map((x) => ({ key: `${x.computer ?? ''}/${x.name}`, disabled: x.status !== 'change', cells: { name: x.computer ? `${x.name} (${x.computer})` : x.name, role: x.role ? roleText(x.role) : '', status: REAPPLY_STATUS[x.status], reason: x.reason } }))
+    ),
+    el(
+      'div',
+      { class: 'row' },
+      button(`${count}개 다시 쓰기`, () => editing(bot) || act('지침 다시 적용', () => orca.plugin.request('guide.reapply.apply', { planId: r.plan.id }, LONG), after), { class: 'primary', disabled: count === 0 }),
+      button('취소', () => { state.reapply = null; draw() }, { class: 'link' })
+    )
   )
 }
 
@@ -691,8 +760,10 @@ function botView() {
       { class: 'dds' },
       dropdown('model', '모델', modelChoices(state.models, d.agent, d.model), e.model, pickModel),
       dropdown('effort', '추론 강도', efforts, e.effort, (v) => { touched(); e.effort = v }),
-      dropdown('guide', '사무실 지침', guideChoices(d.guide), e.guide, (v) => { touched(); e.guide = v })
+      dropdown('guide', '사무실 지침', guideChoices(d.guide), e.guide, (v) => { touched(); e.guide = v }),
+      button('다시 적용', () => reapplyPreview(d.name), { title: '이 봇의 사무실 지침 구간을 지금 역할 그대로 새 문안으로 다시 씁니다. 먼저 확인 창을 띄웁니다' })
     ),
+    reapplyBox(d.name),
     d.modelRead ? null : el('p', { class: 'small warn' }, 'Orca 저장소를 읽지 못해 이 플러그인이 기록해 둔 값을 보입니다.'),
     state.draftNote ? el('p', { class: 'small muted' }, state.draftNote) : null,
     el('h3', { style: 'margin:14px 0 4px' }, 'SOUL.md'),

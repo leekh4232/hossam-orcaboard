@@ -218,6 +218,14 @@ export type SoulPlan = {
   createdAt: number
 }
 
+/**
+ * 「지침 다시 적용」 미리보기의 봇 한 줄. change = 구간을 새 문안으로 다시 씀, same = 이미 같아 쓰지 않음,
+ * skip = 쓰지 않음(다른 컴퓨터 봇·역할이나 구간 표시 없음 등, 까닭은 reason)
+ */
+export type ReapplyRow = { name: string; computer: string | null; role: SoulRole | null; status: 'change' | 'same' | 'skip'; reason: string }
+
+export type ReapplyPlan = { id: string; rows: ReapplyRow[]; createdAt: number }
+
 export type Guide = { id: string; title: string; text: string }
 
 // ── 0.3.0 백업·복원 ─────────────────────────────────────────
@@ -437,6 +445,9 @@ declare module 'orca' {
     'changes.apply': { input: { planId: string }; output: Outcome[] }
     'soul.preview': { input: { bot: string; role: GuideRole }; output: SoulPlan }
     'soul.apply': { input: { planId: string }; output: Outcome }
+    /** 「지침 다시 적용」: 저장된 역할 그대로 지금 guides.json 문안으로 구간만 다시 씀. bot이 null이면 모든 봇, 이름이면 이 컴퓨터의 그 봇 하나 */
+    'guide.reapply.preview': { input: { bot: string | null }; output: ReapplyPlan }
+    'guide.reapply.apply': { input: { planId: string }; output: Outcome[] }
     /** 고른 프로젝트에 미리보기 없이 바로 적용(0.3.0) */
     'projects.act': { input: { action: Action; ids: string[] }; output: Outcome[] }
     'bot.read': { input: { bot: string }; output: BotDetail }

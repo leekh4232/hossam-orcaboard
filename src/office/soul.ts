@@ -328,6 +328,25 @@ export function guideRoleOf(text: string): SoulRole | 'broken' | null {
   return null
 }
 
+/**
+ * 「지침 다시 적용」(조직 탭): 구간에 저장된 역할 그대로 지금 문안으로 구간만 다시 쓴 글. 구간 밖은 그대로.
+ * next가 null이면 이미 같은 문안이라 쓸 것이 없음. 구간 표시가 없거나 깨졌거나 새로 지정할 수 없는 역할이면 skip에 까닭
+ */
+export function reapplyBlock(text: string, n: GuideNumbers): { role: GuideRole; next: string | null } | { role: SoulRole | null; skip: string } {
+  let found: SoulBlock
+  try {
+    found = findBlock(text)
+  } catch (error) {
+    return { role: null, skip: error instanceof Error ? error.message : String(error) }
+  }
+  if (!found) return { role: null, skip: '사무실 지침 구간 표시가 없습니다.' }
+  const role = guideRoleOf(text) as SoulRole | null
+  if (role === null) return { role, skip: '사무실 지침 구간에 역할이 적혀 있지 않습니다.' }
+  if (role !== '총괄 팀장' && role !== '팀원') return { role, skip: `옛 역할(${role}) 구간이라 다시 적용하지 않습니다. 「사무실 지침」 드롭다운에서 역할을 골라 저장해 주세요.` }
+  const { next, mode } = applyBlock(text, soulBlock(role, n))
+  return { role, next: mode === 'same' ? null : next }
+}
+
 /** 사무실 지침 구간과 그 앞 빈 줄 하나를 뺀 글. 구간 밖 글은 그대로 */
 export function removeBlock(text: string): string {
   const found = findBlock(text)
