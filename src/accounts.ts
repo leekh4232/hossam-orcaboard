@@ -31,7 +31,7 @@ export async function selectAccount(run: Run, read: () => Promise<UsageReport>, 
   return read()
 }
 
-type BotRow = { id: string; name?: string; server?: { name: string; on: string } | null }
+export type BotRow = { id: string; name?: string; server?: { name: string; on: string } | null }
 
 /** 연결된 컴퓨터마다 그 컴퓨터의 봇(이름순). 이 컴퓨터의 봇은 넣지 않는다 */
 export function targetsOf(rows: BotRow[], computerName: (server: string) => string, warn: number): AccountTargets {
@@ -124,10 +124,25 @@ export async function askAccount(
   // panel/usage.js의 pickOf와 같은 순서: 로그인된 관리 계정, 그다음 로그인된 것
   const there = same.find((one) => !one.system && !one.needsSignIn) ?? same.find((one) => !one.needsSignIn) ?? same[0] ?? null
   if (!there?.id && !account.system && !account.email) throw new Error('이메일을 모르는 계정은 부탁할 수 없습니다.')
-  const row = rows.find((one) => one.id === input.botId && one.server?.on && computerName(one.server.name) === input.computer)
+  return askRemoteBot(runOrca, rows, computerName, input.computer, input.botId, askText(account, there, Array.isArray(remote.report.accounts)))
+}
+
+/**
+ * 다른 컴퓨터 봇의 홈 대화에 글 하나를 보낸다. 봇은 id와 컴퓨터가 모두 맞는, 지금 bot list에 있는 그 컴퓨터의 봇일 때만 고른다.
+ * 0.9.28 계정 부탁(askAccount)과 조직 탭의 지침 반영 부탁(src/remoteguide.ts)이 같은 길을 쓴다
+ */
+export async function askRemoteBot(
+  runOrca: RunOrca,
+  rows: BotRow[],
+  computerName: (server: string) => string,
+  computer: unknown,
+  botId: unknown,
+  text: string
+): Promise<{ queued: boolean }> {
+  const row = rows.find((one) => one.id === botId && one.server?.on && computerName(one.server.name) === computer)
   if (!row?.server) throw new Error('그 컴퓨터의 봇을 찾지 못했습니다. 새로고침한 뒤 다시 골라 주세요.')
-  const key = 'account.ask'
-  const target: ReplyTarget = { number: null, botId: row.id, chatId: null, computer: String(input.computer), on: row.server.on }
-  const sent = await sendReply(runOrca, new Map([[key, target]]), key, askText(account, there, Array.isArray(remote.report.accounts)), async () => undefined)
+  const key = 'ask'
+  const target: ReplyTarget = { number: null, botId: row.id, chatId: null, computer: String(computer), on: row.server.on }
+  const sent = await sendReply(runOrca, new Map([[key, target]]), key, text, async () => undefined)
   return { queued: sent.queued }
 }

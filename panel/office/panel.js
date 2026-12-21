@@ -64,7 +64,7 @@ const PANEL_ROOTS = { board: 'board-root', usage: 'usage-root' }
 
 const state = {
   tab: 'board',
-  /** 탭 안의 화면: org(list|bot|add|autos) */
+  /** 탭 안의 화면: org(list|bot|remote|add|autos) */
   view: 'list',
   busy: false,
   error: '',
@@ -75,6 +75,8 @@ const state = {
   cleanup: null,
   backup: null,
   detail: null,
+  /** 0.9.28 다른 컴퓨터 봇 화면 { bot, file, text, confirm, busy, result } */
+  remote: null,
   /** 조직 탭 봇 카드의 정렬 기준(0.9.2). 플러그인 저장소 orgSort에 둠 */
   orgSort: 'name-asc',
   /** 작업 상태순 정렬에 쓰는 작업 현황 자료와 받은 시각. 작업 현황 탭이 읽은 것을 함께 쓴다 */
@@ -380,7 +382,7 @@ function orgList() {
       sortBots(org.bots, state.orgSort, loads).map((b) =>
         el(
           'button',
-          { type: 'button', class: 'card', onClick: () => openBot(b.name), 'aria-label': `${b.name} 설정` },
+          { type: 'button', class: 'card', onClick: () => (b.computer ? openRemote(b) : openBot(b.name)), 'aria-label': `${b.name} 설정` },
           loads.has(b.id) ? el('span', { class: `load load-${loads.get(b.id)}` }, loadText(loads.get(b.id))) : null,
           avatar(b.name, 'lg', b.id),
           el('span', { class: 'name' }, b.paused ? `${b.name} (멈춤)` : b.name),
@@ -439,6 +441,62 @@ async function openBot(name) {
     state.error = errorText(error)
   }
   draw()
+}
+
+/** 0.9.28 다른 컴퓨터 봇은 이름이 아니라 봇 id와 컴퓨터로 고른다 */
+function openRemote(bot) {
+  state.remote = { bot, file: 'SOUL.md', text: '', confirm: false, busy: false, result: null }
+  go('remote')
+}
+
+/**
+ * 0.9.28 다른 컴퓨터 봇의 SOUL.md·MEMORY.md. Orca에 연결된 컴퓨터의 파일을 읽고 쓰는 명령이 없어 원문을 보이지 못한다.
+ * 원문을 모르므로 편집 칸은 빈 채로 열고(옛 글로 덮어쓰지 않게), 주인이 적은 글 전체를 그 봇에게 반영 부탁 글로 보낸다(guide.ask)
+ */
+function remoteView() {
+  const r = state.remote
+  const { bot } = r
+  const send = async () => {
+    Object.assign(r, { busy: true, confirm: false, result: null })
+    draw()
+    try {
+      const sent = await orca.plugin.request('guide.ask', { computer: bot.computer, botId: bot.id, file: r.file, text: r.text }, MID)
+      r.result = { ok: true, text: `${bot.computer}의 ${bot.name} 봇에게 ${r.file} 반영을 부탁했습니다.${sent.queued ? ' 봇이 하던 차례가 끝나면 읽습니다.' : ''} 봇이 처리해야 반영되고, 결과는 그 봇이 주인에게 알립니다.` }
+    } catch (error) {
+      r.result = { ok: false, text: `부탁을 보내지 못했습니다. (${errorText(error)})` }
+    }
+    r.busy = false
+    draw()
+  }
+  return el(
+    'div',
+    {},
+    back(),
+    el(
+      'div',
+      { class: 'profile' },
+      avatar(bot.name, 'xl', bot.id),
+      el('div', { style: 'flex:1;min-width:0' }, el('div', { class: 'name' }, bot.name), el('div', { class: 'row small' }, el('span', { class: 'badge' }, bot.computer), el('span', { class: 'badge' }, bot.agent)))
+    ),
+    el(
+      'div',
+      { class: 'box small' },
+      el('p', {}, `다른 컴퓨터(${bot.computer})의 봇입니다. Orca에 연결된 컴퓨터의 파일을 읽고 쓰는 명령이 없어 이 컴퓨터에서는 지금 지침 원문을 읽을 수 없고 바로 저장하지도 못합니다.`),
+      el('p', {}, '아래 칸에 바꿀 파일의 고친 글 전체를 적어 「부탁 보내기」를 누르면, 그 봇에게 반영해 달라는 부탁 글을 보냅니다. 바로 저장되지 않고 받은 봇이 처리해야 반영됩니다.'),
+      el('p', {}, '사무실 지침 구간(사무실 지침 시작~끝)은 그 봇이 지금 파일의 것을 그대로 두고, 그 밖의 내용만 적은 글대로 바꿉니다.')
+    ),
+    field('고칠 파일', select([{ value: 'SOUL.md', label: 'SOUL.md' }, { value: 'MEMORY.md', label: 'MEMORY.md' }], r.file, (v) => { r.file = v; r.confirm = false; draw() }, '고칠 파일')),
+    el('textarea', { class: 'soul', rows: 16, 'aria-label': `${r.file} 고친 글 전체`, placeholder: `${r.file}의 고친 글 전체`, spellcheck: 'false', onInput: (ev) => { r.text = ev.target.value; r.result = null } }, r.text),
+    r.confirm
+      ? el(
+          'div',
+          { class: 'box warn small' },
+          el('p', {}, `${bot.computer}의 ${bot.name} 봇에게 ${r.file}을(를) 이 글대로 바꿔 달라고 부탁합니다. 사무실 지침 구간 밖의 지금 내용은 이 글로 바뀝니다.`),
+          el('div', { class: 'row' }, button('보내기', () => void send(), { class: 'primary' }), button('그만두기', () => { r.confirm = false; draw() }))
+        )
+      : el('div', { class: 'row' }, button(r.busy ? '보내는 중' : '부탁 보내기', () => { r.confirm = true; r.result = null; draw() }, { class: 'primary', disabled: r.busy })),
+    r.result ? el('p', { class: `small ${r.result.ok ? 'muted' : 'warn'}`, role: 'status' }, r.result.text) : null
+  )
 }
 
 const back = (label = '← 봇 목록') => el('p', {}, button(label, () => leave(() => { clearDraft(); state.view = 'list'; state.menu = null; result.hidden = true; draw(); void loaders[state.tab]() }), { class: 'link' }))
@@ -1214,7 +1272,7 @@ function draw() {
   officeRoot.hidden = onPanel
   if (onPanel) return main.replaceChildren()
   let body
-  if (state.tab === 'org') body = state.view === 'bot' ? botView() : state.view === 'add' ? addView() : state.view === 'autos' ? autosView() : orgList()
+  if (state.tab === 'org') body = state.view === 'bot' ? botView() : state.view === 'remote' ? remoteView() : state.view === 'add' ? addView() : state.view === 'autos' ? autosView() : orgList()
   else if (state.tab === 'projects') body = projectsView()
   else if (state.tab === 'workers') body = workersView()
   else body = backupView()

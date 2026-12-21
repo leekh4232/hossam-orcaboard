@@ -367,6 +367,8 @@ declare module 'orca' {
       input: { computer: string; botId: string; account: Pick<AiAccount, 'agent' | 'email' | 'org' | 'provider' | 'workspace' | 'system'> }
       output: { queued: boolean }
     }
+    /** 0.9.28 조직 탭: 다른 컴퓨터 봇에게 주인이 고친 SOUL.md·MEMORY.md 글을 반영해 달라고 부탁한다(src/remoteguide.ts). 쓰지는 않는다 */
+    'guide.ask': { input: { computer: string; botId: string; file: 'SOUL.md' | 'MEMORY.md'; text: string }; output: { queued: boolean } }
     /** 작업의 요약과 타임라인. 마지막으로 읽은 현황이 오래됐으면 현황부터 다시 읽는다 */
     'task.read': { input: { id: string }; output: TaskDetail }
     /** 대화 기록 파일을 훑으므로 대시보드를 열 때와 누를 때만 부른다 */

@@ -17,6 +17,7 @@ import { startDashboard, type Api, type Dashboard } from './server'
 import { findPluginKey, openBrowserTab, showBrowserTab, type BrowserTab } from './tab'
 import { createUsageReader } from './usage'
 import { askAccount, selectAccount, switchWarnOf, targetsOf } from './accounts'
+import { askGuide } from './remoteguide'
 import { countSpending, type Files } from './spending'
 import { activateOffice } from './office/worker'
 import { afterImport, carryOverInstall, importOfficeData } from './office/import'
@@ -237,6 +238,8 @@ export function activateAll(
   orca.panels.handle('account.targets', async () => targetsOf(await botRows(), computerName, switchWarnOf(await orca.settings.get('switchWarn'))))
   orca.panels.handle('account.select', ({ agent, id }) => selectAccount(guardedRun, () => readUsage(), agent, id))
   orca.panels.handle('account.ask', async (input) => askAccount(runOrca, await botRows(), computerName, await readUsage(), await remoteUsage(), input))
+  // 0.9.28 조직 탭의 다른 컴퓨터 봇 지침 고치기. 계정 부탁과 같은 길로 그 봇에게 부탁 글만 보낸다
+  orca.panels.handle('guide.ask', async (input) => askGuide(runOrca, await botRows(), computerName, input))
 
   // 0.9.0 오른쪽 위 이름·버전과 업데이트 상태. 누르면 지금 확인한다
   orca.panels.handle('app.info', () => updater.info())
