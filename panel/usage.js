@@ -1,7 +1,7 @@
 // AI별 남은 사용량과 작업 카드의 AI 정보. DOM을 쓰지 않아 Node에서 시험할 수 있다.
 // 「남은 %」는 잔여율이고, 「사용량 많음·중간·적음」은 소진율(쓴 비율)로 매긴다. 둘을 글자로 구분해 적는다.
 // @ts-check
-import { clock, duration, startOfDay } from './format.js'
+import { clock, duration, hash, mailMark, startOfDay } from './format.js'
 /** @typedef {import('../src/protocol').Usage} Usage */
 /** @typedef {import('../src/protocol').UsageWindow} UsageWindow */
 /** @typedef {import('../src/protocol').UsageLimit} UsageLimit */
@@ -187,16 +187,6 @@ const AGENT_HUES = /** @type {Record<string, number>} */ ({ claude: 24, codex: 1
 /** 같은 AI 안에서 계정을 나누는 색상 옮김과 밝기 단계. 계정 글자로 고르므로 순서·시각과 상관없이 늘 같다 */
 const HUE_SHIFTS = [0, 14, -14, 28, -28]
 const TONES = [0, 1, 2]
-
-/** 문자열의 고정 해시(FNV-1a) @param {string} text */
-function hash(text) {
-  let h = 0x811c9dc5
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i)
-    h = Math.imul(h, 0x01000193) >>> 0
-  }
-  return h
-}
 
 /**
  * 칸의 색. AI 종류가 같으면 같은 계열이고 계정(모르면 받은 컴퓨터)에 따라 그 안에서 달라진다.
@@ -467,9 +457,10 @@ export function switchWarning({ usage }, warn, now) {
   return `⚠ ${worst.name} ${used}% 사용으로 경고 기준(${warn}%) 이상입니다. 계정 자동 전환이 켜져 있으면 곧 다른 계정으로 다시 바뀔 수 있습니다.`
 }
 
-/** 확인 줄에 적을 계정 이름 @param {Pick<AccountCard, 'email' | 'system'>} card */
+/** 확인 줄에 적을 계정 이름. 0.9.29 메일 앞에 이모지 @param {Pick<AccountCard, 'email' | 'system'>} card */
 export function accountLabel({ email, system }) {
-  return system ? `${email ?? '이메일 모름'}(시스템 기본)` : email ?? '이메일 모름'
+  const name = email ? `${mailMark(email)} ${email}` : '이메일 모름'
+  return system ? `${name}(시스템 기본)` : name
 }
 
 /** 0.9.20 다른 컴퓨터가 전에 보낸 시스템 기본 계정 메일로 채운 값의 표시 @param {number} at @param {number} now */

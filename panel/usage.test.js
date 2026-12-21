@@ -1,6 +1,7 @@
 // @ts-check
 import { assert, test } from 'orca/testing'
 import { accountLabel, ageText, aiLines, emphasisOf, grade, groupColor, mergeAccounts, meters, providerSections, remoteNote, sameAccount, switchWarning, usageGroups } from './usage.js'
+import { mailMark } from './format.js'
 /** @typedef {import('../src/protocol').Usage} Usage */
 /** @typedef {import('../src/protocol').UsageLimit} UsageLimit */
 /** @typedef {import('../src/protocol').Runner} Runner */
@@ -324,7 +325,7 @@ test('0.9.15 쓰지 않는 계정도 보이고, 같은 계정은 한 칸에 쓰�
   assert.equal(by['old@example.com'].machines[0].note, '다시 로그인해야 씀')
   // 시스템 기본도 이메일을 보이고, 값이 없거나 다시 로그인해야 하면 까닭을 적는다
   assert.equal(by['me@example.com'].system, true)
-  assert.equal(accountLabel(by['me@example.com']), 'me@example.com(시스템 기본)')
+  assert.equal(accountLabel(by['me@example.com']), `${mailMark('me@example.com')} me@example.com(시스템 기본)`)
   assert.match(by['me@example.com'].reason, /값 없음/)
   assert.match(by['old@example.com'].reason, /다시 로그인/)
   assert.equal(by['old@example.com'].local?.needsSignIn, true)

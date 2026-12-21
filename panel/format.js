@@ -469,6 +469,37 @@ export function colorOf(name) {
   return sum % 8
 }
 
+/** 문자열의 고정 해시(FNV-1a) @param {string} text */
+export function hash(text) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return h
+}
+
+/** 계정 메일 앞 표지. 모양과 색이 서로 잘 갈리는 한 글자 이모지 80개(ZWJ 조합 없음) */
+const MAIL_MARKS = [...
+  '🍎🍊🍋🍉🍇🍓🍒🍑🍍🥝🥑🍆🥕🌽🥥🍄🥨🧀🍔🍕' +
+  '🐶🐱🐭🐰🦊🐻🐼🐨🐯🦁🐮🐷🐸🐵🐔🐧🦉🐙🦋🐢' +
+  '🌵🌲🌻🌹🍀🌈🌙⭐🔥💧⚡🍩🌊🎈🎁🎯🎲🎸🎺🏀' +
+  '⚽🚀🚲🚗⛵🏠🔑🔔💎👑🎩🧲🧭⏰📌📚🎨🧩🪁🛸'
+]
+
+/**
+ * 0.9.29 계정 메일 앞에 붙일 이모지. 앞뒤 공백을 없애고 소문자로 바꾼 메일의 고정 해시로 고르므로
+ * 서비스·컴퓨터·순서·다시 실행과 상관없이 같은 메일이면 늘 같다. 표시용이라 메일 값에는 섞지 않는다
+ * @param {string} email
+ */
+export function mailMark(email) {
+  let h = hash(email.trim().toLowerCase())
+  // FNV-1a 끝에 비트를 한 번 더 섞어 나머지가 고르게 퍼지게 한다
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b)
+  h ^= h >>> 13
+  return MAIL_MARKS[(h >>> 0) % MAIL_MARKS.length]
+}
+
 /** 워커 상태의 이름과 색 이름(CSS의 .run·.ok·.bad·.off) */
 export const WORKER_STATES = /** @type {const} */ ({
   running: { label: '작업 중', tone: 'run' },

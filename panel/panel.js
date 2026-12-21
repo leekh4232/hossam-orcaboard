@@ -12,6 +12,7 @@ import {
   duration,
   etaText,
   filterBoard,
+  mailMark,
   memberSummary,
   nowText,
   numbered,
@@ -1344,8 +1345,10 @@ function drawAccount(card, cards) {
   // AI 이름은 섹션 머리글에 있으므로 칸 머리에는 계정만 적는다
   // 0.9.20 메일을 모르는 시스템 기본 계정은 컴퓨터 이름 대신 「시스템 기본 · 메일 모름」
   const name = email ?? from ?? (system ? '시스템 기본 · 메일 모름' : '이메일 모름')
-  const chip = el('span', from ? 'account from' : 'account', `${name}${plan ? ` · ${plan}` : ''}`)
-  chip.title = from ? `계정을 모르는 값: ${from}에서 받음` : chip.textContent ?? ''
+  const label = `${name}${plan ? ` · ${plan}` : ''}`
+  // 0.9.29 메일 앞 이모지는 따로 두어 글을 골라 복사해도 메일만 담긴다
+  const chip = el('span', from ? 'account from' : 'account', email ? el('span', 'mail-mark', `${mailMark(email)} `) : null, label)
+  chip.title = from ? `계정을 모르는 값: ${from}에서 받음` : label
   const fold = usageFoldKey(card.agent, key)
   const folded = cardsClosed.has(fold)
   // 0.9.27 접으면 칸 머리만 그린다
