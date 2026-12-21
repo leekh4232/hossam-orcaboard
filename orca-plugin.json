@@ -135,6 +135,13 @@
         "maximum": 720
       },
       {
+        "key": "receiveGuides",
+        "title": "다른 컴퓨터의 지침 다시 적용 받기",
+        "description": "기본 켜짐. 연결된 다른 컴퓨터의 OrcaBoard에서 「지침 다시 적용」을 누르면 그 요청을 받아, 받은 지침 문안으로 이 컴퓨터의 guides.json(sections만)과 봇의 사무실 지침 구간을 다시 씁니다. 바꾸기 전 파일은 backups/에 남깁니다. 끄면 요청을 받아도 쓰지 않고 「받기 꺼짐」으로 답합니다.",
+        "type": "boolean",
+        "default": true
+      },
+      {
         "key": "autoUpdate",
         "title": "자동 업데이트",
         "description": "기본 꺼짐. 켜면 Orca를 켤 때 한 번 GitHub의 최신 릴리스를 확인해 새 버전을 스스로 설치합니다(GitHub·카탈로그 설치만). 새 권한이 필요한 버전은 설치하지 않고 알립니다. 꺼 두면 새 버전을 알리기만 하고, 오른쪽 위 「업데이트 확인」을 누르면 설치합니다.",

@@ -220,11 +220,25 @@ export type SoulPlan = {
 
 /**
  * 「지침 다시 적용」 미리보기의 봇 한 줄. change = 구간을 새 문안으로 다시 씀, same = 이미 같아 쓰지 않음,
- * skip = 쓰지 않음(다른 컴퓨터 봇·역할이나 구간 표시 없음 등, 까닭은 reason)
+ * skip = 쓰지 않음(역할이나 구간 표시 없음, 옛 판·연결 안 됨 등, 까닭은 reason).
+ * 0.9.36 다른 컴퓨터 봇(computer가 있음)은 그 컴퓨터가 남긴 상태 줄로 판단하고, 적용하면 그 컴퓨터에 요청을 보냄
  */
 export type ReapplyRow = { name: string; computer: string | null; role: SoulRole | null; status: 'change' | 'same' | 'skip'; reason: string }
 
 export type ReapplyPlan = { id: string; rows: ReapplyRow[]; createdAt: number }
+
+/**
+ * 0.9.36 다른 컴퓨터에 보낸 「지침 다시 적용」 요청 하나. sent = 결과를 기다림, done = 처리함(봇별 결과는 outcomes),
+ * off = 그 컴퓨터에서 받기가 꺼짐, expired·timeout = 시간 초과, older = 더 새 요청을 이미 적용함, invalid = 요청이 틀림
+ */
+export type RemoteReapply = {
+  id: string
+  computer: string
+  at: number
+  bots: number
+  state: 'sent' | 'done' | 'off' | 'expired' | 'older' | 'invalid' | 'timeout'
+  outcomes: Outcome[]
+}
 
 export type Guide = { id: string; title: string; text: string }
 
@@ -445,9 +459,14 @@ declare module 'orca' {
     'changes.apply': { input: { planId: string }; output: Outcome[] }
     'soul.preview': { input: { bot: string; role: GuideRole }; output: SoulPlan }
     'soul.apply': { input: { planId: string }; output: Outcome }
-    /** 「지침 다시 적용」: 저장된 역할 그대로 지금 guides.json 문안으로 구간만 다시 씀. bot이 null이면 모든 봇, 이름이면 이 컴퓨터의 그 봇 하나 */
-    'guide.reapply.preview': { input: { bot: string | null }; output: ReapplyPlan }
+    /**
+     * 「지침 다시 적용」: 저장된 역할 그대로 지금 guides.json 문안으로 구간만 다시 씀. bot이 null이면 모든 봇(0.9.36부터 다른 컴퓨터 봇 포함),
+     * 이름이면 이 컴퓨터의 그 봇 하나, remoteId가 있으면 다른 컴퓨터의 그 봇 하나
+     */
+    'guide.reapply.preview': { input: { bot: string | null; remoteId?: string }; output: ReapplyPlan }
     'guide.reapply.apply': { input: { planId: string }; output: Outcome[] }
+    /** 0.9.36 다른 컴퓨터에 보낸 요청과 결과(최근 것부터). 기다리는 요청이 있으면 그 컴퓨터의 기록을 다시 읽음 */
+    'guide.reapply.remote': { output: RemoteReapply[] }
     /** 고른 프로젝트에 미리보기 없이 바로 적용(0.3.0) */
     'projects.act': { input: { action: Action; ids: string[] }; output: Outcome[] }
     'bot.read': { input: { bot: string }; output: BotDetail }

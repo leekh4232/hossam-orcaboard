@@ -69,6 +69,7 @@ import type {
   Projects,
   ReapplyPlan,
   ReapplyRow,
+  RemoteReapply,
   SoulPlan,
   Usage,
   Avatar
@@ -99,6 +100,26 @@ import { nodeDirFs, settleDataDir, type DataDir } from './datadir'
 import { homedir, hostname } from 'node:os'
 import { nodeLeftoverFs, removeSyncLeftovers } from './syncleftover'
 import { isAbsolute, join } from 'node:path'
+import { randomBytes } from 'node:crypto'
+import {
+  ASK_TTL_MS,
+  ASK_WAIT_MS,
+  askLines,
+  asksFor,
+  blockHash,
+  doneLine,
+  expectedHash,
+  latestState,
+  parseDone,
+  parseState,
+  STATE_BEAT_MS,
+  STATE_STALE_MS,
+  stateLine,
+  type Ask,
+  type Done,
+  type GuideState,
+  type StateBot
+} from '../remotereapply'
 
 export type Deps = {
   run: Run
@@ -152,6 +173,13 @@ export type Deps = {
   remoteAvatar?: (botId: string) => Promise<Avatar | null>
   /** 0.9.14 0.9.12까지의 동기화가 남긴 폴더를 켤 때 지움(src/office/syncleftover.ts). 없으면(시험) 하지 않음 */
   removeSyncLeftovers?: (dataDir: string) => Promise<string | null>
+  /**
+   * 0.9.36 실행 중인 자기 설치의 플러그인 key. 다른 컴퓨터 봇의 「지침 다시 적용」은 이 key의 기록 줄로 주고받는다(src/remotereapply.ts).
+   * 없으면 다른 컴퓨터 봇은 보낼 수 없다고 보이고 요청도 받지 않는다
+   */
+  pluginKey?: string | null
+  /** 시험용: 받는 쪽 30초 주기 일(요청 읽기·처리·상태 줄 남기기)을 받음. 시험은 타이머가 꺼져 있어 직접 부름 */
+  remoteTick?: (tick: () => Promise<void>) => void
 }
 
 /** 0.9.0 중간에 끊기면 안 되는 요청(백업·복원·봇 저장·설정 쓰기 등). 진행 중이면 자동 업데이트가 끝날 때까지 미룸 */
@@ -187,6 +215,13 @@ const FOLDER_MS = 10 * 60_000
 const AGENTS = ['claude', 'codex']
 const PLAN_TTL_MS = 10 * 60_000
 const RESTORE_TTL_MS = 30 * 60_000
+/** 0.9.36 연결된 컴퓨터의 기록에서 지침 다시 적용 요청·결과를 읽고 자기 상태 줄을 남기는 간격 */
+const REMOTE_GUIDE_MS = 30_000
+/** 자기 기록에 상태 줄이 남아 있는지(Orca를 다시 켜면 비움) 다시 보는 간격 */
+const STATE_CHECK_MS = 10 * 60_000
+/** 보낸 요청을 기억하는 수 */
+const KEEP_ASKS = 20
+const SELF_ID = /^[0-9a-f]{16}$/
 const AUTO_EXPORT_MS = 3_600_000
 
 type Settings = {
@@ -199,6 +234,8 @@ type Settings = {
   protectedPaths: string[]
   backupDir: string
   autoExportHours: number
+  /** 0.9.36 다른 컴퓨터에서 온 「지침 다시 적용」 요청을 받는지(기본 켜짐) */
+  receiveGuides: boolean
   /** 지침 문안(guides.json). null이면 일반 예시 문안 */
   sections: GuideSection[] | null
   policy: OfficePolicy
@@ -230,7 +267,11 @@ export function activateWith(deps: Deps) {
     const soulPlans = new Map<string, { plan: SoulPlan; botId: string; before: string; next: string; beforeHash: string }>()
     /** 「지침 다시 적용」 미리보기와 다시 쓸 봇마다 읽은 글·새 글 */
     type ReapplyWrite = { name: string; path: string; before: string; next: string }
-    const reapplyPlans = new Map<string, { plan: ReapplyPlan; writes: ReapplyWrite[] }>()
+    /** 0.9.36 다른 컴퓨터에 보낼 요청: 그 서버(--environment 값), 받을 설치(self), 다시 쓸 봇 id */
+    type ReapplySend = { on: string; computer: string; to: string; bots: string[] }
+    const reapplyPlans = new Map<string, { plan: ReapplyPlan; writes: ReapplyWrite[]; sends: ReapplySend[]; sections: GuideSection[] | null }>()
+    /** 0.9.36 보낸 요청. worker 메모리에만 두고 Orca를 다시 켜면 사라짐 */
+    const remoteAsks = new Map<string, RemoteReapply & { on: string; to: string }>()
     /** 봇 id → 성공했지만 Orca 저장소에 아직 안 보이는 bot set(settleLaunches) */
     const pendingSets = new Map<string, PendingSet>()
     const readLaunches = async () => settleLaunches(await deps.state.launches(), pendingSets)
@@ -248,6 +289,7 @@ export function activateWith(deps: Deps) {
         protectedPaths: parseProtectedPaths(all.protectedPaths),
         backupDir: typeof all.backupDir === 'string' ? all.backupDir.trim() : '',
         autoExportHours: num(all.autoExportHours, 0),
+        receiveGuides: all.receiveGuides !== false,
         sections: profile?.sections ?? null,
         policy: profile?.policy ?? NO_POLICY
       }
@@ -597,21 +639,16 @@ export function activateWith(deps: Deps) {
     })
 
     // 「지침 다시 적용」: guides.json을 고친 뒤, 저장된 역할 그대로 사무실 지침 구간만 새 문안으로 다시 씀.
-    // 드롭다운은 같은 역할을 다시 고르면 쓰지 않아(nextSoul) 이 길을 따로 둔다. 쓰기는 이 컴퓨터 봇만 하고 다른 컴퓨터 봇은 줄에 까닭만 보임
-    orca.panels.handle('guide.reapply.preview', async ({ bot: only }) => {
-      const s = await settings()
-      const all = await readBots()
-      const bots = only === null ? all : all.filter((b) => b.name === only && !b.server)
-      if (only !== null && bots.length === 0) throw new Error(`봇을 찾지 못했습니다: ${only}`)
+    // 드롭다운은 같은 역할을 다시 고르면 쓰지 않아(nextSoul) 이 길을 따로 둔다.
+    // 0.9.36 다른 컴퓨터 봇은 그 컴퓨터가 남긴 상태 줄로 미리 보이고, 적용하면 그 컴퓨터에 요청 줄을 남겨 그 컴퓨터가 자기 봇에 씀(src/remotereapply.ts)
+
+    /** 이 컴퓨터 봇들의 다시 적용 줄과 쓸 글. 이 컴퓨터의 미리보기와 다른 컴퓨터에서 온 요청이 함께 씀 */
+    const planLocalReapply = async (bots: RawBot[], s: Settings) => {
       const rows: ReapplyRow[] = []
       const writes: ReapplyWrite[] = []
       for (const b of bots) {
-        const row: ReapplyRow = { name: b.name, computer: b.server ? screenName(b.server.name) : null, role: null, status: 'skip', reason: '' }
+        const row: ReapplyRow = { name: b.name, computer: null, role: null, status: 'skip', reason: '' }
         rows.push(row)
-        if (b.server) {
-          row.reason = '다른 컴퓨터라 제외합니다.'
-          continue
-        }
         // 드롭다운(nextSoul)과 같은 까닭: 문안 파일이 없는 컴퓨터에서 구간을 예시 문안으로 덮지 않는다
         if (!s.sections) {
           row.reason = `이 컴퓨터에 지침 문안 파일(${PROFILE_NAME})이 없어 다시 적용하지 않습니다.`
@@ -635,18 +672,12 @@ export function activateWith(deps: Deps) {
           row.reason = error instanceof Error ? error.message : String(error)
         }
       }
-      const plan: ReapplyPlan = { id: newId('g'), rows, createdAt: deps.now() }
-      reapplyPlans.set(plan.id, { plan, writes })
-      return plan
-    })
+      return { rows, writes }
+    }
 
-    orca.panels.handle('guide.reapply.apply', async ({ planId }) => {
-      const saved = reapplyPlans.get(planId)
-      reapplyPlans.delete(planId)
-      if (!saved || deps.now() - saved.plan.createdAt > PLAN_TTL_MS) throw new Error('미리보기가 오래되었거나 없습니다. 다시 눌러 주세요.')
-      const ids = new Set((await readBots()).map((b) => b.id))
+    const writeReapply = async (writes: ReapplyWrite[], ids: Set<string>): Promise<Outcome[]> => {
       const outcomes: Outcome[] = []
-      for (const w of saved.writes) {
+      for (const w of writes) {
         // 구간 밖 글은 한 글자도 바뀌지 않아야 함. 미리보기 뒤 바뀐 파일은 writeSoulWithRecord가 해시로 거름
         if (outside(w.next) !== outside(w.before)) {
           outcomes.push({ name: `${w.name} · SOUL.md`, ok: false, message: '구간 밖 글이 달라져 쓰지 않았습니다.' })
@@ -654,10 +685,286 @@ export function activateWith(deps: Deps) {
         }
         outcomes.push(await writeSoulWithRecord(w.name, w.path, w.before, w.next, ids, '사무실 지침 구간을 새 문안으로 다시 썼습니다. 바꾸기 전 원본은 사무실 자료 폴더의 backups/soul/에 남겼습니다.'))
       }
+      return outcomes
+    }
+
+    /** 이 설치의 번호. 다른 컴퓨터가 요청의 받을 곳으로 쓴다. 처음 한 번 만들어 플러그인 저장소에 둠 */
+    let selfPromise: Promise<string> | null = null
+    const selfId = () =>
+      (selfPromise ??= (async () => {
+        const saved = await orca.storage.get('guideSelf')
+        if (typeof saved === 'string' && SELF_ID.test(saved)) return saved
+        const made = randomBytes(8).toString('hex')
+        await orca.storage.set('guideSelf', made)
+        return made
+      })())
+
+    /** 이 플러그인이 그 서버(null이면 이 컴퓨터)에 남긴 기록 줄. 읽지 못하면 throw */
+    const logLines = async (on: string | null): Promise<string[]> => {
+      if (!deps.pluginKey) throw new Error('이 설치의 플러그인 key를 모릅니다.')
+      const args = ['plugin', 'logs', deps.pluginKey, ...(on === null ? [] : ['--environment', on])]
+      const result = (await deps.run(args, { purpose: 'avatar' })) as { lines?: { line?: unknown }[] } | null
+      return (result?.lines ?? []).map((entry) => String(entry?.line ?? ''))
+    }
+
+    /** 다른 컴퓨터 봇의 줄. 서버마다 그 컴퓨터의 최근 상태 줄을 읽어, 이 컴퓨터의 문안과 그 컴퓨터의 숫자로 만들 구간과 견줌 */
+    const planRemoteReapply = async (bots: RawBot[], s: Settings) => {
+      const rows: ReapplyRow[] = []
+      const sends: ReapplySend[] = []
+      const byServer = new Map<string, RawBot[]>()
+      for (const b of bots) if (b.server) byServer.set(b.server.on, [...(byServer.get(b.server.on) ?? []), b])
+      const me = deps.pluginKey ? await selfId() : ''
+      for (const [on, list] of byServer) {
+        const computer = screenName(list[0].server!.name)
+        const skipAll = (reason: string) => list.forEach((b) => rows.push({ name: b.name, computer, role: null, status: 'skip', reason }))
+        if (!deps.pluginKey) {
+          skipAll('이 설치의 플러그인 key를 몰라 다른 컴퓨터에 요청을 보낼 수 없습니다.')
+          continue
+        }
+        if (!s.sections) {
+          skipAll(`이 컴퓨터에 지침 문안 파일(${PROFILE_NAME})이 없어 보낼 문안이 없습니다.`)
+          continue
+        }
+        let state: GuideState | null
+        try {
+          state = latestState(await logLines(on))
+        } catch {
+          skipAll('연결 안 됨: 그 컴퓨터의 기록을 읽지 못했습니다.')
+          continue
+        }
+        if (!state) skipAll('옛 판이라 요청을 받지 못합니다. 그 컴퓨터에 새 판을 설치해 주세요.')
+        else if (!state.reads.includes(me)) skipAll('연결 안 됨: 그 컴퓨터가 이 컴퓨터의 기록을 읽지 못해 요청이 닿지 않습니다(한쪽 연결). 이 컴퓨터에서 방금 켰다면 1분 뒤 다시 눌러 주세요.')
+        else if (!state.receive) skipAll('그 컴퓨터에서 「다른 컴퓨터의 지침 다시 적용 받기」 설정이 꺼져 있습니다.')
+        else {
+          const stale = deps.now() - state.at > STATE_STALE_MS ? ' 그 컴퓨터의 상태가 오래되어 적용할 때 다시 확인합니다.' : ''
+          const send: ReapplySend = { on, computer, to: state.self, bots: [] }
+          for (const b of list) {
+            const got = state.bots.find((x) => x.id === b.id)
+            const row: ReapplyRow = { name: b.name, computer, role: got?.role ?? null, status: 'skip', reason: '' }
+            rows.push(row)
+            if (!got) row.reason = '그 컴퓨터가 남긴 상태에 없는 봇입니다. 잠시 뒤 다시 눌러 주세요.'
+            else if (got.skip !== null || got.role === null) row.reason = got.skip ?? '역할을 알 수 없습니다.'
+            else if (got.hash === expectedHash(got.role, state.numbers, s.sections)) {
+              row.status = 'same'
+              row.reason = `이미 새 문안과 같아 쓰지 않습니다.${stale}`
+            } else {
+              row.status = 'change'
+              row.reason = `${got.role} 지침 구간을 새 문안으로 다시 쓰도록 ${computer}에 요청합니다.${stale}`
+              send.bots.push(b.id)
+            }
+          }
+          if (send.bots.length > 0) sends.push(send)
+        }
+      }
+      return { rows, sends }
+    }
+
+    orca.panels.handle('guide.reapply.preview', async ({ bot: only, remoteId }) => {
+      const s = await settings()
+      const all = await readBots()
+      const local = remoteId === undefined ? all.filter((b) => !b.server && (only === null || b.name === only)) : []
+      const others = remoteId !== undefined ? all.filter((b) => b.server && b.id === remoteId) : only === null ? all.filter((b) => b.server) : []
+      if ((only !== null || remoteId !== undefined) && local.length + others.length === 0) throw new Error(`봇을 찾지 못했습니다: ${only ?? remoteId}`)
+      const mine = await planLocalReapply(local, s)
+      const remote = await planRemoteReapply(others, s)
+      const plan: ReapplyPlan = { id: newId('g'), rows: [...mine.rows, ...remote.rows], createdAt: deps.now() }
+      // 보내는 문안은 미리보기 때의 것. 그 사이 guides.json을 고쳐도 확인한 문안을 보냄
+      reapplyPlans.set(plan.id, { plan, writes: mine.writes, sends: remote.sends, sections: s.sections })
+      return plan
+    })
+
+    /** 다른 컴퓨터에 요청 줄을 남기고, 결과를 기다리는 요청으로 기억함 */
+    const sendAsks = async (sends: ReapplySend[], sections: GuideSection[] | null): Promise<Outcome[]> => {
+      if (sends.length === 0 || !sections) return []
+      const me = await selfId()
+      const outcomes: Outcome[] = []
+      for (const send of sends) {
+        const id = newId('r')
+        const at = deps.now()
+        const lines = askLines({ id, at, from: me, to: send.to, bots: send.bots }, sections)
+        if (!lines) {
+          outcomes.push({ name: `${send.computer} · 요청`, ok: false, message: '지침 문안이 너무 길어 보내지 않았습니다.' })
+          continue
+        }
+        for (const line of lines) orca.log(line)
+        remoteAsks.set(id, { id, computer: send.computer, at, bots: send.bots.length, state: 'sent', outcomes: [], on: send.on, to: send.to })
+        outcomes.push({ name: `${send.computer} · 요청`, ok: true, message: `봇 ${send.bots.length}개의 다시 적용을 요청했습니다. 그 컴퓨터가 1분 안팎에 읽고 쓰면 결과가 조직 탭에 보입니다.` })
+      }
+      for (const old of [...remoteAsks.keys()].slice(0, Math.max(0, remoteAsks.size - KEEP_ASKS))) remoteAsks.delete(old)
+      return outcomes
+    }
+
+    orca.panels.handle('guide.reapply.apply', async ({ planId }) => {
+      const saved = reapplyPlans.get(planId)
+      reapplyPlans.delete(planId)
+      if (!saved || deps.now() - saved.plan.createdAt > PLAN_TTL_MS) throw new Error('미리보기가 오래되었거나 없습니다. 다시 눌러 주세요.')
+      const ids = new Set((await readBots()).map((b) => b.id))
+      const outcomes = [...(await writeReapply(saved.writes, ids)), ...(await sendAsks(saved.sends, saved.sections))]
       if (outcomes.length === 0) outcomes.push({ name: '지침 다시 적용', ok: true, message: '다시 쓸 봇이 없습니다.' })
       changed()
       return outcomes
     })
+
+    const DONE_TEXT: Record<Done['state'], string> = {
+      done: '처리했습니다.',
+      off: '그 컴퓨터에서 받기 설정이 꺼져 있어 쓰지 않았습니다.',
+      expired: '그 컴퓨터가 늦게 받아 시간 초과로 쓰지 않았습니다.',
+      older: '더 새 요청을 이미 적용해 쓰지 않았습니다.',
+      invalid: '요청을 온전히 받지 못해 쓰지 않았습니다.'
+    }
+
+    /** 그 서버의 기록에서 기다리는 요청의 결과 줄을 찾아 반영함. 결과가 오면 알림 한 번 */
+    const settleAsks = (on: string, lines: string[]) => {
+      for (const line of lines) {
+        const done = parseDone(line)
+        const ask = done ? remoteAsks.get(done.id) : undefined
+        if (!done || !ask || ask.on !== on || ask.to !== done.from || ask.state !== 'sent') continue
+        Object.assign(ask, { state: done.state, outcomes: done.outcomes })
+        const failed = done.outcomes.filter((o) => !o.ok).length
+        void notify('지침 다시 적용', `${ask.computer}: ${DONE_TEXT[done.state]}${done.state === 'done' && failed > 0 ? ` 실패·제외 ${failed}건이 있습니다.` : ''}`)
+        changed()
+      }
+    }
+
+    const expireAsks = () => {
+      for (const ask of remoteAsks.values()) if (ask.state === 'sent' && deps.now() - ask.at > ASK_WAIT_MS) ask.state = 'timeout'
+    }
+
+    const remoteAskList = (): RemoteReapply[] =>
+      [...remoteAsks.values()].sort((a, b) => b.at - a.at).map(({ id, computer, at, bots, state, outcomes }) => ({ id, computer, at, bots, state, outcomes }))
+
+    orca.panels.handle('guide.reapply.remote', async () => {
+      const waiting = new Set([...remoteAsks.values()].filter((a) => a.state === 'sent').map((a) => a.on))
+      for (const on of waiting) settleAsks(on, await logLines(on).catch(() => []))
+      expireAsks()
+      return remoteAskList()
+    })
+
+    // ── 0.9.36 받는 쪽: 다른 컴퓨터에서 온 요청 ───────────────────────
+
+    /** 받은 문안으로 이 컴퓨터 guides.json의 sections만 바꿈. 바꾸기 전 파일은 backups/guides/에 남기고, sections 밖 값은 그대로 둠 */
+    const writeGuides = async (sections: GuideSection[]): Promise<Outcome> => {
+      const name = PROFILE_NAME
+      try {
+        const dir = await dataDir()
+        const path = join(dir, PROFILE_NAME)
+        const raw = await fs.read(path)
+        let obj: Record<string, unknown> = { version: 1 }
+        if (raw) {
+          try {
+            const value: unknown = JSON.parse(toText(raw))
+            if (value && typeof value === 'object' && !Array.isArray(value)) obj = value as Record<string, unknown>
+          } catch {}
+        }
+        if (JSON.stringify(obj.sections) === JSON.stringify(sections)) return { name, ok: true, message: '지침 문안이 이미 같아 쓰지 않았습니다.' }
+        if (raw) await fs.write(join(dir, 'backups', 'guides', `guides-${deps.now()}.json`), raw)
+        await fs.write(path, toBytes(`${JSON.stringify({ ...obj, sections }, null, 2)}\n`))
+        return { name, ok: true, message: '지침 문안(sections)을 받은 문안으로 바꿨습니다. 바꾸기 전 파일은 사무실 자료 폴더의 backups/guides/에 남겼습니다.' }
+      } catch (error) {
+        return { name, ok: false, message: `지침 문안을 쓰지 못해 봇 지침도 바꾸지 않았습니다: ${error instanceof Error ? error.message : String(error)}` }
+      }
+    }
+
+    /** 요청 하나 처리. 받기 꺼짐·시간 초과·틀림·더 새 요청 적용됨이면 쓰지 않음 */
+    const receiveAsk = async (ask: Ask, me: string, lastAt: number): Promise<Done> => {
+      const done = (state: Done['state'], outcomes: Outcome[] = []): Done => ({ id: ask.id, at: deps.now(), from: me, state, outcomes })
+      if (!(await settings()).receiveGuides) return done('off')
+      if (deps.now() - ask.at > ASK_TTL_MS) return done('expired')
+      if (!ask.sections) return done('invalid')
+      if (ask.at < lastAt) return done('older')
+      const guides = await writeGuides(ask.sections)
+      if (!guides.ok) return done('done', [guides])
+      const s = await settings()
+      const all = await readBots()
+      const targets = all.filter((b) => !b.server && ask.bots.includes(b.id))
+      const { rows, writes } = await planLocalReapply(targets, s)
+      const written = await writeReapply(writes, new Set(all.map((b) => b.id)))
+      const missing = ask.bots.filter((id) => !targets.some((b) => b.id === id)).map((id) => ({ name: id, ok: false, message: '이 컴퓨터에 없는 봇입니다.' }))
+      const others = rows.filter((r) => r.status !== 'change').map((r) => ({ name: r.name, ok: r.status === 'same', message: r.reason }))
+      const count = written.filter((o) => o.ok).length
+      if (count > 0) {
+        changed()
+        void notify('지침 다시 적용', `다른 컴퓨터의 요청으로 봇 ${count}개의 사무실 지침 구간을 다시 썼습니다. 바꾸기 전 원본은 backups/soul/에 있습니다.`)
+      }
+      return done('done', [guides, ...written, ...others, ...missing])
+    }
+
+    /** 처리한 요청 번호(최근 100개)와 적용한 가장 새 요청의 시각. 같은 요청을 두 번 쓰지 않고, 늦게 온 옛 요청이 새 문안을 덮지 않게 함 */
+    type Received = { version: 1; ids: string[]; lastAt: number }
+    const receiveAsks = async (asks: Ask[], me: string) => {
+      const saved = (await orca.storage.get('guideReceived')) as Received | null
+      const rec: Received = saved?.version === 1 ? saved : { version: 1, ids: [], lastAt: 0 }
+      for (const ask of [...asks].sort((a, b) => a.at - b.at)) {
+        if (rec.ids.includes(ask.id)) continue
+        const done = await receiveAsk(ask, me, rec.lastAt)
+        if (done.state === 'done') rec.lastAt = Math.max(rec.lastAt, ask.at)
+        rec.ids = [...rec.ids, ask.id].slice(-100)
+        await orca.storage.set('guideReceived', rec)
+        orca.log(doneLine(done))
+      }
+    }
+
+    /** 자기 상태 줄: 이 컴퓨터 봇마다 역할과 구간 해시(또는 다시 쓰지 않는 까닭). 바뀌었거나 30분이 지났거나 기록에서 사라졌으면 남김 */
+    let stateKey = ''
+    let stateAt = -Infinity
+    let stateCheckAt = -Infinity
+    const publishState = async (me: string, reads: string[]) => {
+      const s = await settings()
+      const bots: StateBot[] = []
+      for (const b of (await readBots()).filter((x) => !x.server)) {
+        try {
+          const text = await deps.soul.read(join(await homeOf(b.id), 'SOUL.md'))
+          const out = reapplyBlock(text, s)
+          bots.push('skip' in out ? { id: b.id, name: b.name, role: null, hash: null, skip: out.skip } : { id: b.id, name: b.name, role: out.role, hash: blockHash(text), skip: null })
+        } catch (error) {
+          bots.push({ id: b.id, name: b.name, role: null, hash: null, skip: error instanceof Error ? error.message : String(error) })
+        }
+      }
+      const state: GuideState = { at: deps.now(), self: me, receive: s.receiveGuides, numbers: { warn5h: s.warn5h, warnWeekly: s.warnWeekly, workerLimit: s.workerLimit }, bots, reads }
+      const key = JSON.stringify({ ...state, at: 0 })
+      let due = key !== stateKey || deps.now() - stateAt >= STATE_BEAT_MS
+      if (!due && deps.now() - stateCheckAt >= STATE_CHECK_MS) {
+        stateCheckAt = deps.now()
+        due = !(await logLines(null)).some((line) => parseState(line)?.self === me)
+      }
+      if (!due) return
+      const line = stateLine(state)
+      if (!line) return orca.log('지침 상태 줄이 너무 길어 남기지 않았습니다.')
+      orca.log(line)
+      stateKey = key
+      stateAt = deps.now()
+    }
+
+    /** 다른 컴퓨터 self → 그 상태 줄을 마지막으로 읽은 시각. 잠깐 끊겨도 「한쪽 연결」로 흔들리지 않게 45분 동안 둠 */
+    const seen = new Map<string, number>()
+
+    /** 30초마다: 연결된 컴퓨터의 기록에서 이 컴퓨터로 온 요청과 보낸 요청의 결과를 읽고, 요청을 처리하고, 자기 상태 줄을 남김 */
+    const tickRemoteGuide = async () => {
+      if (!deps.pluginKey || deps.leader?.() === false) return
+      try {
+        const me = await selfId()
+        const servers = new Set((await readBots()).flatMap((b) => (b.server?.on ? [b.server.on] : [])))
+        const incoming: Ask[] = []
+        for (const on of servers) {
+          let lines: string[]
+          try {
+            lines = await logLines(on)
+          } catch {
+            continue
+          }
+          const state = latestState(lines)
+          if (state) seen.set(state.self, deps.now())
+          settleAsks(on, lines)
+          incoming.push(...asksFor(lines, me))
+        }
+        expireAsks()
+        if (incoming.length > 0) await busy.run(() => receiveAsks(incoming, me))
+        const reads = [...seen].filter(([, at]) => deps.now() - at <= STATE_STALE_MS).map(([self]) => self).sort()
+        await publishState(me, reads)
+      } catch (error) {
+        orca.log(`다른 컴퓨터 지침 요청 확인 실패: ${error}`)
+      }
+    }
 
     function baseSoulEntry(action: JournalAction, bot: string, undoOf: string | null): JournalEntry {
       return {
@@ -1629,6 +1936,7 @@ export function activateWith(deps: Deps) {
       }
     })
     deps.started?.(startup)
+    deps.remoteTick?.(tickRemoteGuide)
 
     deps.startUpdater?.()
 
@@ -1637,15 +1945,18 @@ export function activateWith(deps: Deps) {
       void tickIdle()
       void tickFolders()
       void tickExport()
+      void tickRemoteGuide()
       const a = setInterval(tickUsage, USAGE_MS)
       const b = setInterval(tickIdle, IDLE_MS)
       const c = setInterval(tickFolders, FOLDER_MS)
       const d = setInterval(tickExport, AUTO_EXPORT_MS)
+      const e = setInterval(tickRemoteGuide, REMOTE_GUIDE_MS)
       stopTimers = () => {
         clearInterval(a)
         clearInterval(b)
         clearInterval(c)
         clearInterval(d)
+        clearInterval(e)
       }
     }
   }
@@ -1662,7 +1973,8 @@ export function activateOffice(
   orca: OrcaWorkerApi,
   startUpdater?: () => void,
   leader?: () => boolean,
-  remoteAvatar?: (botId: string) => Promise<Avatar | null>
+  remoteAvatar?: (botId: string) => Promise<Avatar | null>,
+  pluginKey?: string | null
 ): void {
   // 자료 폴더는 처음 부를 때 한 번 정함(옛 폴더 옮기기 포함). 기록·사본·org.json·guides.json은 모두 그 뒤에 씀
   let settled: Promise<DataDir> | null = null
@@ -1706,7 +2018,8 @@ export function activateOffice(
     startUpdater,
     leader,
     remoteAvatar,
-    removeSyncLeftovers: (dataDir) => removeSyncLeftovers(nodeLeftoverFs, dataDir)
+    removeSyncLeftovers: (dataDir) => removeSyncLeftovers(nodeLeftoverFs, dataDir),
+    pluginKey
   })(orca)
 }
 

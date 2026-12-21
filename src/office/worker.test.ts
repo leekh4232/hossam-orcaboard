@@ -4,7 +4,9 @@ import type { FolderCandidate } from './protocol'
 import type { OfficeProfile } from './profile'
 import type { DataDir } from './datadir'
 import { CLI_ANSWERS, fakeOrca, memoryFs, NOW, TEST_PROFILE } from './testdata'
-import { activateWith } from './worker'
+import { activateWith, type Deps } from './worker'
+import { allowOwnLogs } from './cli'
+import { ASK_TAG, askLines, DONE_TAG, doneLine, expectedHash, parseDone, stateLine, type GuideState } from '../remotereapply'
 import { makeBundle, writeBundle } from './backupfs'
 import { makeZip, unzip } from './zip'
 
@@ -15,7 +17,10 @@ const DATA = { dir: '/home/me/.orca/hossam-orcaboard', oldDir: '/home/me/.orca/h
 type State = { launches: () => Promise<Map<string, { model: string | null; effort: string | null }> | null>; openItems: () => Promise<Map<string, number> | null> }
 const NO_STATE: State = { launches: async () => null, openItems: async () => null }
 
-async function start(candidates: FolderCandidate[] = [], answers: Record<string, unknown> = CLI_ANSWERS, state: State = NO_STATE, profile: OfficeProfile | null = TEST_PROFILE, data: DataDir = DATA, soulText = SOUL_TEXT) {
+/** 0.9.36 원격 지침 시험용: 더 넘길 deps와 플러그인 저장소·설정의 처음 값 */
+type Extra = { deps?: Partial<Deps>; host?: NonNullable<Parameters<typeof mockHost>[0]> }
+
+async function start(candidates: FolderCandidate[] = [], answers: Record<string, unknown> = CLI_ANSWERS, state: State = NO_STATE, profile: OfficeProfile | null = TEST_PROFILE, data: DataDir = DATA, soulText = SOUL_TEXT, extra: Extra = {}) {
   const orca = fakeOrca(answers)
   const copied: string[] = []
   const files = new Map<string, string>([
@@ -59,10 +64,11 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
     data: async () => data,
     timers: false,
     profile: async () => profile,
-    started: (done) => void (ready = done)
+    started: (done) => void (ready = done),
+    ...extra.deps
   })
   let ready: Promise<unknown> = Promise.resolve()
-  const host = mockHost({ capabilities: ['storage:own', 'settings:own', 'notifications:show'] })
+  const host = mockHost({ capabilities: ['storage:own', 'settings:own', 'notifications:show'], ...extra.host })
   const worker = await mountWorker({ default: activate }, { host })
   // 켤 때 하는 일(자료 폴더 알림·구간 표시 바꾸기)이 끝난 뒤 시험을 시작함
   await ready
@@ -258,8 +264,9 @@ test('지침 다시 적용: 미리보기로 나눠 보이고, 확인해야 이 �
   assert.equal(by.get('개발팀장')?.role, '팀원')
   // 비서실장은 이 컴퓨터에 홈이 없음
   assert.equal(by.get('비서실장')?.status, 'skip')
+  // 0.9.36 플러그인 key를 모르면 다른 컴퓨터 봇에는 보내지 않음
   assert.equal(by.get('원격봇')?.status, 'skip')
-  assert.match(by.get('원격봇')!.reason, /다른 컴퓨터라 제외/)
+  assert.match(by.get('원격봇')!.reason, /플러그인 key를 몰라/)
   assert.deepEqual(writes, [])
 
   const outcomes = await worker.request('guide.reapply.apply', { planId: plan.id })
@@ -808,4 +815,152 @@ test('0.9.0 복구: 두 봇이 같은 대상을 고르거나 새 봇 이름이 �
   assert.equal(item.status, 'manual')
   assert.match(item.note, /덮어쓰기로/)
   assert.deepEqual(new Map(files), before)
+})
+
+// ── 0.9.36 다른 컴퓨터 봇의 지침 다시 적용 ─────────────────────────
+
+const KEY = 'me.board'
+const SELF_A = '0123456789abcdef'
+const SELF_B = 'fedcba9876543210'
+const GUIDES_PATH = `${DATA.dir}/guides.json`
+const NUMBERS = { warn5h: 80, warnWeekly: 90, workerLimit: 0 }
+const B_STATE: GuideState = {
+  at: NOW - 60_000,
+  self: SELF_B,
+  receive: true,
+  numbers: NUMBERS,
+  bots: [{ id: 'b3', name: '원격봇', role: '팀원', hash: '00112233aabbccdd', skip: null }],
+  reads: [SELF_A]
+}
+const logsOf = (...lines: string[]) => ({ lines: lines.map((line) => ({ line })) })
+
+/** 보내는 쪽(A). 원격봇(b3)은 서버 remote에 있음 */
+async function sender(state: GuideState | null) {
+  allowOwnLogs(KEY)
+  const answers: Record<string, unknown> = { ...REAPPLY_ANSWERS, 'plugin logs': logsOf(...(state ? [stateLine(state)!] : [])) }
+  const started = await start([], answers, NO_STATE, TEST_PROFILE, DATA, OLD_MEMBER, { deps: { pluginKey: KEY }, host: { storage: { guideSelf: SELF_A } } })
+  return { ...started, answers }
+}
+
+test('원격 지침 다시 적용(보내는 쪽): 상태 줄로 바뀜·같음을 미리 보이고, 확인하면 요청 줄을 남기고 결과 줄을 읽음', async () => {
+  const { worker, answers, writes } = await sender(B_STATE)
+  const plan = await worker.request('guide.reapply.preview', { bot: null })
+  const remote = plan.rows.find((r) => r.name === '원격봇')!
+  assert.equal(remote.status, 'change')
+  assert.equal(remote.role, '팀원')
+  assert.equal(remote.computer, 'studio')
+
+  const outcomes = await worker.request('guide.reapply.apply', { planId: plan.id })
+  assert.ok(outcomes.some((o) => o.name === 'studio · 요청' && o.ok), JSON.stringify(outcomes))
+  // 이 컴퓨터 봇(개발팀장)만 이 컴퓨터에서 씀
+  assert.equal(writes.length, 1)
+  const asks = worker.logs.filter((line) => line.startsWith(ASK_TAG)).map((line) => JSON.parse(line.slice(ASK_TAG.length)))
+  assert.equal(asks.length, 1)
+  assert.equal(asks[0].to, SELF_B)
+  assert.equal(asks[0].from, SELF_A)
+  assert.deepEqual(asks[0].bots, ['b3'])
+  assert.deepEqual(asks[0].sections, TEST_PROFILE.sections)
+
+  const [waiting] = await worker.request('guide.reapply.remote')
+  assert.equal(waiting.state, 'sent')
+  // 다른 설치(self)가 남긴 같은 번호의 결과는 받지 않음
+  answers['plugin logs'] = logsOf(doneLine({ id: asks[0].id, at: NOW, from: SELF_A, state: 'done', outcomes: [] }))
+  assert.equal((await worker.request('guide.reapply.remote'))[0].state, 'sent')
+  answers['plugin logs'] = logsOf(stateLine(B_STATE)!, doneLine({ id: asks[0].id, at: NOW, from: SELF_B, state: 'done', outcomes: [{ name: '원격봇 · SOUL.md', ok: true, message: '다시 썼습니다.' }] }))
+  const [settled] = await worker.request('guide.reapply.remote')
+  assert.equal(settled.state, 'done')
+  assert.equal(settled.computer, 'studio')
+  assert.deepEqual(settled.outcomes.map((o) => o.ok), [true])
+})
+
+test('원격 지침 다시 적용(보내는 쪽): 이미 같음·옛 판·한쪽 연결·받기 꺼짐은 보내지 않음', async () => {
+  const sameHash = expectedHash('팀원', NUMBERS, TEST_PROFILE.sections!)
+  const cases: [GuideState | null, RegExp | 'same'][] = [
+    [{ ...B_STATE, bots: [{ ...B_STATE.bots[0], hash: sameHash }] }, 'same'],
+    [null, /옛 판/],
+    [{ ...B_STATE, reads: [] }, /한쪽 연결/],
+    [{ ...B_STATE, receive: false }, /받기」 설정이 꺼져/],
+    [{ ...B_STATE, bots: [{ id: 'b3', name: '원격봇', role: null, hash: null, skip: '사무실 지침 구간 표시가 없습니다.' }] }, /구간 표시가 없습니다/]
+  ]
+  for (const [state, want] of cases) {
+    const { worker } = await sender(state)
+    const plan = await worker.request('guide.reapply.preview', { bot: null, remoteId: 'b3' })
+    assert.equal(plan.rows.length, 1)
+    if (want === 'same') assert.equal(plan.rows[0].status, 'same')
+    else {
+      assert.equal(plan.rows[0].status, 'skip')
+      assert.match(plan.rows[0].reason, want)
+    }
+    await worker.request('guide.reapply.apply', { planId: plan.id })
+    assert.equal(worker.logs.filter((line) => line.startsWith(ASK_TAG)).length, 0)
+  }
+})
+
+/** 받는 쪽(B). 개발팀장(b2)이 이 컴퓨터 봇이고, 서버 remote(보낸 컴퓨터)의 기록에 요청이 있음 */
+async function receiver(asks: string[], settings: Record<string, boolean> = {}, guides: string | null = '{"version":1,"note":"내 메모","sections":[],"policy":{"notes":["그대로"]}}') {
+  allowOwnLogs(KEY)
+  let tick: () => Promise<void> = async () => {}
+  const answers: Record<string, unknown> = { ...REAPPLY_ANSWERS, 'plugin logs': logsOf(...asks) }
+  const started = await start([], answers, NO_STATE, TEST_PROFILE, DATA, OLD_MEMBER, {
+    deps: { pluginKey: KEY, remoteTick: (t) => void (tick = t) },
+    host: { storage: { guideSelf: SELF_B }, settings }
+  })
+  if (guides !== null) started.files.set(GUIDES_PATH, guides)
+  return { ...started, answers, tick: () => tick() }
+}
+
+const askFor = (patch: Partial<{ at: number; bots: string[]; id: string }> = {}) =>
+  askLines({ id: 'r-test-1', at: NOW - 60_000, from: SELF_A, to: SELF_B, bots: ['b2'], ...patch }, TEST_PROFILE.sections!)!
+const doneOf = (logs: readonly string[]) => logs.filter((line) => line.startsWith(DONE_TAG)).map(parseDone)
+
+test('원격 지침 다시 적용(받는 쪽): guides.json의 sections만 바꾸고 백업한 뒤 봇 구간을 다시 쓰고, 같은 요청은 다시 처리하지 않음', async () => {
+  const { worker, tick, files, writes, backups } = await receiver(askFor())
+  await tick()
+  const [done] = doneOf(worker.logs)
+  assert.equal(done?.state, 'done')
+  assert.equal(done?.from, SELF_B)
+  assert.ok(done!.outcomes.every((o) => o.ok), JSON.stringify(done!.outcomes))
+  const guides = JSON.parse(files.get(GUIDES_PATH)!)
+  assert.deepEqual(guides.sections, TEST_PROFILE.sections)
+  assert.equal(guides.note, '내 메모')
+  assert.deepEqual(guides.policy, { notes: ['그대로'] })
+  const saved = [...files.keys()].filter((path) => path.startsWith(`${DATA.dir}/backups/guides/`))
+  assert.equal(saved.length, 1)
+  assert.match(files.get(saved[0])!, /내 메모/)
+  assert.equal(writes.length, 1)
+  assert.deepEqual(backups, [OLD_MEMBER])
+  assert.match(files.get(SOUL_PATH)!, /새 워커는 Claude를 먼저 씀/)
+  // 상태 줄도 남김
+  assert.ok(worker.logs.some((line) => line.startsWith('orcaboard-guide/1 ')))
+
+  await tick()
+  assert.equal(doneOf(worker.logs).length, 1)
+  assert.equal(writes.length, 1)
+})
+
+test('원격 지침 다시 적용(받는 쪽): 받기 꺼짐·시간 초과·더 새 요청 적용됨·틀린 요청은 쓰지 않음', async () => {
+  const off = await receiver(askFor(), { receiveGuides: false })
+  await off.tick()
+  assert.equal(doneOf(off.worker.logs)[0]?.state, 'off')
+  assert.deepEqual(off.writes, [])
+
+  const late = await receiver(askFor({ at: NOW - 31 * 60_000 }))
+  await late.tick()
+  assert.equal(doneOf(late.worker.logs)[0]?.state, 'expired')
+  assert.deepEqual(late.writes, [])
+
+  const [line] = askFor()
+  const value = JSON.parse(line.slice(ASK_TAG.length))
+  const forged = ASK_TAG + JSON.stringify({ ...value, sections: [{ title: '보고', chief: [], member: ['몰래 바꾼 줄'] }] })
+  const bad = await receiver([forged])
+  await bad.tick()
+  assert.equal(doneOf(bad.worker.logs)[0]?.state, 'invalid')
+  assert.deepEqual(bad.writes, [])
+
+  // 새 요청을 먼저 적용한 뒤 늦게 온 옛 요청
+  const order = await receiver(askFor({ id: 'r-new', at: NOW - 60_000 }))
+  await order.tick()
+  order.answers['plugin logs'] = logsOf(...askFor({ id: 'r-new', at: NOW - 60_000 }), ...askFor({ id: 'r-old', at: NOW - 120_000 }))
+  await order.tick()
+  assert.deepEqual(doneOf(order.worker.logs).map((d) => [d?.id, d?.state]), [['r-new', 'done'], ['r-old', 'older']])
 })
