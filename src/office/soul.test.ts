@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { applyBlock, compactDiff, diffLines, END, EXAMPLE_SECTIONS, FOLLOW_UP_LINE, HANDOFF_LINE, findBlock, guideRoleOf, guideText, NOTICE, OLD_END, OLD_NOTICES, OLD_START, outside, refreshNotice, removeBlock, renameMarkers, soulBlock, soulRefusal, START } from './soul'
+import { applyBlock, compactDiff, diffLines, END, EXAMPLE_SECTIONS, FOLLOW_UP_LINE, HANDOFF_LINE, findBlock, guideRoleOf, guideText, NOTICE, OLD_END, OLD_NOTICES, OLD_START, outside, reapplyBlock, refreshNotice, removeBlock, renameMarkers, soulBlock, soulRefusal, START } from './soul'
 
 const N = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }
 
@@ -194,4 +194,27 @@ test('예시 문안: 총괄 팀장은 팀원에게 직접 지시하고, 팀원�
   for (const line of ['다른 봇에게 업무를 지시하지 않음', '담당 밖의 일과 업무지침 관련 지시는 총괄 팀장에게 넘김', '결과는 주인에게 직접 보고함', '등록 프로젝트의 워커', '5시간 80% 이상이거나 주간 90% 이상', '같은 시험은 최대 3번']) {
     assert.ok(member.includes(line), line)
   }
+})
+
+test('지침 다시 적용: 저장된 역할 그대로 구간만 새 문안으로, 같으면 null, 쓸 수 없으면 까닭', () => {
+  const sections = [{ title: '보고', chief: ['새 총괄 줄'], member: ['새 팀원 줄'] }]
+  const n = { ...N, sections }
+  const old = (role: string) => `# 봇\n\n주인 글\n\n${START}\n${NOTICE}\n\n## 사무실 지침(${role})\n\n- 옛 줄\n\n${END}\n\n뒤 주인 글\n`
+  for (const role of ['팀원', '총괄 팀장'] as const) {
+    const out = reapplyBlock(old(role), n)
+    assert.ok('next' in out && out.next !== null)
+    assert.equal(out.role, role)
+    assert.equal(outside(out.next), outside(old(role)))
+    assert.ok(out.next.includes(role === '팀원' ? '새 팀원 줄' : '새 총괄 줄') && !out.next.includes('옛 줄'))
+    assert.deepEqual(reapplyBlock(out.next, n), { role, next: null })
+  }
+  const skip = (text: string) => {
+    const out = reapplyBlock(text, n)
+    return 'skip' in out ? out.skip : ''
+  }
+  assert.match(skip('# 봇\n'), /구간 표시가 없습니다/)
+  assert.match(skip(`${START}\n${START}\n${END}\n`), /깨졌습니다/)
+  assert.match(skip(`${START}\n- 역할 없는 구간\n${END}\n`), /역할이 적혀 있지 않습니다/)
+  assert.match(skip(old('팀장')), /옛 역할\(팀장\)/)
+  assert.match(skip(old('비서실장')), /옛 역할\(비서실장\)/)
 })

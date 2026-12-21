@@ -244,6 +244,60 @@ test('총괄 팀장은 한 명만: 이 컴퓨터의 다른 봇이 총괄 팀장(
   assert.ok(member.every((o) => o.ok), JSON.stringify(member))
 })
 
+const REAPPLY_ANSWERS = {
+  ...CLI_ANSWERS,
+  'bot list': { bots: [...(CLI_ANSWERS['bot list'] as { bots: object[] }).bots, { id: 'b3', name: '원격봇', agent: 'claude', server: { name: 'studio', on: 'remote' } }] }
+}
+const OLD_MEMBER = `${SOUL_TEXT}\n<!-- 사무실 지침 시작 -->\n\n## 사무실 지침(팀원)\n\n- 옛 줄\n\n<!-- 사무실 지침 끝 -->\n\n뒤 주인 글\n`
+
+test('지침 다시 적용: 미리보기로 나눠 보이고, 확인해야 이 컴퓨터 봇의 구간만 다시 씀(같으면 쓰지도 백업하지도 않음)', async () => {
+  const { worker, files, writes, backups } = await start([], REAPPLY_ANSWERS, NO_STATE, TEST_PROFILE, DATA, OLD_MEMBER)
+  const plan = await worker.request('guide.reapply.preview', { bot: null })
+  const by = new Map(plan.rows.map((r) => [r.name, r]))
+  assert.equal(by.get('개발팀장')?.status, 'change')
+  assert.equal(by.get('개발팀장')?.role, '팀원')
+  // 비서실장은 이 컴퓨터에 홈이 없음
+  assert.equal(by.get('비서실장')?.status, 'skip')
+  assert.equal(by.get('원격봇')?.status, 'skip')
+  assert.match(by.get('원격봇')!.reason, /다른 컴퓨터라 제외/)
+  assert.deepEqual(writes, [])
+
+  const outcomes = await worker.request('guide.reapply.apply', { planId: plan.id })
+  assert.ok(outcomes.every((o) => o.ok), JSON.stringify(outcomes))
+  const after = files.get(SOUL_PATH)!
+  assert.ok(after.startsWith(SOUL_TEXT) && after.endsWith('\n\n뒤 주인 글\n'))
+  assert.match(after, /새 워커는 Claude를 먼저 씀/)
+  assert.equal(after.includes('옛 줄'), false)
+  assert.deepEqual(backups, [OLD_MEMBER])
+
+  // 이미 같으면 쓰지도 백업하지도 않음
+  const same = await worker.request('guide.reapply.preview', { bot: '개발팀장' })
+  assert.deepEqual(same.rows.map((r) => r.status), ['same'])
+  assert.match((await worker.request('guide.reapply.apply', { planId: same.id }))[0].message, /다시 쓸 봇이 없습니다/)
+  assert.equal(backups.length, 1)
+  assert.equal(writes.length, 1)
+  // 한 번 쓴 미리보기와 없는 봇은 거절
+  await assert.rejects(worker.request('guide.reapply.apply', { planId: plan.id }), /미리보기가 오래되었거나 없습니다/)
+  await assert.rejects(worker.request('guide.reapply.preview', { bot: '원격봇' }), /봇을 찾지 못했습니다/)
+})
+
+test('지침 다시 적용: 미리보기 뒤 파일이 바뀌거나 guides.json이 없으면 쓰지 않음', async () => {
+  const { worker, files, writes } = await start([], CLI_ANSWERS, NO_STATE, TEST_PROFILE, DATA, OLD_MEMBER)
+  const plan = await worker.request('guide.reapply.preview', { bot: '개발팀장' })
+  files.set(SOUL_PATH, OLD_MEMBER + '주인이 더한 줄\n')
+  const [refused] = await worker.request('guide.reapply.apply', { planId: plan.id })
+  assert.equal(refused.ok, false)
+  assert.match(refused.message, /SOUL.md가 바뀌었/)
+  assert.deepEqual(writes, [])
+
+  const { worker: w2, writes: writes2 } = await start([], CLI_ANSWERS, NO_STATE, null, DATA, OLD_MEMBER)
+  const none = await w2.request('guide.reapply.preview', { bot: '개발팀장' })
+  assert.equal(none.rows[0].status, 'skip')
+  assert.match(none.rows[0].reason, /guides\.json/)
+  await w2.request('guide.reapply.apply', { planId: none.id })
+  assert.deepEqual(writes2, [])
+})
+
 // ── 0.3.0 ─────────────────────────────────────────────────────
 
 const HOME1 = '/home/me/.orca/bots/bot-1'
