@@ -13,8 +13,6 @@ export type ChartBot = {
   name: string
   /** 이름 머리의 [ ] 안. 없으면 「기타」 */
   team: string
-  /** 이름의 ㅣ 뒤. 없으면 빈 글 */
-  position: string
   /** 시스템 설정의 컴퓨터 이름. 연결된 컴퓨터가 이름을 남기지 않았으면 Orca에 등록된 server 이름 */
   computer: string
   /** SOUL.md 제목 다음 첫 문단(bot list의 specialty) */
@@ -23,11 +21,9 @@ export type ChartBot = {
 /** offline은 연결되지 않아 봇을 뺀 컴퓨터 */
 export type Chart = { bots: ChartBot[]; offline: string[]; readAt: number }
 
-/** 「[1팀] 민재ㅣ개발」 → 팀 1팀, 직책 개발 */
-export function nameParts(name: string): { team: string; position: string } {
-  const team = /^\[([^\]]+)\]/.exec(name)?.[1].trim() ?? '기타'
-  const at = name.lastIndexOf('ㅣ')
-  return { team, position: at >= 0 ? name.slice(at + 1).trim() : '' }
+/** 「[개발팀] 민재ㅣMac Studio」 → 개발팀. 0.9.34부터 ㅣ 뒤는 컴퓨터라 직책으로 나누지 않는다 */
+export function teamOf(name: string): string {
+  return /^\[([^\]]+)\]/.exec(name)?.[1].trim() ?? '기타'
 }
 
 /** here는 이 컴퓨터의 시스템 설정 이름, remote는 연결된 컴퓨터마다 그 보드가 남긴 사용량 기록(name이 시스템 설정 이름) */
@@ -47,6 +43,6 @@ export async function readChart(
     offline: offline.map(shown),
     bots: bots
       .filter((b) => !b.server || !offline.includes(b.server.name))
-      .map((b) => ({ id: b.id, name: b.name, ...nameParts(b.name), computer: b.server ? shown(b.server.name) : here, role: b.specialty ?? '' }))
+      .map((b) => ({ id: b.id, name: b.name, team: teamOf(b.name), computer: b.server ? shown(b.server.name) : here, role: b.specialty ?? '' }))
   }
 }

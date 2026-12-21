@@ -1,13 +1,13 @@
 import { assert, test } from 'orca/testing'
-import { nameParts, readChart } from './orgchart'
+import { readChart, teamOf } from './orgchart'
 
-test('조직도 이름: [팀] 이름ㅣ직책을 팀과 직책으로 나눔', () => {
-  assert.deepEqual(nameParts('[1팀] 민재ㅣ개발'), { team: '1팀', position: '개발' })
-  assert.deepEqual(nameParts('[총괄] 똘똘이ㅣ팀장'), { team: '총괄', position: '팀장' })
+test('조직도 이름: [팀] 머리로 팀을 정하고 ㅣ 뒤(컴퓨터)는 보지 않음', () => {
+  assert.equal(teamOf('[개발팀] 민재ㅣMac Studio'), '개발팀')
+  assert.equal(teamOf('[운영팀] 똘똘이ㅣ팀장'), '운영팀')
 })
 
-test('조직도 이름: 팀 머리가 없으면 기타, ㅣ가 없으면 직책은 빈 글', () => {
-  assert.deepEqual(nameParts('쭈비서'), { team: '기타', position: '' })
+test('조직도 이름: 팀 머리가 없으면 기타', () => {
+  assert.equal(teamOf('쭈비서'), '기타')
 })
 
 test('조직도 자료: 연결되지 않은 컴퓨터의 봇은 빼고, 컴퓨터는 시스템 설정 이름을 쓰되 남기지 않은 컴퓨터는 server 이름을 씀', async () => {
