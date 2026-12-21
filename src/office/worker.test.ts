@@ -822,7 +822,6 @@ test('0.9.0 복구: 두 봇이 같은 대상을 고르거나 새 봇 이름이 �
 const KEY = 'me.board'
 const SELF_A = '0123456789abcdef'
 const SELF_B = 'fedcba9876543210'
-const GUIDES_PATH = `${DATA.dir}/guides.json`
 const NUMBERS = { warn5h: 80, warnWeekly: 90, workerLimit: 0 }
 const B_STATE: GuideState = {
   at: NOW - 60_000,

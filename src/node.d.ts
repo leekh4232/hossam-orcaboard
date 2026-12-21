@@ -101,7 +101,7 @@ declare const process: {
   env: Record<string, string | undefined>
 }
 declare module 'node:crypto' {
-  export function randomBytes(size: number): { toString(encoding: 'base64url'): string }
+  export function randomBytes(size: number): { toString(encoding: 'base64url' | 'hex'): string }
   export function createHash(algorithm: 'sha256'): {
     update(data: string, encoding: 'utf8'): { digest(encoding: 'hex'): string }
     update(data: Uint8Array): { digest(encoding: 'hex'): string }
