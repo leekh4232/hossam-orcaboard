@@ -1,4 +1,5 @@
 // 0.9.30 조직 탭 「조직도」. 총괄 → 팀 → 직책 → 직원을 선으로 잇는다. 읽기만 한다. 0.9.31부터 시스템 기본 웹 브라우저로 열린다.
+// 0.9.32 처음 읽는 동안 화면 가운데 도는 고리를 보이고, 역할은 문장마다 나눈 블릿으로 짧게 보인다.
 // 밝기는 org.css가 브라우저의 색 설정(prefers-color-scheme)으로 정한다.
 // 직원 자료는 org.chart(지금 연결된 컴퓨터의 봇 목록), 진행 중인 작업은 흐름 보기와 같은 board.read로 읽는다.
 // @ts-check
@@ -78,6 +79,21 @@ function drawAvatar(bot) {
   return node
 }
 
+/** 역할 한 줄에 보일 글자 수와 보일 줄 수. 넘치면 줄이고 「…」를 붙인다 */
+const ROLE_CHARS = 40
+const ROLE_LINES = 4
+
+/** SOUL.md 첫 문단을 블릿 줄로 나눈다. 문장 끝(. ! ? 。)과 「~며」·「하고」·「맡고」·「이고」 뒤에서 끊고,
+    줄 끝 마침표는 뺀다(개조식). 요약하지 않고 원문을 자르기만 한다 @param {string} role */
+function roleLines(role) {
+  return role
+    .split(/(?<=[.!?。])\s+|(?<=며|하고|맡고|이고)\s+/)
+    .map((line) => line.trim().replace(/[.。]$/, ''))
+    .filter(Boolean)
+    .slice(0, ROLE_LINES)
+    .map((line) => ([...line].length > ROLE_CHARS ? `${[...line].slice(0, ROLE_CHARS).join('').trimEnd()}…` : line))
+}
+
 /** 펼치고 접은 상태를 기억하는 상자 @param {Set<string>} memory @param {boolean} openByDefault @param {string} key @param {string} className @param {Node} summary @param {Node} body */
 function fold(memory, openByDefault, key, className, summary, body) {
   const details = /** @type {HTMLDetailsElement} */ (el('details', className, summary, body))
@@ -87,6 +103,15 @@ function fold(memory, openByDefault, key, className, summary, body) {
     else memory.add(key)
   })
   return details
+}
+
+/** 역할 블릿. 줄이거나 뺀 글은 마우스를 올리면 전부 보인다 @param {string} role */
+function roleList(role) {
+  const lines = roleLines(role)
+  if (!lines.length) return el('p', 'role none', '적힌 역할 없음')
+  const list = el('ul', 'role', ...lines.map((line) => el('li', '', line)))
+  list.title = role
+  return list
 }
 
 /** @param {ChartBot} bot @param {OpenTask[]} tasks */
@@ -108,7 +133,7 @@ function drawCard(bot, tasks, lead = false) {
     el('header', '', drawAvatar(bot), el('div', '', el('h3', '', bot.name), el('p', 'where', bot.computer))),
     // 역할과 주요 담당 업무는 모두 SOUL.md 첫 문단(specialty)이라 한 번만 보인다
     el('h4', '', '역할·주요 담당 업무'),
-    el('p', 'role', bot.role || '적힌 역할 없음'),
+    roleList(bot.role),
     fold(opened, false, bot.id, 'more', el('summary', '', '진행 중인 작업 ', el('span', '', `${tasks.length}건`)), list)
   )
 }
@@ -190,7 +215,7 @@ async function read() {
   if (b.status === 'fulfilled') board = b.value
   else problems.push(`작업을 읽지 못했습니다${board ? `. ${clock(board.readAt)}의 내용입니다` : ''}. (${b.reason?.message ?? b.reason})`)
   get('problem').textContent = problems.join(' ')
-  if (!chart) get('meta').textContent = ''
+  get('loading').hidden = true
   if (chart) void avatars.load(chart.bots.map((bot) => bot.id)).then((changed) => changed && draw())
   reading = false
   draw()
