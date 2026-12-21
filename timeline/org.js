@@ -1,5 +1,5 @@
 // 0.9.30 조직 탭 「조직도」. 총괄 → 팀 → 직책 → 직원을 선으로 잇는다. 읽기만 한다.
-// 직원 자료는 org.chart(봇 목록·이 컴퓨터 봇의 SOUL.md), 진행 중인 작업은 흐름 보기와 같은 board.read로 읽는다.
+// 직원 자료는 org.chart(지금 연결된 컴퓨터의 봇 목록), 진행 중인 작업은 흐름 보기와 같은 board.read로 읽는다.
 // @ts-check
 import { connect, request } from './api.js'
 import { avatarStore, AVATAR_EVERY_MS, clock, stepPercent } from '../panel/format.js'
@@ -90,12 +90,6 @@ function fold(memory, openByDefault, key, className, summary, body) {
 
 /** @param {ChartBot} bot @param {OpenTask[]} tasks */
 function drawCard(bot, tasks, lead = false) {
-  const duties =
-    bot.duties === null
-      ? el('p', 'muted small', '다른 컴퓨터 봇이라 SOUL.md를 읽을 수 없습니다. 그 컴퓨터의 OrcaBoard에서 보세요.')
-      : bot.duties.length
-        ? el('ul', 'duty', ...bot.duties.map((d) => el('li', '', d)))
-        : el('p', 'muted small', 'SOUL.md에서 담당 업무 목록을 찾지 못했습니다.')
   const list = tasks.length
     ? el(
         'ul',
@@ -111,9 +105,10 @@ function drawCard(bot, tasks, lead = false) {
     'article',
     lead ? 'card lead' : 'card',
     el('header', '', drawAvatar(bot), el('div', '', el('h3', '', bot.name), el('p', 'where', bot.computer))),
-    el('h4', '', '역할'),
+    // 역할과 주요 담당 업무는 모두 SOUL.md 첫 문단(specialty)이라 한 번만 보인다
+    el('h4', '', '역할·주요 담당 업무'),
     el('p', 'role', bot.role || '적힌 역할 없음'),
-    fold(opened, false, bot.id, 'more', el('summary', '', '담당 업무와 진행 중인 작업 ', el('span', '', `${tasks.length}건`)), el('div', '', el('h4', '', '주요 담당 업무'), duties, el('h4', '', '진행 중인 작업'), list))
+    fold(opened, false, bot.id, 'more', el('summary', '', '진행 중인 작업 ', el('span', '', `${tasks.length}건`)), list)
   )
 }
 
@@ -128,21 +123,19 @@ function drawNode(key, kind, title, bots, work, inside) {
   return el('li', 't', fold(closed, true, key, '', el('summary', `node ${kind}`, title, el('span', '', countText(bots, work))), inside))
 }
 
-/** @param {Map<string, ChartBot[]>} groups */
-const byKey = (groups) => [...groups.entries()].sort(([a], [b]) => a.localeCompare(b, 'ko'))
-/** @param {ChartBot[]} bots @param {(b: ChartBot) => string} key */
+/** 열쇠마다 묶은 봇. 열쇠와 묶음 안의 이름 모두 가나다순 @param {ChartBot[]} bots @param {(b: ChartBot) => string} key */
 function groupBy(bots, key) {
   /** @type {Map<string, ChartBot[]>} */
   const groups = new Map()
   for (const b of [...bots].sort((x, y) => x.name.localeCompare(y.name, 'ko'))) groups.set(key(b), [...(groups.get(key(b)) ?? []), b])
-  return groups
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b, 'ko'))
 }
 
 function draw() {
   if (!chart) return
   const work = tasksByBot()
   const leads = chart.bots.filter((b) => b.team === LEAD)
-  const teams = byKey(groupBy(chart.bots.filter((b) => b.team !== LEAD), (b) => b.team))
+  const teams = groupBy(chart.bots.filter((b) => b.team !== LEAD), (b) => b.team)
   const all = chart.bots.flatMap((b) => work.get(b.id) ?? [])
   const words = all.map((task) => stateOf(task).word)
   const parts = [leads.length ? `총괄 ${leads.length}` : '', ...teams.map(([team, bots]) => `${team} ${bots.length}`)].filter(Boolean)
@@ -159,10 +152,10 @@ function draw() {
     drawNode(
       `team:${team}`,
       'team',
-      `${team} · ${bots[0].computer}`,
+      `${team} · ${[...new Set(bots.map((b) => b.computer))].join(', ')}`,
       bots,
       work,
-      el('ul', 't', ...byKey(groupBy(bots, (b) => b.position || '직책 없음')).map(([position, people]) =>
+      el('ul', 't', ...groupBy(bots, (b) => b.position || '직책 없음').map(([position, people]) =>
         drawNode(`pos:${team}:${position}`, 'pos', position, people, work, el('div', 'stack', ...people.map((b) => drawCard(b, work.get(b.id) ?? []))))
       ))
     )
@@ -171,12 +164,10 @@ function draw() {
   get('tree').replaceChildren(el('ul', 't', el('li', 't', top, teamNodes.length ? el('ul', 't', ...teamNodes) : null)))
   get('tree').hidden = false
 
-  const offline = board?.offline?.map((c) => c.name) ?? []
   get('meta').replaceChildren(
     el('span', '', `기준 시각 ${clock(board?.readAt ?? chart.readAt)}`),
-    el('span', '', '4팀 제외'),
     board ? null : el('span', '', '작업을 아직 읽지 못함'),
-    offline.length ? el('span', '', `연결 안 된 컴퓨터(${offline.join(', ')})의 작업은 빠짐`) : null
+    chart.offline.length ? el('span', '', `연결 안 된 컴퓨터(${chart.offline.join(', ')})의 봇은 뺌`) : null
   )
 }
 

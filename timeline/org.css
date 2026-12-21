@@ -197,13 +197,6 @@ details:not([open]) > .node::before {
 .small {
   font-size: 0.9em;
 }
-ul.duty {
-  margin: 0;
-  padding-left: 1.15em;
-}
-ul.duty li {
-  list-style: disc;
-}
 ul.list {
   list-style: none;
   padding: 0;

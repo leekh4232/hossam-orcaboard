@@ -379,7 +379,7 @@ declare module 'orca' {
     'flow.open': { input: null; output: null }
     /** 0.9.30 조직 탭 「조직도」. 팀·직책·직원을 선으로 이은 화면을 내장 브라우저 탭에 연다. 이미 연 탭이 있으면 앞으로 보인다 */
     'orgchart.open': { input: null; output: null }
-    /** 0.9.30 조직도가 읽는 직원 자료(src/orgchart.ts). 4팀은 뺀다 */
+    /** 0.9.30 조직도가 읽는 직원 자료(src/orgchart.ts). 연결되지 않은 컴퓨터의 봇은 뺀다 */
     'org.chart': { input: null; output: import('./orgchart').Chart }
     /** 워커 줄을 누름. 그 워커의 작업 공간(살아 있는 터미널 워커면 그 터미널)을 Orca에 띄운다. 실패하면 까닭을 던진다 */
     'worker.open': { input: { id: string; worker: string }; output: null }

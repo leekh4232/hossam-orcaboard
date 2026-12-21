@@ -329,7 +329,7 @@ export function activateAll(
     // 흐름 보기 상세의 「채팅」 단추. 패널의 chat.open과 같다. 대화로 옮겨 가며 멈추지 않게 signal을 넘기지 않는다
     'chat.open': (input) => chatOpen(idOf(input).id),
     // 0.9.30 조직도가 읽는 직원 자료. 열린 항목은 board.read로 따로 읽는다
-    'org.chart': (_input, signal) => readChart(runOrca, BOTS_DIR, Date.now(), signal),
+    'org.chart': (_input, signal) => readChart(runOrca, Date.now(), signal),
     // 0.9.0 대시보드 오른쪽 위 이름·버전과 업데이트 상태
     'app.info': () => updater.info(),
     'update.check': () => updater.check(true)
