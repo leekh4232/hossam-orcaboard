@@ -192,8 +192,9 @@ function draw() {
 
   get('meta').replaceChildren(
     el('span', '', `기준 시각 ${clock(board?.readAt ?? chart.readAt)}`),
-    board ? null : el('span', '', '작업을 아직 읽지 못함'),
-    chart.offline.length ? el('span', '', `연결 안 된 컴퓨터(${chart.offline.join(', ')})의 봇은 뺌`) : null,
+    // replaceChildren은 null을 「null」 글자로 넣어 빈 글자로 둔다
+    board ? '' : el('span', '', '작업을 아직 읽지 못함'),
+    chart.offline.length ? el('span', '', `연결 안 된 컴퓨터(${chart.offline.join(', ')})의 봇은 뺌`) : '',
     el('span', '', '팀 상자를 누르면 접히고 펼쳐짐')
   )
 }

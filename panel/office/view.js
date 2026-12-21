@@ -1,5 +1,9 @@
 // 패널이 쓰는 순수 계산. DOM을 만지지 않아 단위 시험으로 확인한다.
 import { stepPercent } from '../format.js'
+// 타입 표기만 한다. 패널이 워커에서 받는 자료(src/office/protocol.ts)는 그대로 넘겨받아 any로 둔다
+/** @typedef {{ value: string, label: string }} Option */
+/** @typedef {Option & { current: boolean }} Choice */
+/** @typedef {{ model: string, effort: string, guide: string, soul: string, forget: string[], add: string, lost?: string }} Edit */
 
 export const KEEP = '__keep__'
 
@@ -20,25 +24,35 @@ export const GUIDES = [
 export const STATUS_LABEL = { new: '새로 만듦', changed: '바뀜', same: '같음', manual: '손으로 해야 함' }
 
 /** 아바타 대신 보일 이름 첫 글자 */
+/** @param {unknown} name */
 export const initial = (name) => [...String(name ?? '')][0] ?? '?'
 
+/** @param {string | null | undefined} v */
 export const orNull = (v) => (v && v !== KEEP ? v : null)
 
-/** 모델 고르기: 맨 앞은 「바꾸지 않음」 */
+/**
+ * 모델 고르기: 맨 앞은 「바꾸지 않음」
+ * @param {any} catalog @param {string | null} agent @param {string} keepLabel @returns {Option[]}
+ */
 export function modelOptions(catalog, agent, keepLabel) {
   const list = (agent && catalog?.agents?.[agent]?.models) || []
-  return [{ value: KEEP, label: keepLabel }, ...list.map((m) => ({ value: m.id, label: `${m.label}${m.isDefault ? ' (기본)' : ''}` }))]
+  return [{ value: KEEP, label: keepLabel }, ...list.map((/** @type {any} */ m) => ({ value: m.id, label: `${m.label}${m.isDefault ? ' (기본)' : ''}` }))]
 }
 
-/** 강도 고르기: 모델을 골랐으면 그 모델이 받는 강도만 */
+/**
+ * 강도 고르기: 모델을 골랐으면 그 모델이 받는 강도만
+ * @param {any} catalog @param {string | null} agent @param {string | null} model @param {string} keepLabel @returns {Option[]}
+ */
 export function effortOptions(catalog, agent, model, keepLabel) {
+  /** @type {any[]} */
   const list = (agent && catalog?.agents?.[agent]?.models) || []
   const picked = list.find((m) => m.id === model)
+  /** @type {string[]} */
   const efforts = picked ? picked.efforts : [...new Set(list.flatMap((m) => m.efforts))]
   return [{ value: KEEP, label: keepLabel }, ...efforts.map((e) => ({ value: e, label: e }))]
 }
 
-/** 카드 아래 한 줄: AI와 모델·강도. null은 Orca 기본값 */
+/** 카드 아래 한 줄: AI와 모델·강도. null은 Orca 기본값 @param {{ agent: string, model: string | null, effort: string | null }} bot */
 export function modelLine(bot) {
   return `${bot.agent} · ${bot.model ?? 'Orca 기본값'} / ${bot.effort ?? '기본'}`
 }
@@ -46,21 +60,31 @@ export function modelLine(bot) {
 // ── 0.5.0 봇 상세의 드롭다운 세 개 ──────────────────────────
 // 「그대로」 항목이 없다. 지금 값이 기본 선택이고 목록에서 ✓로 보인다. ''는 Orca 기본값
 
-/** 목록에 지금 값이 없으면 맨 앞에 넣고, 지금 값에 current 표시 */
+/**
+ * 목록에 지금 값이 없으면 맨 앞에 넣고, 지금 값에 current 표시
+ * @param {Option[]} list @param {string} current @param {(value: string) => string} label @returns {Choice[]}
+ */
 function withCurrent(list, current, label) {
   const out = list.some((o) => o.value === current) ? list : [{ value: current, label: label(current) }, ...list]
   return out.map((o) => ({ ...o, current: o.value === current }))
 }
 
+/** @param {any} catalog @param {string | null} agent @param {string | null} current */
 export function modelChoices(catalog, agent, current) {
-  const list = ((agent && catalog?.agents?.[agent]?.models) || []).map((m) => ({ value: m.id, label: `${m.label}${m.isDefault ? ' (기본)' : ''}` }))
+  const list = ((agent && catalog?.agents?.[agent]?.models) || []).map((/** @type {any} */ m) => ({ value: m.id, label: `${m.label}${m.isDefault ? ' (기본)' : ''}` }))
   return withCurrent(list, current ?? '', (v) => (v ? v : 'Orca 기본값'))
 }
 
-/** 고른 모델이 받는 강도. 지금 값은 고른 모델이 지금 모델일 때만 ✓ */
+/**
+ * 고른 모델이 받는 강도. 지금 값은 고른 모델이 지금 모델일 때만 ✓
+ * @param {any} catalog @param {string | null} agent @param {string | null} model @param {string | null} current @param {string | null} currentModel
+ * @returns {Choice[]}
+ */
 export function effortChoices(catalog, agent, model, current, currentModel) {
+  /** @type {any[]} */
   const models = (agent && catalog?.agents?.[agent]?.models) || []
   const picked = models.find((m) => m.id === model)
+  /** @type {string[]} */
   const efforts = picked ? picked.efforts : [...new Set(models.flatMap((m) => m.efforts))]
   const list = efforts.map((e) => ({ value: e, label: e }))
   if ((model ?? '') !== (currentModel ?? '')) return list.map((o) => ({ ...o, current: false }))
@@ -68,8 +92,10 @@ export function effortChoices(catalog, agent, model, current, currentModel) {
 }
 
 /** 옛 지침 구간(SOUL.md에서 읽기만 함)의 이름. 고를 수는 없고 지금 값일 때만 보임 */
+/** @type {Record<string, string>} */
 const OLD_GUIDES = { 비서실장: '총괄 팀장 지침(옛 문안)', 팀장: '팀장 지침(옛 문안)' }
 
+/** @param {string | null} current */
 export function guideChoices(current) {
   const list = [
     { value: '총괄 팀장', label: '총괄 팀장 지침' },
@@ -84,8 +110,9 @@ export function guideChoices(current) {
 const BLOCK_STARTS = ['<!-- 사무실 지침 시작 -->', '<!-- HOM 지침 시작 -->']
 const BLOCK_ENDS = ['<!-- 사무실 지침 끝 -->', '<!-- HOM 지침 끝 -->']
 
-/** 표시 목록 가운데 글에 든 것 하나의 자리. 모두 합쳐 정확히 한 번이 아니면 null */
+/** 표시 목록 가운데 글에 든 것 하나의 자리. 모두 합쳐 정확히 한 번이 아니면 null @param {string} text @param {string[]} marks */
 function onlyMark(text, marks) {
+  /** @type {{ at: number, len: number }[]} */
   const found = []
   for (const m of marks) for (let at = text.indexOf(m); at >= 0; at = text.indexOf(m, at + 1)) found.push({ at, len: m.length })
   return found.length === 1 ? found[0] : null
@@ -94,6 +121,7 @@ function onlyMark(text, marks) {
 /**
  * SOUL.md를 구간 앞 · 사무실 지침 구간 · 구간 뒤로 나눔. 구간은 봇 상세에서 읽기만 한다.
  * 표시가 없거나 깨졌으면(시작·끝이 하나씩이 아님) block은 ''이고 글 전체가 before
+ * @param {string} text
  */
 export function splitSoul(text) {
   const s = onlyMark(text, BLOCK_STARTS)
@@ -104,16 +132,17 @@ export function splitSoul(text) {
 }
 
 /** MEMORY.md의 줄(빈 줄 빼고, 줄 전체 글). 지우기는 이 글을 그대로 bot memory forget --fact에 넘김 */
+/** @param {string | null | undefined} memory @returns {string[]} */
 export function memoryLines(memory) {
   return (memory ?? '').split('\n').map((l) => l.replace(/\r$/, '')).filter((l) => l.trim() !== '')
 }
 
-/** 더할 줄 칸의 글 → 줄 목록 */
+/** 더할 줄 칸의 글 → 줄 목록 @param {string} text */
 function addLines(text) {
   return text.split('\n').map((l) => l.trim()).filter((l) => l !== '')
 }
 
-/** 저장 요청: 지금 값과 다른 것만 보냄. 해시는 화면에 띄운 파일의 것(그 뒤 밖에서 바뀌었으면 워커가 쓰지 않음) */
+/** 저장 요청: 지금 값과 다른 것만 보냄. 해시는 화면에 띄운 파일의 것(그 뒤 밖에서 바뀌었으면 워커가 쓰지 않음) @param {any} detail @param {Edit} edit */
 export function saveRequest(detail, edit) {
   const guideNow = detail.guide === null ? 'none' : detail.guide
   const modelChanged = edit.model !== (detail.model ?? '')
@@ -134,12 +163,12 @@ export function saveRequest(detail, edit) {
 
 // ── 0.6.0 봇 상세의 하단 저장 줄 ────────────────────────────
 
-/** 상세에서 편집 칸 값. forget = 지울 MEMORY.md 줄, add = 더할 줄 칸의 글 */
+/** 상세에서 편집 칸 값. forget = 지울 MEMORY.md 줄, add = 더할 줄 칸의 글 @param {any} detail @returns {Edit} */
 export function editOf(detail) {
   return { model: detail.model ?? '', effort: detail.effort ?? '', guide: detail.guide === null ? 'none' : detail.guide, soul: detail.soul, forget: [], add: '' }
 }
 
-/** 저장 줄에 보일 바뀐 항목. 보내는 것과 같은 기준(saveRequest) */
+/** 저장 줄에 보일 바뀐 항목. 보내는 것과 같은 기준(saveRequest) @param {any} detail @param {Edit} edit */
 export function changedLabels(detail, edit) {
   const req = saveRequest(detail, edit)
   const out = []
@@ -155,6 +184,7 @@ export function changedLabels(detail, edit) {
  * 저장 뒤 편집 값: 워커가 돌려준 저장 뒤 상세가 기준(성공한 것은 새 값, 실패한 것은 저장 전 값).
  * SOUL.md 쓰기가 실패하면 지침은 되돌리되 손으로 쓴 글은 남겨 다시 저장할 수 있게 함.
  * 밖에서 바뀐 파일(result.changed)은 새로 읽은 글을 보이고, 주인이 고친 SOUL.md 글은 lost에 따로 남김
+ * @param {Edit} edit @param {{ detail: any, failed: string[], changed?: string[] }} result @returns {Edit}
  */
 export function afterSave(edit, result) {
   if (!result.detail) return edit
@@ -174,11 +204,13 @@ export function afterSave(edit, result) {
 /**
  * 패널이 닫혀도(사이드바 탭을 바꿈) 저장하지 않은 편집을 남기는 초안. 띄운 파일의 해시를 함께 둔다.
  * 다시 열었을 때 파일이 그대로면 편집을 되살리고, 밖에서 바뀌었으면 고친 SOUL.md 글만 lost로 남긴다
+ * @param {any} detail @param {Edit} edit
  */
 export function draftOf(detail, edit) {
   return { bot: detail.name, soulHash: detail.soulHash, memoryHash: detail.memoryHash, edit }
 }
 
+/** @param {any} detail @param {any} draft @returns {{ edit: Edit, note: string }} */
 export function restoreDraft(detail, draft) {
   const fresh = editOf(detail)
   if (!draft || draft.bot !== detail.name || !draft.edit) return { edit: fresh, note: '' }
@@ -188,19 +220,19 @@ export function restoreDraft(detail, draft) {
   return { edit: fresh, note: '저장하지 않은 편집이 있었지만 그 뒤 파일이 밖에서 바뀌어 새로 읽은 글을 띄웠습니다.' }
 }
 
-/** 봇 목록 카드에도 저장 뒤 값을 바로 넣음 */
+/** 봇 목록 카드에도 저장 뒤 값을 바로 넣음 @param {any[]} bots @param {any} detail */
 export function patchBots(bots, detail) {
   return bots.map((b) => (b.name === detail.name ? { ...b, model: detail.model, effort: detail.effort, purpose: detail.purpose } : b))
 }
 
-/** 프로젝트 둘째 줄: 경로 · 종류 · 마지막 사용 */
+/** 프로젝트 둘째 줄: 경로 · 종류 · 마지막 사용 @param {any} row @param {number} now */
 export function projectMeta(row, now) {
   const kind = row.kind === 'folder' ? '폴더' : 'git'
   const used = row.lastUsedAt ? agoText(now - row.lastUsedAt) : '쓴 적 없음'
   return `${row.home || row.path} · ${kind} · ${used}`
 }
 
-/** 프로젝트 첫 줄의 상태 표시 */
+/** 프로젝트 첫 줄의 상태 표시 @param {any} row */
 export function projectTags(row) {
   const tags = []
   if (row.hidden) tags.push('숨김')
@@ -210,6 +242,7 @@ export function projectTags(row) {
   return tags
 }
 
+/** @param {number} ms */
 export function agoText(ms) {
   const m = Math.max(0, Math.floor(ms / 60_000))
   if (m < 60) return `${m}분 전`
@@ -218,42 +251,44 @@ export function agoText(ms) {
   return `${Math.floor(h / 24)}일 전`
 }
 
+/** @param {string} role */
 export const roleText = (role) => (role === '그 밖' ? '봇' : role === '팀장' ? '팀장(옛 지침)' : role)
 
-/** 프로젝트 줄의 상태 칸 */
+/** 프로젝트 줄의 상태 칸 @param {any} row */
 export function projectState(row) {
   return `${row.hidden ? '숨김' : '보임'}${row.candidate ? ` · ${Math.floor(row.idleHours)}시간 안 씀` : ''}`
 }
 
-/** 프로젝트 줄의 「못 하는 까닭」 */
+/** 프로젝트 줄의 「못 하는 까닭」 @param {any} row */
 export function projectGuard(row) {
   if (row.protections.length > 0) return row.protections.join(', ')
   if (row.unregisterBlocks.length > 0) return `삭제 불가: ${row.unregisterBlocks.join(', ')}`
   return ''
 }
 
-/** 결과 목록이 모두 성공인지와 보일 줄 */
+/** 결과 목록이 모두 성공인지와 보일 줄 @param {any} list */
 export function resultLines(list) {
   const items = Array.isArray(list) ? list : [list]
   return { ok: items.every((o) => o.ok), lines: items.map((o) => `${o.name}: ${o.message}`) }
 }
 
-/** 내보내기 미리보기 요약 */
+/** 내보내기 미리보기 요약 @param {any} plan */
 export function exportSummary(plan) {
   const kb = Math.round(plan.bytes / 1024)
   return `봇 ${plan.bots} · 자동화 ${plan.automations} · 프로젝트 ${plan.projects} · 플러그인 ${plan.plugins} · 도구 ${plan.tools} · 파일 ${plan.files}개(${kb}KB)`
 }
 
-/** 체크 목록 토글 */
+/** 체크 목록 토글 @param {string[]} list @param {string} key @param {boolean} on */
 export function toggle(list, key, on) {
   return on ? [...new Set([...list, key])] : list.filter((k) => k !== key)
 }
 
+/** @param {unknown} error */
 export function errorText(error) {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** 일하는 워커 계기판의 글과 넘침 여부. 기준 0은 제한 없음(0.8.6)이라 수만 적는다 */
+/** 일하는 워커 계기판의 글과 넘침 여부. 기준 0은 제한 없음(0.8.6)이라 수만 적는다 @param {number} workers @param {number} limit */
 export function workerCount(workers, limit) {
   if (!(limit > 0)) return { text: `${workers}개`, warn: false }
   return { text: `${workers}개 / 기준 ${limit}개`, warn: workers > limit }
@@ -274,9 +309,10 @@ export const ORG_SORTS = [
 ]
 
 /** 0.9.4까지 저장된 값. 팀순·이름순·직책순은 이름 오름차순, 작업 상태순은 작업 상태 오름차순 */
+/** @type {Record<string, string>} */
 const OLD_SORTS = { team: 'name-asc', name: 'name-asc', role: 'name-asc', status: 'load-asc' }
 
-/** 고른 적이 없거나 기존 순서(given)·모르는 값이면 이름 ↑ */
+/** 고른 적이 없거나 기존 순서(given)·모르는 값이면 이름 ↑ @param {string} value */
 export const orgSortOf = (value) => OLD_SORTS[value] ?? (ORG_SORTS.some((s) => s.value === value) ? value : 'name-asc')
 
 /** 작업 상태. 이 순서로 놓는다 */
@@ -304,11 +340,12 @@ export function botStates(board, bots) {
     for (const b of bots) states.set(b.id, 'unknown')
     return states
   }
-  const rank = (value) => BOT_STATES.findIndex((s) => s.value === value)
+  const rank = (/** @type {string} */ value) => BOT_STATES.findIndex((s) => s.value === value)
   const found = new Map()
-  const mark = (id, value) => {
+  const mark = (/** @type {string | null | undefined} */ id, /** @type {string} */ value) => {
     if (id && (!found.has(id) || rank(value) < rank(found.get(id)))) found.set(id, value)
   }
+  /** @type {Record<string, string>} */
   const BY_STATUS = { in_progress: 'working', needs_you: 'asking', waiting: 'waiting', planned: 'planned' }
   // 0.9.6 「답했음」으로 내린 답 대기 항목은 봇이 처리 중인 일로 본다
   // 대표 카드는 묶인 실행 항목마다 그 봇의 상태로 센다. 닫힌 대표 항목(closed)의 봇은 그 카드로 세지 않는다
@@ -334,7 +371,7 @@ export function botStates(board, bots) {
 export function unfold(open) {
   return (open ?? []).flatMap((task) => {
     if (task.rep) return []
-    const members = (task.members ?? []).filter((member) => member.closedAt === null).map((member) => member.task)
+    const members = (task.members ?? []).filter((/** @type {any} */ member) => member.closedAt === null).map((/** @type {any} */ member) => member.task)
     if (!members.length && !(task.members ?? []).length) return [task]
     const own = task.closed ? [] : [{ ...task, status: task.ownStatus ?? task.status, workers: task.workers }]
     return [...own, ...members]
@@ -366,17 +403,17 @@ export function botLoads(board, bots) {
   for (const task of unfold(board.open)) {
     const id = task.labels?.botId
     if (!id) continue
-    if ((task.workers ?? []).some((w) => w.outcome === 'running')) working.add(id)
+    if ((task.workers ?? []).some((/** @type {any} */ w) => w.outcome === 'running')) working.add(id)
     if (task.status === 'in_progress') going.add(id)
   }
   for (const b of bots.filter(readOn(board))) loads.set(b.id, working.has(b.id) ? 'busy' : going.has(b.id) ? 'normal' : 'idle')
   return loads
 }
 
-/** 작업 현황이 그 봇의 컴퓨터를 읽었는지. 연결되지 않은(offline) 컴퓨터의 봇은 거짓 */
+/** 작업 현황이 그 봇의 컴퓨터를 읽었는지. 연결되지 않은(offline) 컴퓨터의 봇은 거짓 @param {any} board */
 function readOn(board) {
-  const offline = new Set((board.offline ?? []).map((o) => o.name))
-  return (b) => !(b.computer && offline.has(b.computer))
+  const offline = new Set((board.offline ?? []).map((/** @type {any} */ o) => o.name))
+  return (/** @type {{ computer?: string | null }} */ b) => !(b.computer && offline.has(b.computer))
 }
 
 /**
@@ -406,11 +443,11 @@ export function botWork(board, bots) {
  */
 export function sortBots(bots, sort, loads = new Map()) {
   sort = orgSortOf(sort)
-  const byName = (a, b) => a.name.localeCompare(b.name, 'ko') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  const byName = (/** @type {T} */ a, /** @type {T} */ b) => a.name.localeCompare(b.name, 'ko') || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   if (sort === 'name-asc') return [...bots].sort(byName)
   if (sort === 'name-desc') return [...bots].sort((a, b) => byName(b, a))
   const down = sort === 'load-desc'
-  const rank = (b) => {
+  const rank = (/** @type {T} */ b) => {
     const at = BOT_LOADS.findIndex((s) => s.value === loads.get(b.id))
     if (at < 0) return Infinity
     return down ? BOT_LOADS.length - 1 - at : at

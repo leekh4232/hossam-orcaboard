@@ -720,7 +720,7 @@ function flowButton() {
  * @param {string} group @param {HTMLElement[]} cards
  */
 function foldAllButton(group, cards) {
-  const ids = cards.flatMap((card) => [...card.querySelectorAll('.fold')].map((button) => button.dataset.task ?? ''))
+  const ids = cards.flatMap((card) => Array.from(/** @type {NodeListOf<HTMLElement>} */ (card.querySelectorAll('.fold')), (button) => button.dataset.task ?? ''))
   if (!ids.length) return null
   const anyOpen = ids.some((id) => !cardsClosed.has(id))
   const button = el('button', 'open-button fold-all', anyOpen ? '모두 접기' : '모두 펼치기')
