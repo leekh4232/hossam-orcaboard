@@ -240,15 +240,6 @@ details:not([open]) > .node::before {
   margin: 0;
   font-weight: 600;
 }
-/* 0.9.32 역할은 점이 보이는 블릿. 줄이 많아도 짧게 보이도록 org.js의 roleLines가 나눈다 */
-.card ul.role {
-  padding-left: 18px;
-  list-style: disc;
-}
-.card ul.role li {
-  list-style: disc;
-  margin: 1px 0;
-}
 .role.none {
   color: var(--mut);
 }

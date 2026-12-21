@@ -79,19 +79,21 @@ function drawAvatar(bot) {
   return node
 }
 
-/** 역할 한 줄에 보일 글자 수와 보일 줄 수. 넘치면 줄이고 「…」를 붙인다 */
+/** 역할 한 줄에 보일 글자 수. 넘치면 줄이고 「…」를 붙인다 */
 const ROLE_CHARS = 40
-const ROLE_LINES = 4
 
-/** SOUL.md 첫 문단을 블릿 줄로 나눈다. 문장 끝(. ! ? 。)과 「~며」·「하고」·「맡고」·「이고」 뒤에서 끊고,
-    줄 끝 마침표는 뺀다(개조식). 요약하지 않고 원문을 자르기만 한다 @param {string} role */
-function roleLines(role) {
-  return role
-    .split(/(?<=[.!?。])\s+|(?<=며|하고|맡고|이고)\s+/)
-    .map((line) => line.trim().replace(/[.。]$/, ''))
-    .filter(Boolean)
-    .slice(0, ROLE_LINES)
-    .map((line) => ([...line].length > ROLE_CHARS ? `${[...line].slice(0, ROLE_CHARS).join('').trimEnd()}…` : line))
+/** SOUL.md 첫 문단을 짧은 명사형 한 줄로 줄인다. 첫 문장의 첫 마디(「며」·「하고」·「맡고」·「이고」 뒤 공백 앞)만 남기고,
+    흔한 끝맺음만 명사형으로 바꾼다: 「을/를 ~하며·하고·합니다·함·한다」→「 ~」, 「을/를 맡으며·맡고·맡습니다·맡음·맡는다」→「 담당」,
+    「이며·이고·입니다」→「」. 바꿀 수 없는 모양이면 첫 마디를 그대로 둔다. 요약하지 않고 원문을 자르기만 한다 @param {string} role */
+function roleLine(role) {
+  const line = role
+    .trim()
+    .split(/(?<=[.!?。])\s|(?<=며|하고|맡고|이고)\s/)[0]
+    .replace(/[.!?。]$/, '')
+    .replace(/(?:을|를)?\s+맡(?:으며|고|습니다|음|는다)$/, ' 담당')
+    .replace(/(?:을|를)?(\s*\S+?)(?:하며|하고|합니다|함|한다)$/, '$1')
+    .replace(/(?:이며|이고|입니다)$/, '')
+  return [...line].length > ROLE_CHARS ? `${[...line].slice(0, ROLE_CHARS).join('').trimEnd()}…` : line
 }
 
 /** 펼치고 접은 상태를 기억하는 상자 @param {Set<string>} memory @param {boolean} openByDefault @param {string} key @param {string} className @param {Node} summary @param {Node} body */
@@ -105,13 +107,13 @@ function fold(memory, openByDefault, key, className, summary, body) {
   return details
 }
 
-/** 역할 블릿. 줄이거나 뺀 글은 마우스를 올리면 전부 보인다 @param {string} role */
-function roleList(role) {
-  const lines = roleLines(role)
-  if (!lines.length) return el('p', 'role none', '적힌 역할 없음')
-  const list = el('ul', 'role', ...lines.map((line) => el('li', '', line)))
-  list.title = role
-  return list
+/** 역할 한 줄. 줄이거나 뺀 글은 마우스를 올리면 전부 보인다 @param {string} role */
+function roleText(role) {
+  const line = roleLine(role)
+  if (!line) return el('p', 'role none', '적힌 역할 없음')
+  const text = el('p', 'role', line)
+  text.title = role
+  return text
 }
 
 /** @param {ChartBot} bot @param {OpenTask[]} tasks */
@@ -133,7 +135,7 @@ function drawCard(bot, tasks, lead = false) {
     el('header', '', drawAvatar(bot), el('div', '', el('h3', '', bot.name), el('p', 'where', bot.computer))),
     // 역할과 주요 담당 업무는 모두 SOUL.md 첫 문단(specialty)이라 한 번만 보인다
     el('h4', '', '역할·주요 담당 업무'),
-    roleList(bot.role),
+    roleText(bot.role),
     fold(opened, false, bot.id, 'more', el('summary', '', '진행 중인 작업 ', el('span', '', `${tasks.length}건`)), list)
   )
 }
