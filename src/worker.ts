@@ -331,6 +331,8 @@ export function activateAll(
     'board.read': (_input, signal) => readMarked(Date.now(), signal),
     // 흐름 보기 상세의 「채팅」 단추. 패널의 chat.open과 같다. 대화로 옮겨 가며 멈추지 않게 signal을 넘기지 않는다
     'chat.open': (input) => chatOpen(idOf(input).id),
+    // 0.9.39 흐름 보기 상세의 「대시보드」 단추. 패널의 task.open과 같다
+    'task.open': (input) => taskOpen(idOf(input).id),
     // 0.9.30 조직도가 읽는 직원 자료. 열린 항목은 board.read로 따로 읽는다
     'org.chart': (_input, signal) => readChart(runOrca, Date.now(), { here: systemComputerName, remote: remoteUsage }, signal),
     // 0.9.0 대시보드 오른쪽 위 이름·버전과 업데이트 상태
@@ -352,7 +354,7 @@ export function activateAll(
   }
 
   // worker는 카드의 워커 줄에서 고른 워커. 대시보드가 그 막대를 강조한다
-  orca.panels.handle('task.open', async ({ id, worker }) => {
+  async function taskOpen(id: string, worker?: unknown) {
     await finder.check(id)
     const focus = typeof worker === 'string' ? worker : undefined
     const live = dashboard
@@ -371,20 +373,28 @@ export function activateAll(
     // 탭을 열며 사이드바가 다른 화면으로 넘어가도 작업 현황에 머물게 한다(0.8.2)
     await openBoard()
     return null
+  }
+  orca.panels.handle('task.open', async ({ id, worker }) => taskOpen(id, worker))
+  // 0.9.39 페어링된 서버. 답에는 접속 주소도 있으므로 이름만 넘긴다
+  orca.panels.handle('servers.read', async () => {
+    const { environments } = (await runOrca(['environment', 'list'])) as { environments: { name: string }[] }
+    return environments.map(({ name }) => computerName(name))
   })
   // 「남은 작업」 옆 「흐름 보기」. 여는 방식은 대시보드와 같다: 지금 보는 작업 공간에 열린 탭이 있으면 앞으로 보이고 다시 읽게 한다.
-  orca.panels.handle('flow.open', async () => {
+  // 0.9.39 서버 대시보드는 같은 탭에서 그 컴퓨터(computer)의 작업만 보인다.
+  orca.panels.handle('flow.open', async (input) => {
+    const computer = input?.computer
     const live = dashboard
     if (live?.flow && live.server.clients() > 0) {
       if (await showBrowserTab(runOrca, live.flow).catch(() => false)) {
-        live.server.reread()
+        live.server.reread(computer)
         await openBoard()
         return null
       }
       await runOrca(['tab', 'close', '--page', live.flow.page]).catch(() => undefined)
     }
     const current = dashboard ?? (dashboard = await startServer())
-    current.flow = await openBrowserTab(runOrca, current.server.flowUrl())
+    current.flow = await openBrowserTab(runOrca, current.server.flowUrl(computer))
     await openBoard()
     return null
   })

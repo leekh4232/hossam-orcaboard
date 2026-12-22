@@ -42,16 +42,16 @@ export type Dashboard = {
   /** 작업 하나를 보여 주는 주소. 토큰이 들어 있어 다른 곳에 남기지 않는다 */
   /** worker는 카드의 워커 줄에서 고른 워커. 대시보드가 그 막대를 강조한다 */
   url(id: string, worker?: string): string
-  /** 「남은 작업」 전체의 흐름 보기 주소. 토큰이 들어 있다 */
-  flowUrl(): string
+  /** 「남은 작업」 전체의 흐름 보기 주소. 토큰이 들어 있다. computer를 주면 그 컴퓨터의 작업만 보인다(0.9.39) */
+  flowUrl(computer?: string): string
   /** 0.9.30 조직 탭 「조직도」 주소. 토큰이 들어 있다 */
   orgUrl(): string
   /** 지금 열려 있는 대시보드 페이지 수 */
   clients(): number
   /** 열린 페이지에 보여 줄 작업을 바꾸라고 알린다 */
   show(id: string, worker?: string): void
-  /** 열린 흐름 보기에 지금 다시 읽으라고 알린다 */
-  reread(): void
+  /** 열린 흐름 보기에 보일 컴퓨터(없으면 모든 봇)를 알리고 지금 다시 읽게 한다 */
+  reread(computer?: string): void
   close(): void
   /** 서버가 꺼지면 풀린다 */
   closed: Promise<void>
@@ -170,14 +170,14 @@ export async function startDashboard({
 
   return {
     url: (id, worker) => `${base}timeline/index.html?id=${encodeURIComponent(id)}${worker ? `&worker=${encodeURIComponent(worker)}` : ''}`,
-    flowUrl: () => `${base}timeline/flow.html`,
+    flowUrl: (computer) => `${base}timeline/flow.html${computer ? `?computer=${encodeURIComponent(computer)}` : ''}`,
     orgUrl: () => `${base}timeline/org.html`,
     clients: () => streams.size,
     show(id, worker) {
       for (const res of streams) res.write(`event: show\ndata: ${JSON.stringify(worker ? { id, worker } : { id })}\n\n`)
     },
-    reread() {
-      for (const res of streams) res.write('event: reread\ndata: {}\n\n')
+    reread(computer) {
+      for (const res of streams) res.write(`event: reread\ndata: ${JSON.stringify({ computer })}\n\n`)
     },
     close,
     closed

@@ -6,7 +6,7 @@ const base = new URL('../', location.href)
 
 /**
  * 패널의 orca.plugin.request와 같은 자료를 서버에 묻는다
- * @template {'avatar.read' | 'task.read' | 'task.usage' | 'board.read' | 'chat.open' | 'org.chart' | 'app.info' | 'update.check'} K
+ * @template {'avatar.read' | 'task.read' | 'task.usage' | 'board.read' | 'chat.open' | 'task.open' | 'org.chart' | 'app.info' | 'update.check'} K
  * @param {K} name @param {import('orca').PluginRequests[K]['input']} input
  * @returns {Promise<import('orca').PluginRequests[K]['output']>}
  */
@@ -24,12 +24,12 @@ export async function request(name, input) {
 /**
  * 서버와 계속 열어 두는 연결. 이 연결이 모두 끊기고 10초가 지나면 서버가 꺼진다(탭을 닫은 것으로 봄).
  * 숨겨진 탭에서는 타이머가 느려지지만 연결은 그대로 열려 있다
- * reread는 흐름 보기의 단추를 다시 눌렀다는 알림이다
- * @param {{ show?: (id: string, worker: string) => void, reread?: () => void, lost: (lost: boolean) => void }} on
+ * reread는 흐름 보기나 서버 대시보드의 단추를 다시 눌렀다는 알림이다. computer가 없으면 모든 봇
+ * @param {{ show?: (id: string, worker: string) => void, reread?: (computer: string) => void, lost: (lost: boolean) => void }} on
  */
 export function connect({ show = () => undefined, reread = () => undefined, lost }) {
   const events = new EventSource(new URL('events', base))
-  events.addEventListener('reread', () => reread())
+  events.addEventListener('reread', (event) => reread(JSON.parse(/** @type {MessageEvent} */ (event).data).computer ?? ''))
   events.addEventListener('show', (event) => {
     const { id, worker } = JSON.parse(/** @type {MessageEvent} */ (event).data)
     show(id, worker ?? '')

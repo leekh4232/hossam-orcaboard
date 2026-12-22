@@ -1,10 +1,12 @@
 // 「남은 작업」 전체를 선행 순서의 열로 놓은 흐름 보기. 읽기만 하고, 모든 봇의 남은 작업을 보드와 같은 자료로 그린다.
 // 카드를 누르면 그 카드를 고르고(0.8.6), 이어진 선행·후속과 그 사이 선만 밝게 두고 고른 카드를 제자리에서 펼친다.
-// 이 화면에서 다른 화면을 여는 것은 상세의 「채팅」 단추뿐이다.
+// 이 화면에서 다른 화면을 여는 것은 상세의 「대시보드」·「채팅」 단추뿐이다.
+// 0.9.39 주소에 computer가 있으면 그 컴퓨터 봇의 작업만 보인다(작업 현황의 「서버 대시보드」).
 // @ts-check
 import { connect, request } from './api.js'
 import { avatarStore, AVATAR_EVERY_MS, cardPress, clock, colorOf, columnTitle, duration, flowColumns, flowLinked, nowText, workerLines } from '../panel/format.js'
 import { aiName } from '../panel/usage.js'
+import { unfold } from '../panel/office/view.js'
 /** @typedef {import('../src/protocol').Board} Board */
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').Avatar} Avatar */
@@ -25,8 +27,19 @@ let reading = false
 let timer
 /** 고른 작업. 다시 읽어도 남고, 목록에서 사라지면 푼다 @type {string | null} */
 let selected = null
-/** 「채팅」 단추를 누른 작업과 보일 글. 실패하면 까닭을 적는다 @type {{ id: string, text: string, busy: boolean } | null} */
-let chat = null
+/** @typedef {'chat' | 'task'} Opens 「채팅」, 「대시보드」 */
+/** 상세의 단추를 누른 작업과 보일 글. 실패하면 까닭을 적는다 @type {{ id: string, what: Opens, text: string, busy: boolean } | null} */
+let opened = null
+/** 이 컴퓨터의 작업만 보인다. 빈 글이면 모든 봇 */
+let computer = new URL(location.href).searchParams.get('computer') ?? ''
+
+/** 화면에 놓을 작업 @param {Board} from @returns {OpenTask[]} */
+function shownTasks(from) {
+  // 이 컴퓨터의 대표 카드에 묶인 그 서버의 실행 항목도 보이게 대표 카드를 펼쳐서 거른다
+  if (computer) return unfold(from.open).filter((task) => task.ai.computer === computer)
+  // 대표 카드에 묶인 실행 항목이 답을 기다려 따로 나온 카드(rep)는 대표 카드로 이미 세므로 뺀다
+  return from.open.filter((task) => !task.rep)
+}
 
 /**
  * 작업에서 온 글은 글자로만 넣는다(innerHTML을 쓰지 않음).
@@ -119,7 +132,7 @@ function part(title, ...body) {
 const STEP_MARK = { done: '끝남', now: '하는 중', left: '남음' }
 
 /**
- * 고른 카드 아래로 펼치는 상세. 단계, 지금 하는 일, 기다리는 것, 워커, 「채팅」 단추 순이고 값이 없는 줄과 구역은 뺀다
+ * 고른 카드 아래로 펼치는 상세. 단계, 지금 하는 일, 기다리는 것, 워커, 「대시보드」·「채팅」 단추 순이고 값이 없는 줄과 구역은 뺀다
  * @param {OpenTask} task
  */
 function drawDetail(task) {
@@ -170,55 +183,67 @@ function drawDetail(task) {
     part('단계', steps),
     facts.length ? el('ul', 'facts', ...facts) : null,
     part(`워커 ${task.workers.length}`, workers),
-    drawChat(task)
+    drawActions(task)
   )
 }
 
-/** 맡은 봇의 대화를 여는 단추. 패널 카드처럼 이 컴퓨터에서 열 수 있는 작업에만 둔다 @param {OpenTask} task */
-function drawChat(task) {
-  if (cardPress(undefined, task.chatAt) !== 'chat') return null
-  const mine = chat?.id === task.id ? chat : null
-  const button = el('button', 'chat', mine?.busy ? '여는 중' : '채팅')
-  button.setAttribute('type', 'button')
-  button.dataset.action = 'chat'
-  if (mine?.busy) button.setAttribute('disabled', '')
-  return el('div', 'actions', button, mine && !mine.busy ? el('p', 'muted said', mine.text) : null)
+const OPENS = { chat: '채팅', task: '대시보드' }
+
+/** 작업의 타임라인과 맡은 봇의 대화를 여는 단추. 「채팅」은 패널 카드처럼 이 컴퓨터에서 열 수 있는 작업에만 둔다 @param {OpenTask} task */
+function drawActions(task) {
+  const mine = opened?.id === task.id ? opened : null
+  /** @param {Opens} what */
+  const button = (what) => {
+    const busy = mine?.busy && mine.what === what
+    const node = el('button', 'open', busy ? '여는 중' : OPENS[what])
+    node.setAttribute('type', 'button')
+    node.dataset.action = what
+    if (mine?.busy) node.setAttribute('disabled', '')
+    return node
+  }
+  return el(
+    'div',
+    'actions',
+    button('task'),
+    cardPress(undefined, task.chatAt) === 'chat' ? button('chat') : null,
+    mine && !mine.busy ? el('p', 'muted said', mine.text) : null
+  )
 }
 
-/** @param {string} id */
-async function openChat(id) {
-  if (chat?.busy) return
-  chat = { id, text: '', busy: true }
+/** @param {string} id @param {Opens} what */
+async function open(id, what) {
+  if (opened?.busy) return
+  opened = { id, what, text: '', busy: true }
   draw()
-  /** @type {{ id: string, text: string, busy: boolean }} */
+  /** @type {NonNullable<typeof opened>} */
   let result
   try {
-    await request('chat.open', { id })
-    result = { id, text: '채팅을 열었습니다.', busy: false }
+    await request(`${what}.open`, { id })
+    result = { id, what, text: `${OPENS[what]} 화면을 열었습니다.`, busy: false }
     setTimeout(() => {
-      if (chat !== result) return
-      chat = null
+      if (opened !== result) return
+      opened = null
       draw()
     }, 5000)
   } catch (error) {
-    result = { id, text: `채팅을 열지 못했습니다. (${/** @type {Error} */ (error).message})`, busy: false }
+    result = { id, what, text: `${OPENS[what]} 화면을 열지 못했습니다. (${/** @type {Error} */ (error).message})`, busy: false }
   }
-  chat = result
+  opened = result
   draw()
 }
 
 function draw() {
   if (!board) return
-  // 대표 카드에 묶인 실행 항목이 답을 기다려 따로 나온 카드(rep)는 대표 카드로 이미 세므로 뺀다
-  const tasks = board.open.filter((task) => !task.rep)
+  const tasks = shownTasks(board)
   const { columns, links } = flowColumns(tasks)
   // 고른 작업이 목록에서 사라졌으면 고름을 푼다.
   if (selected && !tasks.some(({ id }) => id === selected)) selected = null
   const lit = selected ? flowLinked(links, selected) : null
-  get('meta').textContent = `모든 봇의 남은 작업 ${tasks.length}개 · ${clock(board.readAt)} 기준`
+  get('meta').textContent = `${computer || '모든 봇'}의 남은 작업 ${tasks.length}개 · ${clock(board.readAt)} 기준`
   main.hidden = false
   if (!columns.length) {
-    main.replaceChildren(el('p', 'muted empty', '남은 작업이 없습니다'))
+    const away = board.offline.some(({ name }) => name === computer)
+    main.replaceChildren(el('p', 'muted empty', away ? `${computer} 연결이 끊겨 작업을 읽지 못했습니다` : '남은 작업이 없습니다'))
     return
   }
   const left = main.scrollLeft
@@ -246,9 +271,10 @@ function choose(id) {
 
 document.addEventListener('click', (event) => {
   const target = event.target instanceof Element ? event.target : null
-  if (target?.closest('button[data-action="chat"]')) {
-    const id = /** @type {HTMLElement | null} */ (target.closest('.card'))?.dataset.id
-    if (id) void openChat(id)
+  const button = /** @type {HTMLElement | null} */ (target?.closest('button[data-action]') ?? null)
+  if (button) {
+    const id = /** @type {HTMLElement | null} */ (button.closest('.card'))?.dataset.id
+    if (id) void open(id, /** @type {Opens} */ (button.dataset.action))
     return
   }
   // 글자를 끌어 선택한 것은 누른 것으로 치지 않는다.
@@ -327,8 +353,14 @@ dark.addEventListener('change', paint)
 paint()
 
 connect({
-  // 패널에서 「흐름 보기」를 다시 누르면 바로 다시 읽는다.
-  reread() {
+  // 패널에서 「흐름 보기」나 서버 단추를 다시 누르면 보일 컴퓨터를 바꾸고 바로 다시 읽는다. 새로고침해도 남게 주소도 바꾼다.
+  reread(next) {
+    computer = next
+    const url = new URL(location.href)
+    if (next) url.searchParams.set('computer', next)
+    else url.searchParams.delete('computer')
+    history.replaceState(null, '', url)
+    draw()
     if (Date.now() - lastRead > 1000) void read()
   },
   lost(lost) {
@@ -340,6 +372,6 @@ document.addEventListener('visibilitychange', schedule)
 addEventListener('resize', () => {
   const row = main.querySelector('.columns')
   const wires = row?.querySelector('.wires')
-  if (row instanceof HTMLElement && wires instanceof SVGSVGElement && board) drawWires(row, wires, flowColumns(board.open.filter((task) => !task.rep)).links)
+  if (row instanceof HTMLElement && wires instanceof SVGSVGElement && board) drawWires(row, wires, flowColumns(shownTasks(board)).links)
 })
 void read()
