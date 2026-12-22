@@ -14,7 +14,7 @@ import { findAssets, openUrl, runOrca } from './cli'
 import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { createFinder } from './find'
 import { startDashboard, type Api, type Dashboard } from './server'
-import { findPluginKey, openBrowserTab, showBrowserTab, type BrowserTab } from './tab'
+import { findPluginKey } from './tab'
 import { createUsageReader } from './usage'
 import { askAccount, selectAccount, switchWarnOf, targetsOf } from './accounts'
 import { askGuide } from './remoteguide'
@@ -340,39 +340,20 @@ export function activateAll(
     'update.check': () => updater.check(true)
   }
 
-  // 대시보드는 Orca 내장 브라우저 탭에 연다. 서버는 탭이 닫히면(연결이 모두 끊기고 10초 뒤) 스스로 꺼진다.
-  // 흐름 보기(flow)도 같은 서버로 따로 탭을 열고, 조직도(0.9.31)는 같은 서버를 시스템 기본 웹 브라우저로 연다. 모두 닫히면 서버가 꺼진다.
-  let dashboard: { server: Dashboard; tab: BrowserTab | null; flow: BrowserTab | null } | null = null
-  async function startServer() {
+  // 0.9.39 대시보드·흐름 보기·조직도를 모두 시스템 기본 웹 브라우저로 연다(주인 결정). 이미 연 창을 앞으로 가져올 길이 없어 누를 때마다 새로 연다.
+  // 브라우저는 한 서버에 동시에 여섯 연결까지만 열고 페이지마다 SSE 연결 하나를 계속 쓰므로, 페이지마다 서버를 따로 띄운다.
+  // 서버는 그 페이지가 닫히면(연결이 끊기고 10초 뒤) 스스로 꺼진다.
+  async function openPage(...page: Parameters<Dashboard['link']>) {
     const server = await startDashboard({ root: ROOT, api, awake: () => orca.storage.get('view'), log: orca.log })
-    const entry = { server, tab: null as BrowserTab | null, flow: null as BrowserTab | null }
-    void server.closed.then(() => {
-      if (dashboard === entry) dashboard = null
-      orca.log('대시보드 탭이 닫혀 서버를 끔')
-    })
-    return entry
+    void server.closed.then(() => orca.log('대시보드 탭이 닫혀 서버를 끔'))
+    await openUrl(server.link(...page))
+    return null
   }
 
   // worker는 카드의 워커 줄에서 고른 워커. 대시보드가 그 막대를 강조한다
   async function taskOpen(id: string, worker?: unknown) {
     await finder.check(id)
-    const focus = typeof worker === 'string' ? worker : undefined
-    const live = dashboard
-    if (live?.tab && live.server.clients() > 0) {
-      // 이미 열린 탭이 지금 보는 작업 공간에 있으면 그 탭을 앞으로 보이고 작업만 바꾼다.
-      if (await showBrowserTab(runOrca, live.tab).catch(() => false)) {
-        live.server.show(id, focus)
-        await openBoard()
-        return null
-      }
-      // 다른 작업 공간에 남은 옛 탭은 닫고 지금 보는 곳에 새로 연다.
-      await runOrca(['tab', 'close', '--page', live.tab.page]).catch(() => undefined)
-    }
-    const current = dashboard ?? (dashboard = await startServer())
-    current.tab = await openBrowserTab(runOrca, current.server.url(id, focus))
-    // 탭을 열며 사이드바가 다른 화면으로 넘어가도 작업 현황에 머물게 한다(0.8.2)
-    await openBoard()
-    return null
+    return openPage('index', { id, worker: typeof worker === 'string' ? worker : undefined })
   }
   orca.panels.handle('task.open', async ({ id, worker }) => taskOpen(id, worker))
   // 0.9.39 페어링된 서버. 답에는 접속 주소도 있으므로 이름만 넘긴다
@@ -380,31 +361,10 @@ export function activateAll(
     const { environments } = (await runOrca(['environment', 'list'])) as { environments: { name: string }[] }
     return environments.map(({ name }) => computerName(name))
   })
-  // 「남은 작업」 옆 「흐름 보기」. 여는 방식은 대시보드와 같다: 지금 보는 작업 공간에 열린 탭이 있으면 앞으로 보이고 다시 읽게 한다.
-  // 0.9.39 서버 대시보드는 같은 탭에서 그 컴퓨터(computer)의 작업만 보인다.
-  orca.panels.handle('flow.open', async (input) => {
-    const computer = input?.computer
-    const live = dashboard
-    if (live?.flow && live.server.clients() > 0) {
-      if (await showBrowserTab(runOrca, live.flow).catch(() => false)) {
-        live.server.reread(computer)
-        await openBoard()
-        return null
-      }
-      await runOrca(['tab', 'close', '--page', live.flow.page]).catch(() => undefined)
-    }
-    const current = dashboard ?? (dashboard = await startServer())
-    current.flow = await openBrowserTab(runOrca, current.server.flowUrl(computer))
-    await openBoard()
-    return null
-  })
-  // 0.9.31 조직 탭의 「조직도」는 시스템 기본 웹 브라우저로 연다(주인 결정). 이미 연 창을 앞으로 가져올 길이 없어 누를 때마다 새로 연다.
-  // 브라우저에서 닫으면 다른 페이지처럼 연결이 끊겨, 열린 대시보드·흐름 보기 탭이 없으면 10초 뒤 서버가 꺼진다
-  orca.panels.handle('orgchart.open', async () => {
-    const current = dashboard ?? (dashboard = await startServer())
-    await openUrl(current.server.orgUrl())
-    return null
-  })
+  // 「남은 작업」 옆 「흐름 보기」. computer가 있으면 서버 대시보드로, 그 컴퓨터의 작업만 보인다(0.9.39)
+  orca.panels.handle('flow.open', async (input) => openPage('flow', { computer: input?.computer }))
+  // 0.9.31 조직 탭의 「조직도」
+  orca.panels.handle('orgchart.open', async () => openPage('org'))
   // 「Hossam OrcaBoard 열기」는 열린 패널이 사무실 탭에 있어도 작업 현황 탭을 보인다.
   orca.commands.register('open', async () => {
     await orca.storage.set('tab', 'board')

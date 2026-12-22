@@ -90,7 +90,7 @@ let board = null
 let view = parseView(null)
 let wholeWeek = false
 /**
- * 대시보드(브라우저 탭), 맡은 봇의 대화(「채팅」 단추), 항목 카드나 항목 없는 대화(상자) 열기,
+ * 대시보드(기본 브라우저), 맡은 봇의 대화(「채팅」 단추), 항목 카드나 항목 없는 대화(상자) 열기,
  * 워커 줄의 워커 열기(worker)와 그 워커를 강조한 대시보드(timeline에 worker를 붙임), 「남은 작업」 옆의 흐름 보기(flow)
  * 다른 컴퓨터 봇의 답 대기 항목을 이 컴퓨터의 Orca에 열기(answer, 0.9.2)
  * @typedef {'timeline' | 'chat' | 'worker' | 'flow' | 'answer'} Action
@@ -98,9 +98,9 @@ let wholeWeek = false
 /** 열었을 때 보일 글. 이미 보고 있던 화면이면 달라지는 것이 없어 글로 알린다 @param {string} id @param {Action} action */
 const openedText = (id, action) =>
   action === 'timeline'
-    ? '대시보드를 열었습니다'
+    ? '기본 브라우저에 대시보드를 열었습니다'
     : action === 'flow'
-      ? '흐름 보기를 열었습니다'
+      ? '기본 브라우저에 흐름 보기를 열었습니다'
       : action === 'worker'
       ? '워커의 작업 공간을 열었습니다'
       : action === 'answer'
@@ -740,7 +740,7 @@ function drawServers() {
   const buttons = servers.map((name) => {
     const id = `server:${name}`
     const button = openButton(id, `${name}의 남은 작업`, 'flow', name)
-    button.addEventListener('click', () => void open(id, 'flow', `${name} 대시보드를 열었습니다`, name))
+    button.addEventListener('click', () => void open(id, 'flow', `기본 브라우저에 ${name} 대시보드를 열었습니다`, name))
     return button
   })
   redraw(box, [
