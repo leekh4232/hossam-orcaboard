@@ -257,13 +257,14 @@ export function sameAccount(a, b) {
  * - from: 이메일도 원본 id도 모르는 계정이면 받은 컴퓨터(이메일 자리에 적음). 0.9.20 시스템 기본 계정이면 null(「시스템 기본 · 메일 모름」으로 적음)
  * - recalled: 0.9.20 칸의 메일이 모두 다른 컴퓨터가 전에 보낸 값(recalledAt)이면 「전에 받은 값 · N분 전」. 아니면 빈 글
  * - meters가 비었으면 reason에 값이 없는 까닭을 적는다
+ * - unread: 0.9.39 사용량을 새로 읽지 못한 칸이면 접힌 머리에 적을 상태 글, 읽은 칸이면 빈 글(unreadText)
  * @typedef {{
  *   key: string, agent: string, name: string, email: string | null, from: string | null, plan: string | null, system: boolean,
  *   account: AiAccount,
  *   used: { computer: string, here: boolean, old: boolean }[],
  *   machines: Machine[],
  *   local: { id: string, needsSignIn: boolean } | null,
- *   usage: AiAccount['usage'], meters: Meter[], note: string, recalled: string, old: boolean, reason: string,
+ *   usage: AiAccount['usage'], meters: Meter[], note: string, recalled: string, old: boolean, reason: string, unread: string,
  *   color: { light: string, dark: string }
  * }} AccountCard
  */
@@ -361,6 +362,19 @@ function machinesOf(group, remotes, read, now) {
   ]
 }
 
+/**
+ * 0.9.39 새로 읽지 못한 칸의 상태 글. 읽은 칸이면 빈 글.
+ * 값이 없음, 모든 기간의 풀리는 시각이 지남, Orca가 읽기에 실패해 옛 값만 있음, 그 컴퓨터가 끊겼거나 옛 값만 남김.
+ * 5분이 지났을 뿐인 값은 읽은 것으로 본다(쓰지 않는 계정과 다른 컴퓨터의 값은 원래 드물게 새로 읽힌다)
+ * @param {AiAccount['usage']} usage @param {Meter[]} list @param {string} reason @param {boolean} stale @param {string} note
+ */
+function unreadText(usage, list, reason, stale, note) {
+  if (reason) return reason.split(' · ')[0]
+  // 한도 없는 추가 사용은 percent가 없어도 읽은 값이라, 기간이 있을 때만 본다
+  if (usage?.limits.some(({ window }) => window) && list.every(({ percent }) => percent === null)) return '새 값 기다리는 중'
+  return stale || usage?.failed ? note : ''
+}
+
 /** @param {Seen[]} group @param {RemoteUsage[]} remotes @param {boolean} read @param {number} now @returns {AccountCard} */
 function cardOf(group, remotes, read, now) {
   const first = group[0].account
@@ -371,6 +385,7 @@ function cardOf(group, remotes, read, now) {
   const list = usage ? meters(usage, now) : []
   const stale = best.remote !== null && best.remote.state !== 'ok'
   const age = usage ? ageText(usage, now) : ''
+  const note = stale && best.remote ? remoteNote(best.remote, now) : age
   const pick = pickOf(group.filter(({ from }) => from === null))
   const machines = machinesOf(group, remotes, read, now)
   const email = group.find(({ account }) => account.email)?.account.email ?? null
@@ -399,10 +414,11 @@ function cardOf(group, remotes, read, now) {
     local: pick?.account.id ? { id: pick.account.id, needsSignIn: pick.account.needsSignIn } : null,
     usage,
     meters: list,
-    note: stale && best.remote ? remoteNote(best.remote, now) : age,
+    note,
     recalled: !live && recalledAt ? recalledText(recalledAt, now) : '',
     old: stale || age !== '',
     reason,
+    unread: unreadText(usage, list, reason, stale, note),
     color: groupColor(first.agent, email ?? `@${group[0].from ?? ''}`)
   }
 }

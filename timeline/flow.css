@@ -247,15 +247,18 @@ body {
 .detail .workers .ok { --tone: var(--done); }
 .detail .workers .bad { --tone: var(--bad); }
 .detail .workers .off { --tone: var(--orca-muted-foreground); }
-.detail .chat {
+.detail .open {
   padding: 3px 10px;
   border: 1px solid var(--orca-border);
   border-radius: 6px;
   background: var(--orca-background);
   font-size: 12px;
 }
-.detail .chat:hover:not(:disabled) {
+.detail .open:hover:not(:disabled) {
   background: color-mix(in srgb, var(--orca-foreground) 8%, var(--orca-background));
+}
+.detail .open + .open {
+  margin-left: 6px;
 }
 .detail .said {
   margin: 4px 0 0;

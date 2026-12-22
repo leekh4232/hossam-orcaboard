@@ -116,6 +116,8 @@ const waitersClosed = new Set()
 const membersClosed = new Set()
 /** 0.9.25 제목 줄만 남기고 접은 카드. 기본은 펼침이고, 다시 그려도 접은 채로 둔다 @type {Set<string>} */
 const cardsClosed = new Set()
+/** 0.9.39 새로 읽지 못해 처음부터 접힌 계정 칸 가운데 누른 사람이 편 것 @type {Set<string>} */
+const unreadOpen = new Set()
 /** @typedef {{ id: string, text: string, failed: boolean }} Opened */
 /** 마지막으로 누른 결과 @type {Opened | null} */
 let opened = null
@@ -372,8 +374,13 @@ function foldButton(id, title, folded, redraw = draw) {
   button.dataset.focus = id
   button.addEventListener('click', (event) => {
     event.stopPropagation()
-    if (folded) cardsClosed.delete(id)
-    else cardsClosed.add(id)
+    if (folded) {
+      cardsClosed.delete(id)
+      unreadOpen.add(id)
+    } else {
+      cardsClosed.add(id)
+      unreadOpen.delete(id)
+    }
     redraw()
   })
   return button
@@ -712,6 +719,34 @@ function flowButton() {
   button.classList.add('flow-open')
   button.addEventListener('click', () => void open(FLOW, 'flow', openedText(FLOW, 'flow')))
   return button
+}
+
+/** 0.9.39 페어링된 서버의 화면 이름. 읽지 못하면 앞서 읽은 것을 둔다 @type {string[]} */
+let servers = []
+
+async function refreshServers() {
+  try {
+    servers = await orca.plugin.request('servers.read', null)
+    draw()
+  } catch {
+    // 서버 목록만 못 읽은 것이라 작업 현황은 그대로 보인다
+  }
+}
+
+/** 0.9.39 「서버 대시보드」 줄. 서버마다 단추 하나를 두고, 누르면 그 서버의 남은 작업만 흐름 보기 화면에 연다 */
+function drawServers() {
+  const box = get('servers', HTMLElement)
+  box.hidden = !servers.length
+  const buttons = servers.map((name) => {
+    const id = `server:${name}`
+    const button = openButton(id, `${name}의 남은 작업`, 'flow', name)
+    button.addEventListener('click', () => void open(id, 'flow', `${name} 대시보드를 열었습니다`, name))
+    return button
+  })
+  redraw(box, [
+    el('div', 'servers', el('h2', '', '서버 대시보드'), ...buttons),
+    ...servers.flatMap((name) => drawOpened(`server:${name}`) ?? [])
+  ])
 }
 
 /**
@@ -1093,6 +1128,7 @@ function draw(force = false) {
   ].join(' ')
 
   get('summary', HTMLElement).replaceChildren(...drawSummary(shown))
+  drawServers()
   // 답글 글 칸에 쓰는 동안은 카드 목록을 그대로 둔다(초점·커서·한글 조합이 끊기지 않게). 새 자료는 닫거나 보낸 뒤 그릴 때 나온다
   const active = document.activeElement
   if (!force && holdCards(active instanceof HTMLElement ? active.dataset : null, replyForms, sending)) return
@@ -1341,7 +1377,7 @@ function drawMachine(card, { computer, here, state, account, note, old, reachabl
  * @param {AccountCard} card @param {AccountCard[]} cards
  */
 function drawAccount(card, cards) {
-  const { key, email, from, plan, system, used, machines, meters: list, note, recalled, old, reason, color } = card
+  const { key, email, from, plan, system, used, machines, meters: list, note, recalled, old, reason, unread, color } = card
   // AI 이름은 섹션 머리글에 있으므로 칸 머리에는 계정만 적는다
   // 0.9.20 메일을 모르는 시스템 기본 계정은 컴퓨터 이름 대신 「시스템 기본 · 메일 모름」
   const name = email ?? from ?? (system ? '시스템 기본 · 메일 모름' : '이메일 모름')
@@ -1350,7 +1386,10 @@ function drawAccount(card, cards) {
   const chip = el('span', from ? 'account from' : 'account', email ? el('span', 'mail-mark', `${mailMark(email)} `) : null, label)
   chip.title = from ? `계정을 모르는 값: ${from}에서 받음` : label
   const fold = usageFoldKey(card.agent, key)
-  const folded = cardsClosed.has(fold)
+  // 0.9.39 새로 읽지 못한 칸은 펴기 전까지 접어 둔다. 확인 줄을 연 칸은 도중에 접지 않는다
+  const folded = unread && switching?.key !== key ? !unreadOpen.has(fold) : cardsClosed.has(fold)
+  // 접힌 머리에도 읽지 못했다는 상태를 적는다. note와 같은 글이면 한 번만
+  const notes = [...new Set([recalled, folded ? unread : '', note])].filter(Boolean).join(' · ')
   // 0.9.27 접으면 칸 머리만 그린다
   const rest = folded ? [] : [
     list.length ? el('ul', `meters${old ? ' old' : ''}`, ...list.map(drawMeter)) : el('p', 'reason muted', reason),
@@ -1364,7 +1403,7 @@ function drawAccount(card, cards) {
       'h4',
       '',
       el('span', 'ai-title', chip, system && email ? el('span', 'tag', '시스템 기본') : null),
-      recalled || note ? el('span', 'muted note', [recalled, note].filter(Boolean).join(' · ')) : null,
+      notes ? el('span', 'muted note', notes) : null,
       foldButton(fold, name, folded, drawUsage)
     ),
     ...rest
@@ -1502,6 +1541,7 @@ async function refresh() {
   const started = Date.now()
   clearTimeout(timer)
   void refreshUsage()
+  void refreshServers()
   refreshButton.textContent = '읽는 중'
   // disabled로 바꾸면 키보드 초점을 잃으므로 쓰지 않는다.
   refreshButton.setAttribute('aria-disabled', 'true')
@@ -1536,7 +1576,7 @@ async function refresh() {
 
 // ---------- 카드, 대화, 타임라인 열기 ----------
 
-/** @param {string} id @param {Action} action @param {string} text 열었을 때 보일 글 @param {string} [worker] 워커 줄에서 누른 워커 */
+/** @param {string} id @param {Action} action @param {string} text 열었을 때 보일 글 @param {string} [worker] 워커 줄에서 누른 워커. flow면 서버 단추의 서버 이름(0.9.39) */
 async function open(id, action, text, worker) {
   if (opening) return
   opening = { id, action, worker }
@@ -1546,7 +1586,7 @@ async function open(id, action, text, worker) {
   /** @type {Opened} */
   let result
   try {
-    if (action === 'flow') await orca.plugin.request('flow.open', null)
+    if (action === 'flow') await orca.plugin.request('flow.open', worker ? { computer: worker } : null)
     else if (action === 'timeline') await orca.plugin.request('task.open', worker ? { id, worker } : { id })
     else if (action === 'worker' && worker) await orca.plugin.request('worker.open', { id, worker })
     else if (action === 'answer') await orca.plugin.request('answer.open', { id })
