@@ -1,4 +1,4 @@
-// 대시보드를 Orca 내장 브라우저 탭에 띄우는 로컬 웹 서버. 대시보드를 열 때만 켜고, 탭이 닫히면 끈다.
+// 대시보드를 시스템 기본 브라우저에 띄우는 로컬 웹 서버. 대시보드를 열 때만 켜고, 탭이 닫히면 끈다.
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -32,33 +32,28 @@ const FILES: Record<string, string> = {
 const HEADERS = {
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'no-referrer',
+  // no-referrer면 브라우저에 따라 POST의 Origin이 null로 와서 아래 출처 확인에 걸린다
+  'Referrer-Policy': 'same-origin',
   // 봇 그림은 data: 주소로 온다.
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
 }
 const MAX_BODY = 64 * 1024
+const COOKIE = 'orcaboard'
 
 export type Dashboard = {
-  /** 작업 하나를 보여 주는 주소. 토큰이 들어 있어 다른 곳에 남기지 않는다 */
-  /** worker는 카드의 워커 줄에서 고른 워커. 대시보드가 그 막대를 강조한다 */
-  url(id: string, worker?: string): string
-  /** 「남은 작업」 전체의 흐름 보기 주소. 토큰이 들어 있다. computer를 주면 그 컴퓨터의 작업만 보인다(0.9.39) */
-  flowUrl(computer?: string): string
-  /** 0.9.30 조직 탭 「조직도」 주소. 토큰이 들어 있다 */
-  orgUrl(): string
+  /** 그 화면을 여는 한 번짜리 주소. 한 번 들어오면 못 쓰게 되고, 페이지 주소에는 토큰이 없다 */
+  link(file: 'index' | 'flow' | 'org', query?: Record<string, string | undefined>): string
   /** 지금 열려 있는 대시보드 페이지 수 */
   clients(): number
-  /** 열린 페이지에 보여 줄 작업을 바꾸라고 알린다 */
-  show(id: string, worker?: string): void
-  /** 열린 흐름 보기에 보일 컴퓨터(없으면 모든 봇)를 알리고 지금 다시 읽게 한다 */
-  reread(computer?: string): void
   close(): void
   /** 서버가 꺼지면 풀린다 */
   closed: Promise<void>
 }
 
 /**
- * 127.0.0.1의 빈 포트에 서버를 띄운다. 주소의 첫 경로가 실행마다 새로 만든 토큰이어야 하고, CORS 머리글은 보내지 않는다.
+ * 127.0.0.1의 빈 포트에 서버를 띄운다. CORS 머리글은 보내지 않는다.
+ * 0.9.39 브라우저 방문 기록에 접근 토큰이 남지 않게, 한 번만 쓰는 주소(link)로 들어오면 토큰을 쿠키로 주고 토큰 없는 주소로 보낸다.
+ * 쿠키는 포트를 가리지 않으므로 실행마다 다른 첫 경로(room, 비밀 아님)에 묶어 다른 로컬 서버로 가지 않게 한다.
  * 탭이 열려 있는지는 페이지가 열어 두는 SSE 연결로 안다. 숨겨진 탭은 타이머가 크게 느려져 주기 신호로는 열린 탭도 닫힌 것으로
  * 볼 수 있기 때문이다. 연결이 모두 끊기고 grace가 지나면 끈다(새로고침하면 잠깐 끊겼다가 다시 붙는다).
  * Orca는 한동안 요청이 없는 worker를 멈추므로, 서버가 켜져 있는 동안 awake를 주기적으로 부른다.
@@ -87,9 +82,13 @@ export async function startDashboard({
   log?: (text: string) => void
 }): Promise<Dashboard> {
   const token = randomBytes(32).toString('base64url')
+  const room = randomBytes(8).toString('hex')
+  /** 아직 쓰지 않은 한 번짜리 열쇠와 보낼 주소 */
+  const tickets = new Map<string, string>()
   const streams = new Set<ServerResponse>()
   let stopTimer: ReturnType<typeof setTimeout> | undefined
   let done = false
+  let origin = ''
   let finish: () => void = () => undefined
   const closed = new Promise<void>((resolve) => (finish = resolve))
 
@@ -104,7 +103,15 @@ export async function startDashboard({
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
     const [, first, ...rest] = path.split('/')
-    if (first !== token) return send(res, 403, 'text/plain; charset=utf-8', '')
+    const page = first === room && req.method === 'GET' && rest[0] === 'open' ? tickets.get(rest[1]) : undefined
+    if (page) {
+      tickets.delete(rest[1])
+      res.writeHead(302, { ...HEADERS, Location: page, 'Set-Cookie': `${COOKIE}=${token}; Path=/${room}/; HttpOnly; SameSite=Lax` })
+      return res.end()
+    }
+    const allowed = first === room && (req.headers.cookie ?? '').split('; ').includes(`${COOKIE}=${token}`)
+    // 다른 포트의 페이지도 같은 사이트로 쳐 쿠키가 붙으므로, 동작을 받는 POST는 이 서버의 페이지가 보낸 것만 받는다
+    if (!allowed || (req.method === 'POST' && req.headers.origin !== origin)) return send(res, 403, 'text/plain; charset=utf-8', '')
     const name = rest.join('/')
     if (req.method === 'GET' && name === 'events') return listen(res)
     if (req.method === 'GET' && FILES[name]) {
@@ -160,7 +167,7 @@ export async function startDashboard({
   })
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('대시보드 서버의 포트를 알 수 없습니다')
-  const base = `http://127.0.0.1:${address.port}/${token}/`
+  origin = `http://127.0.0.1:${address.port}`
 
   const pinger = setInterval(() => {
     for (const res of streams) res.write(': ping\n\n')
@@ -169,16 +176,13 @@ export async function startDashboard({
   stopTimer = setTimeout(close, firstWait)
 
   return {
-    url: (id, worker) => `${base}timeline/index.html?id=${encodeURIComponent(id)}${worker ? `&worker=${encodeURIComponent(worker)}` : ''}`,
-    flowUrl: (computer) => `${base}timeline/flow.html${computer ? `?computer=${encodeURIComponent(computer)}` : ''}`,
-    orgUrl: () => `${base}timeline/org.html`,
+    link(file, query = {}) {
+      const search = Object.entries(query).flatMap(([key, value]) => (value ? [`${key}=${encodeURIComponent(value)}`] : [])).join('&')
+      const ticket = randomBytes(32).toString('base64url')
+      tickets.set(ticket, `/${room}/timeline/${file}.html${search ? `?${search}` : ''}`)
+      return `${origin}/${room}/open/${ticket}`
+    },
     clients: () => streams.size,
-    show(id, worker) {
-      for (const res of streams) res.write(`event: show\ndata: ${JSON.stringify(worker ? { id, worker } : { id })}\n\n`)
-    },
-    reread(computer) {
-      for (const res of streams) res.write(`event: reread\ndata: ${JSON.stringify({ computer })}\n\n`)
-    },
     close,
     closed
   }

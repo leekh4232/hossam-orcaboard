@@ -31,7 +31,7 @@ let selected = null
 /** 상세의 단추를 누른 작업과 보일 글. 실패하면 까닭을 적는다 @type {{ id: string, what: Opens, text: string, busy: boolean } | null} */
 let opened = null
 /** 이 컴퓨터의 작업만 보인다. 빈 글이면 모든 봇 */
-let computer = new URL(location.href).searchParams.get('computer') ?? ''
+const computer = new URL(location.href).searchParams.get('computer') ?? ''
 
 /** 화면에 놓을 작업 @param {Board} from @returns {OpenTask[]} */
 function shownTasks(from) {
@@ -353,16 +353,6 @@ dark.addEventListener('change', paint)
 paint()
 
 connect({
-  // 패널에서 「흐름 보기」나 서버 단추를 다시 누르면 보일 컴퓨터를 바꾸고 바로 다시 읽는다. 새로고침해도 남게 주소도 바꾼다.
-  reread(next) {
-    computer = next
-    const url = new URL(location.href)
-    if (next) url.searchParams.set('computer', next)
-    else url.searchParams.delete('computer')
-    history.replaceState(null, '', url)
-    draw()
-    if (Date.now() - lastRead > 1000) void read()
-  },
   lost(lost) {
     get('lost').hidden = !lost
   }

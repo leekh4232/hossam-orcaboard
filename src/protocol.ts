@@ -375,9 +375,9 @@ declare module 'orca' {
     'task.read': { input: { id: string }; output: TaskDetail }
     /** 대화 기록 파일을 훑으므로 대시보드를 열 때와 누를 때만 부른다 */
     'task.usage': { input: { id: string }; output: Spending }
-    /** 작업의 대시보드를 Orca 내장 브라우저 탭에 연다. 이미 연 탭이 있으면 그 탭을 앞으로 보인다. 실패하면 까닭을 던진다 */
+    /** 작업의 대시보드를 시스템 기본 브라우저에 연다(0.9.39). 실패하면 까닭을 던진다 */
     'task.open': { input: { id: string; worker?: string }; output: null }
-    /** 「남은 작업」 옆 「흐름 보기」. 모든 봇의 남은 작업을 선행 순서의 열로 놓은 화면을 내장 브라우저 탭에 연다. 이미 연 탭이 있으면 앞으로 보인다. 0.9.39 computer를 주면 그 컴퓨터 봇의 작업만 보인다(서버 대시보드) */
+    /** 「남은 작업」 옆 「흐름 보기」. 모든 봇의 남은 작업을 선행 순서의 열로 놓은 화면을 시스템 기본 브라우저에 연다. 0.9.39 computer를 주면 그 컴퓨터 봇의 작업만 보인다(서버 대시보드) */
     'flow.open': { input: { computer: string } | null; output: null }
     /** 0.9.39 이 컴퓨터의 Orca에 페어링된 서버의 화면 이름. 주소와 페어링 값은 넘기지 않는다 */
     'servers.read': { input: null; output: string[] }

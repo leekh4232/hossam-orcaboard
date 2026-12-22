@@ -15,10 +15,21 @@ function start(more: { grace?: number; firstWait?: number } = {}) {
   return startDashboard({ root: ROOT, api, grace: 150, firstWait: 2000, awake: async () => null, ...more })
 }
 
+/** 브라우저처럼 한 번짜리 주소로 들어가 쿠키와 페이지 주소를 받는다 */
+async function enter(server: { link: (file: 'index', query: { id: string }) => string }, id = 'u1') {
+  const link = server.link('index', { id })
+  const answer = await fetch(link, { redirect: 'manual' })
+  const page = new URL(answer.headers.get('location') ?? '', link)
+  const cookie = (answer.headers.get('set-cookie') ?? '').split(';')[0]
+  const get = (path: string) => fetch(new URL(path, page), { headers: { cookie } })
+  const post = (path: string, origin = page.origin) => fetch(new URL(path, page), { method: 'POST', body: '{"id":"u1"}', headers: { cookie, origin } })
+  return { link, answer, page, cookie, get, post }
+}
+
 /** SSE 연결을 열고 받은 글을 모은다. close를 부르면 끊는다(탭을 닫음) */
-async function open(url: string) {
+async function open(url: URL, cookie: string) {
   const stop = new AbortController()
-  const response = await fetch(url, { signal: stop.signal })
+  const response = await fetch(url, { signal: stop.signal, headers: { cookie } })
   const reader = response.body!.getReader()
   const decoder = new TextDecoder()
   let text = ''
@@ -34,23 +45,27 @@ async function open(url: string) {
   return { response, text: () => text, close: () => (stop.abort(), reading) }
 }
 
-test('127.0.0.1의 빈 포트에 띄우고, 토큰이 든 주소로만 대시보드 파일과 자료를 준다', async () => {
+test('127.0.0.1의 빈 포트에 띄우고, 한 번짜리 주소로 들어온 브라우저에만 대시보드 파일과 자료를 준다', async () => {
   const server = await start()
   try {
-    const page = new URL(server.url('u 1'))
+    const { link, answer, page, cookie, get, post } = await enter(server, 'u 1')
+    assert.equal(answer.status, 302)
     assert.equal(page.hostname, '127.0.0.1')
     assert.equal(page.searchParams.get('id'), 'u 1')
-    const html = await fetch(page)
+    // 방문 기록에 남는 페이지 주소에는 토큰이 없고, 한 번 쓴 주소로는 다시 들어오지 못한다
+    assert.ok(!page.href.includes(cookie.split('=')[1]))
+    assert.equal((await fetch(link, { redirect: 'manual' })).status, 403)
+    const html = await get(page.href)
     assert.equal(html.status, 200)
     assert.match(html.headers.get('content-type') ?? '', /text\/html/)
     assert.match(await html.text(), /timeline\.js/)
     // 페이지가 상대 주소로 부르는 파일
-    for (const file of ['timeline.js', 'api.js', 'format.js', 'timeline.css', '../panel/format.js']) {
-      assert.equal((await fetch(new URL(file, page))).status, 200, file)
+    for (const file of ['timeline.js', 'api.js', 'format.js', 'timeline.css', 'flow.html', '../panel/format.js', '../panel/usage.js', '../panel/office/view.js']) {
+      assert.equal((await get(file)).status, 200, file)
     }
-    const read = await fetch(new URL('../api/task.read', page), { method: 'POST', body: '{"id":"u1"}' })
+    const read = await post('../api/task.read')
     assert.deepEqual(await read.json(), { ok: true, result: { asked: { id: 'u1' } } })
-    const failed = await fetch(new URL('../api/task.usage', page), { method: 'POST', body: '{"id":"u1"}' })
+    const failed = await post('../api/task.usage')
     assert.equal(failed.status, 500)
     assert.deepEqual(await failed.json(), { ok: false, error: '읽지 못함' })
     // CORS를 열지 않는다
@@ -60,26 +75,22 @@ test('127.0.0.1의 빈 포트에 띄우고, 토큰이 든 주소로만 대시보
   }
 })
 
-test('토큰이 없거나 틀린 요청, 내보내지 않는 파일과 요청은 거부한다', async () => {
+test('쿠키가 없거나 다른 페이지가 보낸 요청, 내보내지 않는 파일과 요청은 거부한다', async () => {
   const server = await start()
   try {
-    const page = new URL(server.url('u1'))
-    const root = `${page.origin}/`
-    const token = page.pathname.split('/')[1]
-    assert.ok(token.length >= 40)
-    assert.equal((await fetch(`${root}timeline/index.html`)).status, 403)
-    assert.equal((await fetch(`${root}x${token.slice(1)}/timeline/index.html`)).status, 403)
-    assert.equal((await fetch(`${root}${token}/events`.replace(token, 'nope'))).status, 403)
-    assert.equal((await fetch(`${root}nope/api/task.read`, { method: 'POST', body: '{}' })).status, 403)
-    assert.equal((await fetch(`${root}${token}/orca-plugin.json`)).status, 404)
-    assert.equal((await fetch(`${root}${token}/src/worker.ts`)).status, 404)
-    assert.equal((await fetch(`${root}${token}/timeline/../src/worker.ts`)).status, 404)
-    assert.equal((await fetch(`${root}${token}/api/task.open`, { method: 'POST', body: '{}' })).status, 404)
-    assert.equal((await fetch(`${root}${token}/api/toString`, { method: 'POST', body: '{}' })).status, 404)
-    assert.equal((await fetch(`${root}${token}/api/task.read`)).status, 404) // GET
+    const { page, cookie, get, post } = await enter(server)
+    assert.equal((await fetch(page)).status, 403)
+    assert.equal((await fetch(page, { headers: { cookie: 'orcaboard=nope' } })).status, 403)
+    assert.equal((await get('/nope/timeline/index.html')).status, 403)
+    assert.equal((await post('../api/task.read', 'http://127.0.0.1:1')).status, 403)
+    assert.equal((await get('../orca-plugin.json')).status, 404)
+    assert.equal((await get('../src/worker.ts')).status, 404)
+    assert.equal((await post('../api/task.open')).status, 404)
+    assert.equal((await post('../api/toString')).status, 404)
+    assert.equal((await get('../api/task.read')).status, 404)
     // 실행마다 토큰이 새로 생긴다
     const other = await start()
-    assert.notEqual(new URL(other.url('u1')).pathname.split('/')[1], token)
+    assert.notEqual((await enter(other)).cookie, cookie)
     other.close()
   } finally {
     server.close()
@@ -90,46 +101,36 @@ test('열린 연결이 모두 끊기고 유예가 지나면 서버를 끈다', a
   const server = await start()
   let closed = false
   void server.closed.then(() => (closed = true))
-  const events = new URL('../events', server.url('u1')).href
-  const tab = await open(events)
+  const { page, cookie, get } = await enter(server)
+  const events = new URL('../events', page)
+  const tab = await open(events, cookie)
   assert.equal(tab.response.status, 200)
   assert.match(tab.response.headers.get('content-type') ?? '', /text\/event-stream/)
   await sleep(30)
   assert.equal(server.clients(), 1)
-  // 다른 작업을 누르면 열린 탭에 알린다
-  server.show('u2')
-  // 흐름 보기 단추를 다시 누르면 열린 탭에 다시 읽으라고 알린다
-  server.reread()
-  await sleep(30)
-  assert.match(tab.text(), /event: show\ndata: {"id":"u2"}/)
-  assert.match(tab.text(), /event: reread\ndata: {}/)
-  // 흐름 보기 화면도 같은 토큰 아래에서 내보낸다
-  assert.equal((await fetch(server.flowUrl())).status, 200)
-  assert.match(server.flowUrl(), /\/timeline\/flow\.html$/)
-  // 흐름 보기 상세의 워커 줄이 쓰는 AI 이름표(0.8.6)
-  assert.equal((await fetch(new URL('../panel/usage.js', server.flowUrl()))).status, 200)
   await tab.close()
   await sleep(50)
   assert.equal(server.clients(), 0)
   assert.equal(closed, false) // 유예 중
   await server.closed
-  await assert.rejects(fetch(server.url('u1')))
+  await assert.rejects(get(page.href))
 })
 
 test('유예 중에 다시 붙으면(새로고침) 서버를 끄지 않는다', async () => {
   const server = await start()
   let closed = false
   void server.closed.then(() => (closed = true))
-  const events = new URL('../events', server.url('u1')).href
-  const first = await open(events)
+  const { page, cookie, get } = await enter(server)
+  const events = new URL('../events', page)
+  const first = await open(events, cookie)
   await sleep(30)
   await first.close()
   await sleep(50)
-  const again = await open(events)
+  const again = await open(events, cookie)
   await sleep(300) // 유예(150ms)보다 길게
   assert.equal(closed, false)
   assert.equal(server.clients(), 1)
-  assert.equal((await fetch(server.url('u1'))).status, 200)
+  assert.equal((await get(page.href)).status, 200)
   await again.close()
   await server.closed
 })

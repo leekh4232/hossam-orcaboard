@@ -1,4 +1,4 @@
-// Orca 내장 브라우저 탭의 대시보드(타임라인) 화면. 읽기만 하고, 보고 있는 작업의 id는 주소와 서버 알림으로 받는다.
+// 시스템 기본 브라우저의 대시보드(타임라인) 화면. 읽기만 하고, 보고 있는 작업의 id는 주소로 받는다.
 // @ts-check
 import { connect, request } from './api.js'
 import { startAppBar } from '../panel/appbar.js'
@@ -579,20 +579,11 @@ const paint = () => document.documentElement.classList.toggle('dark', dark.match
 dark.addEventListener('change', paint)
 paint()
 
-// 이미 열린 탭에서 다른 작업의 대시보드를 누르면 서버가 알린다. 새로고침해도 그 작업이 보이게 주소도 바꾼다.
 // 0.9.0 오른쪽 위 이름·버전과 업데이트 상태. 누르면 지금 확인한다
 const appBarBox = document.getElementById('app-bar')
 if (appBarBox) startAppBar(appBarBox, (name) => (name === 'update.check' ? request('update.check', null) : request('app.info', null)))
 
 connect({
-  show(next, worker) {
-    const url = new URL(location.href)
-    url.searchParams.set('id', next)
-    if (worker) url.searchParams.set('worker', worker)
-    else url.searchParams.delete('worker')
-    history.replaceState(null, '', url)
-    show(next, worker)
-  },
   lost(lost) {
     get('lost').hidden = !lost
   }
