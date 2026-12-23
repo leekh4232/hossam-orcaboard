@@ -16,6 +16,7 @@ import { createFinder } from './find'
 import { startDashboard, type Api, type Dashboard } from './server'
 import { findPluginKey } from './tab'
 import { createUsageReader } from './usage'
+import { createUsageMemory, type UsageMemory } from './usagememory'
 import { askAccount, selectAccount, switchWarnOf, targetsOf } from './accounts'
 import { askGuide } from './remoteguide'
 import { readChart } from './orgchart'
@@ -98,7 +99,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   const logs = ownKey ? createLogCache((environment) => guardedRun(['plugin', 'logs', ownKey, '--environment', environment], { purpose: 'avatar' }), () => Date.now(), REMOTE_OK_MS, REMOTE_RETRY_MS) : null
   const remote = logs ? remoteReader(logs) : async () => null
   const remoteUsage = logs ? usageReader(logs, orca.storage) : async () => []
-  startPublishing(orca, ownKey)
+  // 0.9.40 계정마다 마지막으로 받은 사용량. 화면과 기록 줄이 같은 것을 쓴다
+  const usageMemory = createUsageMemory({ get: (key) => api.storage.get(key), set: (key, value) => api.storage.set(key, value as never) }, () => Date.now())
+  startPublishing(orca, ownKey, usageMemory)
   activateAll(
     orca,
     () =>
@@ -112,7 +115,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       ),
     updater,
     remote,
-    remoteUsage
+    remoteUsage,
+    usageMemory
   )
 }
 
@@ -152,7 +156,7 @@ function usageReader(logs: (environment: string) => Promise<unknown>, storage: O
  * 20초마다 바뀐 봇을 남기고, 켜고 20초 뒤와 10분마다는 자기 기록도 읽어 밀려났거나 Orca가 다시 켜져 비었으면 다시 남긴다.
  * 0.9.2 사용량은 1분마다 읽어 바뀌었으면 남기되 10분에 한 번을 넘기지 않고, 바뀌지 않아도 30분마다 한 번 남긴다(src/remoteusage.ts)
  */
-function startPublishing(orca: OrcaWorkerApi, key: string | null) {
+function startPublishing(orca: OrcaWorkerApi, key: string | null, usageMemory: UsageMemory) {
   const shrunk = new Map<string, string | null>()
   // 자기 기록은 한 번에 한 번만 읽어 그림과 사용량이 함께 쓴다
   let own: Promise<string[]> | null = null
@@ -163,7 +167,7 @@ function startPublishing(orca: OrcaWorkerApi, key: string | null) {
       return (result.lines ?? []).map((entry) => String(entry?.line ?? ''))
     })())
   const publisher = createPublisher({ cards: () => localCards(BOTS_DIR, undefined, shrunk), ownLines, log: (line) => orca.log(line) })
-  const readUsage = createUsageReader(runOrca)
+  const readUsage = createUsageReader(runOrca, usageMemory)
   const usage = createUsagePublisher({ read: () => readUsage(), ownLines, log: (line) => orca.log(line), now: () => Date.now(), name: systemComputerName })
   let fullAt = -Infinity
   let usageAt = -Infinity
@@ -207,7 +211,8 @@ export function activateAll(
   office: (orca: OrcaWorkerApi) => void,
   updater: Pick<Updater, 'info' | 'check'> = quietUpdater,
   remote: (id: string) => Promise<Avatar | null> = async () => null,
-  remoteUsage: () => Promise<RemoteUsage[]> = async () => []
+  remoteUsage: () => Promise<RemoteUsage[]> = async () => [],
+  usageMemory?: UsageMemory
 ): void {
   const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
   const talking: Talking = new Map()
@@ -234,7 +239,7 @@ export function activateAll(
   })
 
   // 느리거나 실패해도 작업 목록을 막지 않도록 따로 읽는다.
-  const readUsage = createUsageReader(runOrca)
+  const readUsage = createUsageReader(runOrca, usageMemory)
   orca.panels.handle('usage.read', (_input, { signal }) => readUsage(signal))
   // 0.9.2 연결된 컴퓨터마다 그 컴퓨터가 남긴 사용량. 이 컴퓨터의 값으로 대신하지 않는다
   orca.panels.handle('usage.remote', () => remoteUsage())
