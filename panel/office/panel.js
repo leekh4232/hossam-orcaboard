@@ -1179,7 +1179,7 @@ function workersView() {
           {},
           u.warnings.length ? el('div', { class: 'box warn' }, el('strong', {}, `경고 ${u.warnings.length}건`), el('p', { class: 'small' }, u.warnings.join(' · '))) : el('p', { class: 'muted' }, '기준을 넘은 사용량과 워커가 없습니다'),
           // 0.9.0 AI 이름 옆에 사용량을 읽은 계정. 좁으면 줄임표, 마우스를 올리면 전체
-          (u.accounts ?? []).map((a) => el('div', { class: 'account-line' }, el('span', { class: 'agent' }, a.agent), el('span', { class: 'account', title: a.email }, el('span', { class: 'mail-mark' }, `${mailMark(a.email)} `), a.email))),
+          (u.accounts ?? []).map((a) => el('div', { class: 'account-line' }, el('span', { class: 'agent' }, a.agent), el('span', { class: 'account', title: a.email }, el('span', { class: 'mail-mark', title: a.system ? '시스템 기본 계정' : undefined }, `${mailMark(a.email, a.system)} `), a.email))),
           u.meters.map((m) => el('div', { class: `meter${m.warn ? ' warn' : ''}` }, el('span', {}, `${m.agent} ${m.window}`), el('span', {}, `${m.usedPercent}%`))),
           workerMeter(u.workers, u.workerLimit)
         )

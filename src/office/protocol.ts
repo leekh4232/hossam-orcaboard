@@ -87,8 +87,8 @@ export type Usage = {
   workerLimit: number
   warnings: string[]
   readAt: number
-  /** 0.9.0 AI 이름(Claude 등) 옆에 보일, 사용량을 읽은 계정의 이메일. 모르면 빠짐. 화면에만 보이고 저장하지 않음 */
-  accounts: { agent: string; email: string }[]
+  /** 0.9.0 AI 이름(Claude 등) 옆에 보일, 사용량을 읽은 계정의 이메일. 모르면 빠짐. 화면에만 보이고 저장하지 않음. 0.9.41 system은 시스템 기본 계정과 같은 계정인지 */
+  accounts: { agent: string; email: string; system: boolean }[]
 }
 
 export type JournalAction =

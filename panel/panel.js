@@ -374,16 +374,21 @@ function foldButton(id, title, folded, redraw = draw) {
   button.dataset.focus = id
   button.addEventListener('click', (event) => {
     event.stopPropagation()
-    if (folded) {
-      cardsClosed.delete(id)
-      unreadOpen.add(id)
-    } else {
-      cardsClosed.add(id)
-      unreadOpen.delete(id)
-    }
+    setFolded(id, !folded)
     redraw()
   })
   return button
+}
+
+/** 새로 읽지 못해 처음부터 접힌 계정 칸은 unreadOpen으로 정하므로 두 곳을 함께 맞춘다 @param {string} id @param {boolean} folded */
+function setFolded(id, folded) {
+  if (folded) {
+    cardsClosed.add(id)
+    unreadOpen.delete(id)
+  } else {
+    cardsClosed.delete(id)
+    unreadOpen.add(id)
+  }
 }
 
 /**
@@ -751,23 +756,22 @@ function drawServers() {
 
 /**
  * 0.9.26 묶음 제목 줄 오른쪽 끝의 「모두 접기」·「모두 펼치기」. 그 묶음에 그려진 카드를 대상으로 하고,
- * 하나라도 펼쳐져 있으면 모두 접고 모두 접혀 있으면 모두 편다. 카드가 없으면 그리지 않는다
- * @param {string} group @param {HTMLElement[]} cards
+ * 하나라도 펼쳐져 있으면 모두 접고 모두 접혀 있으면 모두 편다. 카드가 없으면 그리지 않는다.
+ * 0.9.41 AI 사용량 탭의 섹션도 쓴다
+ * @param {string} group @param {HTMLElement[]} cards @param {() => void} [redraw]
  */
-function foldAllButton(group, cards) {
-  const ids = cards.flatMap((card) => Array.from(/** @type {NodeListOf<HTMLElement>} */ (card.querySelectorAll('.fold')), (button) => button.dataset.task ?? ''))
-  if (!ids.length) return null
-  const anyOpen = ids.some((id) => !cardsClosed.has(id))
+function foldAllButton(group, cards, redraw = draw) {
+  const folds = cards.flatMap((card) => Array.from(/** @type {NodeListOf<HTMLElement>} */ (card.querySelectorAll('.fold'))))
+  if (!folds.length) return null
+  const anyOpen = folds.some((fold) => fold.getAttribute('aria-expanded') === 'true')
   const button = el('button', 'open-button fold-all', anyOpen ? '모두 접기' : '모두 펼치기')
   button.setAttribute('type', 'button')
   button.dataset.task = group
   button.dataset.action = 'fold-all'
+  button.dataset.focus = group
   button.addEventListener('click', () => {
-    for (const id of ids) {
-      if (anyOpen) cardsClosed.add(id)
-      else cardsClosed.delete(id)
-    }
-    draw()
+    for (const fold of folds) setFolded(fold.dataset.task ?? '', anyOpen)
+    redraw()
   })
   return button
 }
@@ -1373,25 +1377,39 @@ function drawMachine(card, { computer, here, state, account, note, old, reachabl
 /**
  * 계정 칸 하나. 고리는 쓰는 계정과 쓰지 않는 계정이 같은 크기이고, 쓰지 않는 계정은 칸에 idle을 붙여 흐리게 한다(0.9.22).
  * 값이 없으면 까닭 한 줄.
- * 그 아래 이 컴퓨터와 연결된 모든 컴퓨터를 한 줄씩 둔다(0.9.16)
+ * 그 아래 이 컴퓨터와 연결된 모든 컴퓨터를 한 줄씩 둔다(0.9.16).
+ * 접으면 칸 머리, 사용량 한 줄, 쓰는 컴퓨터 줄만 그리고 없는 것은 줄째 뺀다(0.9.41)
  * @param {AccountCard} card @param {AccountCard[]} cards
  */
 function drawAccount(card, cards) {
-  const { key, email, from, plan, system, used, machines, meters: list, note, recalled, old, reason, unread, color } = card
+  const { key, email, from, plan, system, used, machines, meters: list, note, recalled, old, reason, unread, summary, spent, color } = card
   // AI 이름은 섹션 머리글에 있으므로 칸 머리에는 계정만 적는다
   // 0.9.20 메일을 모르는 시스템 기본 계정은 컴퓨터 이름 대신 「시스템 기본 · 메일 모름」
   const name = email ?? from ?? (system ? '시스템 기본 · 메일 모름' : '이메일 모름')
-  const label = `${name}${plan ? ` · ${plan}` : ''}`
+  const more = plan ? ` · ${plan}` : ''
+  const label = `${name}${more}`
   // 0.9.29 메일 앞 이모지는 따로 두어 글을 골라 복사해도 메일만 담긴다
-  const chip = el('span', from ? 'account from' : 'account', email ? el('span', 'mail-mark', `${mailMark(email)} `) : null, label)
-  chip.title = from ? `계정을 모르는 값: ${from}에서 받음` : label
+  const mark = email ? el('span', 'mail-mark', `${mailMark(email, system)} `) : null
+  if (mark && system) mark.title = '시스템 기본 계정'
+  // 0.9.41 다 쓴 계정은 이름에 취소선을 긋고, 화면 읽기 프로그램과 마우스 설명에는 글로 알린다
+  const chip = el(
+    'span',
+    from ? 'account from' : 'account',
+    mark,
+    spent ? el('s', '', name) : name,
+    more || null,
+    spent ? el('span', 'sr-only', ' 사용량 소진') : null
+  )
+  chip.title = `${from ? `계정을 모르는 값: ${from}에서 받음` : label}${spent ? ' · 사용량 소진' : ''}`
   const fold = usageFoldKey(card.agent, key)
   // 0.9.39 새로 읽지 못한 칸은 펴기 전까지 접어 둔다. 확인 줄을 연 칸은 도중에 접지 않는다
   const folded = unread && switching?.key !== key ? !unreadOpen.has(fold) : cardsClosed.has(fold)
   // 접힌 머리에도 읽지 못했다는 상태를 적는다. note와 같은 글이면 한 번만
   const notes = [...new Set([recalled, folded ? unread : '', note])].filter(Boolean).join(' · ')
-  // 0.9.27 접으면 칸 머리만 그린다
-  const rest = folded ? [] : [
+  const rest = folded ? [
+    summary ? el('p', 'summary', summary) : null,
+    used.length ? el('ul', 'machines folded', ...machines.filter(({ state }) => state === 'using').map((machine) => drawMachine(card, machine))) : null
+  ] : [
     list.length ? el('ul', `meters${old ? ' old' : ''}`, ...list.map(drawMeter)) : el('p', 'reason muted', reason),
     el('ul', 'machines', ...machines.map((machine) => drawMachine(card, machine))),
     switching?.key === key && !noValue(card) ? drawConfirm(card, cards) : null
@@ -1441,9 +1459,13 @@ function drawUsage() {
     icon?.setAttribute('aria-hidden', 'true')
     const fold = usageFoldKey(agent)
     const folded = cardsClosed.has(fold)
-    const head = el('h3', 'provider-head', el('span', 'provider-name', icon, name), el('span', 'muted', `계정 ${mine.length}개`), foldButton(fold, name, folded, drawUsage))
     // 0.9.27 섹션을 접어도 계정 칸의 접힘 상태는 따로 남는다
-    return el('section', 'provider', head, ...(folded ? [] : mine.map((card) => drawAccount(card, cards))))
+    const boxes = folded ? [] : mine.map((card) => drawAccount(card, cards))
+    // 0.9.41 확인 줄이 열린 칸은 도중에 접지 않게 「모두 접기」에서 뺀다
+    const foldAll = foldAllButton(`fold-all:${fold}`, boxes.filter((box) => !box.querySelector('.confirm')), drawUsage)
+    if (foldAll) foldAll.title = `${name} 계정 칸 ${foldAll.textContent}`
+    const head = el('h3', 'provider-head', el('span', 'provider-name', icon, name), el('span', 'muted', `계정 ${mine.length}개`), foldAll, foldButton(fold, name, folded, drawUsage))
+    return el('section', 'provider', head, ...boxes)
   })
   usageBox.replaceChildren(el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량')), ...sections, ...(empty ? [empty] : []), ...(left ? [left] : []))
   if (focus) {
