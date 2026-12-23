@@ -6,6 +6,7 @@
 // 사용량과 Codex 작업 공간 이름을 함께 보낸다(주인 결정). 토큰, 계정 홈 폴더, 오류 글은 여전히 보내지 않는다.
 import type { RunOrca } from './cli'
 import type { AiAccount, Usage, UsageLimit, UsageReport, UsageWindow } from './protocol'
+import type { UsageMemory } from './usagememory'
 
 type Fields = Record<string, unknown>
 
@@ -201,12 +202,19 @@ function reportOf(answer: unknown): UsageReport {
   return { failed: false, ais, accounts: ACCOUNT_AGENTS.flatMap((agent) => accountsFor(answer, agent)) }
 }
 
-export function createUsageReader(runOrca: RunOrca) {
+/** memory가 있으면 Orca가 값을 주지 않은 계정을 마지막으로 받은 값으로 채운다(0.9.40, src/usagememory.ts) */
+export function createUsageReader(runOrca: RunOrca, memory?: UsageMemory) {
   let last: UsageReport = { failed: true, ais: [], accounts: [] }
   return async function readUsage(signal?: AbortSignal): Promise<UsageReport> {
     try {
       // --agent를 붙이면 rateLimits가 빠진다.
-      last = reportOf(await runOrca(['account', 'list'], signal))
+      const answer = await runOrca(['account', 'list'], signal)
+      const report = reportOf(answer)
+      if (memory) {
+        const listed = ACCOUNT_AGENTS.filter((agent) => Array.isArray(fields(fields(answer)[agent]).accounts))
+        report.accounts = await memory.fill(report.accounts ?? [], listed)
+      }
+      last = report
       return last
     } catch {
       const failed = <T extends { failed: boolean } | null>(one: T): T => (one ? { ...one, failed: true } : one)

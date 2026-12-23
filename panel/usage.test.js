@@ -347,6 +347,9 @@ test('0.9.15 전환 경고: 지금 기간의 사용률이 기준 이상일 때�
   assert.equal(switchWarning(passed, 97, NOW), null)
   const [empty] = mergeAccounts(localOf([acct({ id: 'c1' })]), [], NOW).cards
   assert.equal(switchWarning(empty, 97, NOW), null)
+  // 0.9.40 지난 값이면 언제 값인지 함께 적음
+  const [old] = mergeAccounts(localOf([acct({ id: 'c1', usage: { ...numbersOf(97), updatedAt: NOW - 3 * 60 * 60_000 } })]), [], NOW).cards
+  assert.match(String(switchWarning(old, 97, NOW)), /97% 사용\(3시간 전 값\)으로/)
 })
 
 test('0.9.3 남은 양이 적을 때의 강조 조건은 emphasisOf 하나에서 정한다', () => {

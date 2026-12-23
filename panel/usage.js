@@ -399,7 +399,9 @@ function cardOf(group, remotes, read, now) {
       ? '다시 로그인해야 씀 · Orca 설정에서 로그인한 뒤 바꿀 수 있음'
       : usage
         ? '값 없음 · 풀리는 시각이 지나 새 값을 기다리는 중'
-        : '값 없음 · Orca가 이 계정의 사용량을 아직 받지 못함'
+        : first.agent === 'claude'
+          ? '값 없음 · 이 계정이 등록된 컴퓨터의 Orca 상태 표시줄에서 Claude 계정 메뉴를 열면 새로 읽음'
+          : '값 없음 · Orca가 이 계정의 사용량을 아직 받지 못함'
   return {
     key: `${first.agent}\u0000${email ?? group[0].from ?? ''}\u0000${first.org ?? first.provider ?? first.workspace ?? ''}`,
     agent: first.agent,
@@ -462,15 +464,15 @@ export function providerSections(cards) {
 
 /**
  * 계정 전환 확인 줄의 경고(0.9.15). 지금 기간의 사용률이 기준 이상인 제한이 있으면 그 글, 없으면 null.
- * 풀리는 시각이 지난 기간은 보지 않는다
- * @param {AccountCard} card @param {number} warn @param {number} now
+ * 풀리는 시각이 지난 기간은 보지 않는다. 0.9.40 지금 값이 아니면 언제 값인지 함께 적는다
+ * @param {Pick<AccountCard, 'usage' | 'note'>} card @param {number} warn @param {number} now
  */
-export function switchWarning({ usage }, warn, now) {
+export function switchWarning({ usage, note }, warn, now) {
   const over = (usage?.limits ?? []).filter(({ window }) => window && window.used >= warn && (window.resetsAt === null || window.resetsAt > now))
   if (!over.length) return null
   const worst = over.reduce((a, b) => (/** @type {UsageWindow} */ (b.window).used > /** @type {UsageWindow} */ (a.window).used ? b : a))
   const used = Math.round(/** @type {UsageWindow} */ (worst.window).used)
-  return `⚠ ${worst.name} ${used}% 사용으로 경고 기준(${warn}%) 이상입니다. 계정 자동 전환이 켜져 있으면 곧 다른 계정으로 다시 바뀔 수 있습니다.`
+  return `⚠ ${worst.name} ${used}% 사용${note ? `(${note})` : ''}으로 경고 기준(${warn}%) 이상입니다. 계정 자동 전환이 켜져 있으면 곧 다른 계정으로 다시 바뀔 수 있습니다.`
 }
 
 /** 확인 줄에 적을 계정 이름. 0.9.29 메일 앞에 이모지 @param {Pick<AccountCard, 'email' | 'system'>} card */
