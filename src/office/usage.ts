@@ -1,4 +1,5 @@
 // 사용량과 워커 수 경고 계산
+import { readsSystem } from '../accounts'
 import { accountOf } from '../usage'
 import type { Meter, Usage } from './protocol'
 
@@ -47,7 +48,7 @@ export function buildUsage(account: RawAccount, workers: number, settings: Usage
   // 0.9.0 사용량을 읽은 계정의 이메일(화면에만. org.json에는 쓰지 않음)
   const accounts = Object.keys(limits).flatMap((key) => {
     const email = meters.some((m) => m.agent === (NAMES[key] ?? key)) ? accountOf(account, key) : null
-    return email ? [{ agent: NAMES[key] ?? key, email }] : []
+    return email ? [{ agent: NAMES[key] ?? key, email, system: readsSystem(account, key) }] : []
   })
   return { meters, missing, workers, workerLimit: settings.workerLimit, warnings, readAt: now, accounts }
 }

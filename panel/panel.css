@@ -467,6 +467,21 @@ nav#tabs {
 #usage-root .machines .old {
   opacity: 0.55;
 }
+/* 0.9.41 접힌 칸: 사용량 한 줄과, 쓰는 컴퓨터만 옆으로 이어 둔 줄. 넘치면 줄바꿈한다 */
+#usage-root .summary {
+  font-size: 12px;
+}
+#usage-root .machines.folded {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+}
+#usage-root .machines.folded li {
+  max-width: 100%;
+}
+#usage-root .machines.folded .who {
+  flex: 0 1 auto;
+}
 /* 사용 중 표시: 이 컴퓨터는 채운 바탕 */
 #usage-root .machines .using {
   flex-shrink: 0;
@@ -558,7 +573,8 @@ nav#tabs {
   border-color: var(--warn);
   background: color-mix(in srgb, var(--warn-line) 12%, var(--orca-card));
 }
-#board-root .open-button {
+#board-root .open-button,
+#usage-root .fold-all {
   padding: 3px 10px;
   border: 1px solid var(--warn-line);
   border-radius: 6px;
@@ -568,7 +584,8 @@ nav#tabs {
 }
 #board-root .open-button.timeline,
 #board-root .open-button.flow,
-#board-root .open-button.fold-all {
+#board-root .open-button.fold-all,
+#usage-root .fold-all {
   border-color: var(--orca-border);
   color: var(--orca-foreground);
 }
@@ -587,7 +604,8 @@ nav#tabs {
 #board-root .rest-head h2 {
   margin: 0 auto 0 0;
 }
-#board-root .rest-head :is(.flow-open, .fold-all) {
+#board-root .rest-head :is(.flow-open, .fold-all),
+#usage-root .fold-all {
   padding: 1px 8px;
   font-size: 12px;
 }
@@ -713,12 +731,16 @@ nav#tabs {
   font-weight: 600;
 }
 /* 화면 읽기에만 들리는 안내. 같은 글이 상자 안에 보인다. */
+.sr-only,
 #board-root #open-status {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+.sr-only {
+  user-select: none;
 }
 #board-root .head {
   display: flex;
@@ -773,8 +795,12 @@ nav#tabs {
   outline-offset: 1px;
 }
 /* 0.9.27 AI 사용량 탭의 섹션·계정 칸 꺾쇠는 줄 오른쪽 끝 */
-#usage-root .fold {
+#usage-root .fold,
+#usage-root .fold-all {
   margin: 0 0 0 auto;
+}
+#usage-root .fold-all + .fold {
+  margin-left: 0;
 }
 /* 진행 중 표시. 제목 오른쪽에 자기 자리를 차지해 제목과 진행률을 가리지 않는다. */
 #board-root .head:has(.spinner) h3 {

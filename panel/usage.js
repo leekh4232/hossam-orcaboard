@@ -81,6 +81,36 @@ function limitMeter(limit, now) {
   return { ...known(name, used, detail), word: usedText(used) }
 }
 
+/**
+ * 0.9.41 접힌 계정 칸의 사용량 한 줄. 펼친 칸의 고리와 같은 기간·순서·남은 값이고, 다 찬 기간에는 풀리는 시각을 붙인다.
+ * 값을 모르는 기간과 추가 사용은 뺀다. 남는 것이 없으면 빈 글
+ * @param {UsageLimit[]} limits @param {number} now
+ */
+function summaryText(limits, now) {
+  return limits.flatMap((limit) => {
+    const { name, percent, value } = limitMeter(limit, now)
+    if (!limit.window || percent === null) return []
+    const { used, resetsAt } = limit.window
+    return [`${name} ${value} 남음${used >= 100 && resetsAt !== null ? `(${resetClock(resetsAt, now)}에 풀림)` : ''}`]
+  }).join(' · ')
+}
+
+/** 지금 기간의 값인지. 풀리는 시각을 모르면 지금 기간으로 본다 @param {UsageWindow | null} window @param {number} now @returns {window is UsageWindow} */
+function inEffect(window, now) {
+  return window !== null && (window.resetsAt === null || window.resetsAt > now)
+}
+
+/**
+ * 0.9.41 사용량을 다 써 지금 쓸 수 없는 계정인지. 5시간·주간 가운데 하나라도 다 찼으면 그렇고, 월간은 둘 다 값이 없을 때만 본다.
+ * 모델별 한도만 찼으면 다른 모델을 쓸 수 있어 아니다
+ * @param {UsageLimit[]} limits @param {number} now
+ */
+function isSpent(limits, now) {
+  const main = limits.filter(({ kind, window }) => window && (kind === 'session' || kind === 'weekly'))
+  const checked = main.length ? main : limits.filter(({ kind }) => kind === 'monthly')
+  return checked.some(({ window }) => inEffect(window, now) && window.used >= 100)
+}
+
 /** @param {number} value @param {string} currency */
 function money(value, currency) {
   return new Intl.NumberFormat('ko-KR', {
@@ -257,6 +287,8 @@ export function sameAccount(a, b) {
  * - from: 이메일도 원본 id도 모르는 계정이면 받은 컴퓨터(이메일 자리에 적음). 0.9.20 시스템 기본 계정이면 null(「시스템 기본 · 메일 모름」으로 적음)
  * - recalled: 0.9.20 칸의 메일이 모두 다른 컴퓨터가 전에 보낸 값(recalledAt)이면 「전에 받은 값 · N분 전」. 아니면 빈 글
  * - meters가 비었으면 reason에 값이 없는 까닭을 적는다
+ * - summary: 0.9.41 접힌 칸에 적을 사용량 한 줄. 아는 값이 없으면 빈 글(summaryText)
+ * - spent: 0.9.41 사용량을 다 써 지금 쓸 수 없음(isSpent)
  * - unread: 0.9.39 사용량을 새로 읽지 못한 칸이면 접힌 머리에 적을 상태 글, 읽은 칸이면 빈 글(unreadText)
  * @typedef {{
  *   key: string, agent: string, name: string, email: string | null, from: string | null, plan: string | null, system: boolean,
@@ -265,6 +297,7 @@ export function sameAccount(a, b) {
  *   machines: Machine[],
  *   local: { id: string, needsSignIn: boolean } | null,
  *   usage: AiAccount['usage'], meters: Meter[], note: string, recalled: string, old: boolean, reason: string, unread: string,
+ *   summary: string, spent: boolean,
  *   color: { light: string, dark: string }
  * }} AccountCard
  */
@@ -421,6 +454,8 @@ function cardOf(group, remotes, read, now) {
     old: stale || age !== '',
     reason,
     unread: unreadText(usage, list, reason, stale, note),
+    summary: summaryText(usage?.limits ?? [], now),
+    spent: isSpent(usage?.limits ?? [], now),
     color: groupColor(first.agent, email ?? `@${group[0].from ?? ''}`)
   }
 }
@@ -468,16 +503,16 @@ export function providerSections(cards) {
  * @param {Pick<AccountCard, 'usage' | 'note'>} card @param {number} warn @param {number} now
  */
 export function switchWarning({ usage, note }, warn, now) {
-  const over = (usage?.limits ?? []).filter(({ window }) => window && window.used >= warn && (window.resetsAt === null || window.resetsAt > now))
+  const over = (usage?.limits ?? []).filter(({ window }) => inEffect(window, now) && window.used >= warn)
   if (!over.length) return null
   const worst = over.reduce((a, b) => (/** @type {UsageWindow} */ (b.window).used > /** @type {UsageWindow} */ (a.window).used ? b : a))
   const used = Math.round(/** @type {UsageWindow} */ (worst.window).used)
   return `⚠ ${worst.name} ${used}% 사용${note ? `(${note})` : ''}으로 경고 기준(${warn}%) 이상입니다. 계정 자동 전환이 켜져 있으면 곧 다른 계정으로 다시 바뀔 수 있습니다.`
 }
 
-/** 확인 줄에 적을 계정 이름. 0.9.29 메일 앞에 이모지 @param {Pick<AccountCard, 'email' | 'system'>} card */
+/** 확인 줄에 적을 계정 이름. 0.9.29 메일 앞에 이모지(시스템 기본 계정은 열쇠) @param {Pick<AccountCard, 'email' | 'system'>} card */
 export function accountLabel({ email, system }) {
-  const name = email ? `${mailMark(email)} ${email}` : '이메일 모름'
+  const name = email ? `${mailMark(email, system)} ${email}` : '이메일 모름'
   return system ? `${name}(시스템 기본)` : name
 }
 

@@ -479,20 +479,26 @@ export function hash(text) {
   return h
 }
 
-/** 계정 메일 앞 표지. 모양과 색이 서로 잘 갈리는 한 글자 이모지 80개(ZWJ 조합 없음) */
+/** 0.9.41 시스템 기본 계정의 표지. 데이터베이스의 기본 키(Primary Key)를 뜻하는 열쇠 */
+const SYSTEM_MARK = '🔑'
+/**
+ * 계정 메일 앞 표지. 모양과 색이 서로 잘 갈리는 한 글자 이모지 80개(ZWJ 조합 없음).
+ * 순서와 개수를 바꾸면 다른 계정의 이모지까지 바뀐다. 0.9.41 SYSTEM_MARK와 겹치던 열쇠 자리만 🧸로 바꿨다
+ */
 const MAIL_MARKS = [...
   '🍎🍊🍋🍉🍇🍓🍒🍑🍍🥝🥑🍆🥕🌽🥥🍄🥨🧀🍔🍕' +
   '🐶🐱🐭🐰🦊🐻🐼🐨🐯🦁🐮🐷🐸🐵🐔🐧🦉🐙🦋🐢' +
   '🌵🌲🌻🌹🍀🌈🌙⭐🔥💧⚡🍩🌊🎈🎁🎯🎲🎸🎺🏀' +
-  '⚽🚀🚲🚗⛵🏠🔑🔔💎👑🎩🧲🧭⏰📌📚🎨🧩🪁🛸'
+  '⚽🚀🚲🚗⛵🏠🧸🔔💎👑🎩🧲🧭⏰📌📚🎨🧩🪁🛸'
 ]
 
 /**
  * 0.9.29 계정 메일 앞에 붙일 이모지. 앞뒤 공백을 없애고 소문자로 바꾼 메일의 고정 해시로 고르므로
  * 서비스·컴퓨터·순서·다시 실행과 상관없이 같은 메일이면 늘 같다. 표시용이라 메일 값에는 섞지 않는다
- * @param {string} email
+ * @param {string} email @param {boolean} [system] 시스템 기본 계정이면 해시와 상관없이 열쇠
  */
-export function mailMark(email) {
+export function mailMark(email, system = false) {
+  if (system) return SYSTEM_MARK
   let h = hash(email.trim().toLowerCase())
   // FNV-1a 끝에 비트를 한 번 더 섞어 나머지가 고르게 퍼지게 한다
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b)

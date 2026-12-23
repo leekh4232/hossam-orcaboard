@@ -128,12 +128,18 @@ const INACTIVE: Record<string, string> = { claude: 'inactiveClaudeAccounts', cod
 /** 0.9.15 계정 목록을 읽고 바꿀 수 있는 AI */
 export const ACCOUNT_AGENTS = Object.keys(INACTIVE)
 
+/** 사용량 숫자를 읽은 계정의 id. Orca가 적지 않았으면 null */
+export function readingIdOf(answer: unknown, agent: string): string | null {
+  const reading = fields(fields(fields(fields(fields(answer).rateLimits)[agent]).usageMetadata).readingAccount)
+  return 'accountId' in reading ? (systemIdOf(agent, reading.accountId) ?? 'system') : null
+}
+
 /**
  * 0.9.15 그 AI의 계정 목록. 쓰지 않는 계정과 시스템 기본 계정(이메일을 알거나 지금 쓰면)도 넣는다.
  * 지금 쓰는 계정의 사용량은 rateLimits[agent]에서, 쓰지 않는 계정의 값은 rateLimits.inactive…Accounts에서 읽는다.
  * Claude 계정은 email·organizationUuid, Codex 계정은 email·providerAccountId·workspaceAccountId·workspaceLabel을 쓴다
  */
-function accountsFor(answer: unknown, agent: string): AiAccount[] {
+export function accountsFor(answer: unknown, agent: string): AiAccount[] {
   const all = fields(answer)
   // Orca가 그 AI의 계정 칸을 주지 않으면 계정을 지어내지 않는다
   if (!all[agent] || typeof all[agent] !== 'object') return []
@@ -143,8 +149,7 @@ function accountsFor(answer: unknown, agent: string): AiAccount[] {
   const host = fields(section.activeAccountIdsByRuntime).host
   const activeId = text(typeof host === 'string' ? host : section.activeAccountId) ?? 'system'
   // 지금 쓰는 계정의 숫자는 그 숫자를 읽은 계정에 붙인다(accountOf와 같은 기준)
-  const reading = fields(fields(fields(limits[agent]).usageMetadata).readingAccount)
-  const readingId = 'accountId' in reading ? (systemIdOf(agent, reading.accountId) ?? 'system') : activeId
+  const readingId = readingIdOf(answer, agent) ?? activeId
   const activeUsage = usageOf(agent, limits[agent])
   const inactive = new Map(
     (Array.isArray(limits[INACTIVE[agent]]) ? (limits[INACTIVE[agent]] as unknown[]) : []).map((entry) => {

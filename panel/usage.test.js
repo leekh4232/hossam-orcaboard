@@ -325,7 +325,8 @@ test('0.9.15 쓰지 않는 계정도 보이고, 같은 계정은 한 칸에 쓰�
   assert.equal(by['old@example.com'].machines[0].note, '다시 로그인해야 씀')
   // 시스템 기본도 이메일을 보이고, 값이 없거나 다시 로그인해야 하면 까닭을 적는다
   assert.equal(by['me@example.com'].system, true)
-  assert.equal(accountLabel(by['me@example.com']), `${mailMark('me@example.com')} me@example.com(시스템 기본)`)
+  assert.equal(accountLabel(by['me@example.com']), '🔑 me@example.com(시스템 기본)')
+  assert.equal(accountLabel(by['team@example.com']), `${mailMark('team@example.com')} team@example.com`)
   assert.match(by['me@example.com'].reason, /값 없음/)
   assert.match(by['old@example.com'].reason, /다시 로그인/)
   assert.equal(by['old@example.com'].local?.needsSignIn, true)
@@ -350,6 +351,26 @@ test('0.9.15 전환 경고: 지금 기간의 사용률이 기준 이상일 때�
   // 0.9.40 지난 값이면 언제 값인지 함께 적음
   const [old] = mergeAccounts(localOf([acct({ id: 'c1', usage: { ...numbersOf(97), updatedAt: NOW - 3 * 60 * 60_000 } })]), [], NOW).cards
   assert.match(String(switchWarning(old, 97, NOW)), /97% 사용\(3시간 전 값\)으로/)
+})
+
+test('0.9.41 접힌 칸의 사용량 한 줄과 사용량 소진', () => {
+  /** @param {UsageLimit[]} limits */
+  const cardFor = (limits) =>
+    mergeAccounts(localOf([acct({ id: 'c1', usage: { updatedAt: NOW, failed: false, limits, extra: null } })]), [], NOW).cards[0]
+  /** @param {UsageLimit['kind']} kind @param {string} name @param {number} used @param {number | null} [resetsAt] @returns {UsageLimit} */
+  const limit = (kind, name, used, resetsAt = TONIGHT) => ({ kind, name, window: { used, resetsAt } })
+  const full = cardFor([limit('session', '5시간', 100), limit('weekly', '주간', 64, TUESDAY)])
+  assert.equal(full.summary, '5시간 0% 남음(23:50에 풀림) · 주간 36% 남음')
+  assert.equal(full.spent, true)
+  // 풀리는 시각이 지나면 소진이 아니고 그 기간은 요약에서 빠진다
+  const passed = cardFor([limit('session', '5시간', 100, NOW - 60_000), limit('weekly', '주간', 64, TUESDAY)])
+  assert.equal(passed.summary, '주간 36% 남음')
+  assert.equal(passed.spent, false)
+  // 모델별 한도만 찼으면 소진이 아니다
+  assert.equal(cardFor([limit('weekly', '주간', 64), limit('model', 'Fable 주간', 100)]).spent, false)
+  assert.equal(cardFor([limit('monthly', '월간', 100)]).spent, true)
+  const [empty] = mergeAccounts(localOf([acct({ id: 'c1' })]), [], NOW).cards
+  assert.deepEqual([empty.summary, empty.spent], ['', false])
 })
 
 test('0.9.3 남은 양이 적을 때의 강조 조건은 emphasisOf 하나에서 정한다', () => {

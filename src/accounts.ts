@@ -6,7 +6,7 @@ import type { RunOrca } from './cli'
 import type { Run } from './office/cli'
 import type { AccountTargets, AiAccount, RemoteUsage, UsageReport } from './protocol'
 import { sendReply, type ReplyTarget } from './reply'
-import { ACCOUNT_AGENTS } from './usage'
+import { ACCOUNT_AGENTS, accountsFor, readingIdOf } from './usage'
 
 /** 설정 switchWarn이 없거나 틀리면 쓰는 값. 계정 자동 전환 작업의 기준과 같다 */
 export const SWITCH_WARN = 97
@@ -50,6 +50,14 @@ export function targetsOf(rows: BotRow[], computerName: (server: string) => stri
 const AI_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex' }
 
 type Asked = Pick<AiAccount, 'agent' | 'email' | 'org' | 'provider' | 'workspace' | 'system'>
+
+/** 0.9.41 사용량 숫자를 읽은 계정이 이 컴퓨터의 시스템 기본 계정과 같은 계정인지. answer는 account list의 답 */
+export function readsSystem(answer: unknown, agent: string): boolean {
+  const accounts = accountsFor(answer, agent)
+  const id = readingIdOf(answer, agent)
+  const read = accounts.find((one) => (id === null ? one.active : one.id === id))
+  return read !== undefined && accounts.some((one) => one.system && sameAccount(one, read))
+}
 
 /** 같은 계정인지. panel/usage.js의 sameAccount와 같은 규칙이니 함께 고친다 */
 export function sameAccount(a: Asked, b: Asked): boolean {
