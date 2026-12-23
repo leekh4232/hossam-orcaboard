@@ -1,4 +1,5 @@
 // worker와 패널이 주고받는 자료. 시각은 모두 ms, 길이는 모두 분이다.
+import type { FeedbackPage, FeedbackState } from './feedback'
 import type { Span } from './steps'
 import type { AppInfo } from './update'
 
@@ -395,9 +396,29 @@ declare module 'orca' {
     'app.info': { input: null; output: AppInfo }
     /** 0.9.0 상태를 누름: 지금 최신 릴리스를 확인하고, 새 버전이면 설치 규칙대로 설치함 */
     'update.check': { input: null; output: AppInfo }
+    /** 「불편한 점 보내기」(src/feedback.ts). 지금 상태만 준다. 쓰던 글과 로그인은 feedback.open이 읽는다 */
+    'feedback.read': { input: null; output: FeedbackState }
+    /** 입력창을 엶 */
+    'feedback.open': { input: null; output: FeedbackState }
+    /** 쓰던 글을 플러그인 저장소에 남긴다 */
+    'feedback.draft': { input: { title: string; body: string }; output: null }
+    /** 보내기를 시작한다. 진행과 결과는 패널 이벤트 feedback으로 온다. again은 등록됐는지 모르는 글을 그래도 다시 보냄 */
+    'feedback.send': { input: { title: string; body: string; again: boolean }; output: null }
+    'feedback.cancel': { input: null; output: FeedbackState }
+    /** 입력창을 닫음. 로그인 중이면 취소한다 */
+    'feedback.close': { input: null; output: FeedbackState }
+    /** 「등록됐으니 글 지우기」 */
+    'feedback.clear': { input: null; output: FeedbackState }
+    'feedback.signOut': { input: null; output: FeedbackState }
+    /** 정해 둔 GitHub 페이지를 플러그인이 도는 컴퓨터의 브라우저에 연다. 실패하면 주소가 든 까닭을 던진다 */
+    'feedback.visit': { input: { page: FeedbackPage }; output: null }
+    /** 로그인 코드를 플러그인이 도는 컴퓨터의 클립보드에 넣는다 */
+    'feedback.copy': { input: null; output: null }
   }
   interface PluginPanelEvents {
     /** 0.9.0 업데이트 상태가 바뀜 */
     'app.info': AppInfo
+    /** 「불편한 점 보내기」의 상태가 바뀜 */
+    feedback: FeedbackState
   }
 }

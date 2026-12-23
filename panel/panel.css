@@ -42,6 +42,7 @@ body {
   overflow: hidden;
 }
 #app-bar,
+.feedback-row,
 nav#tabs {
   flex-shrink: 0;
 }

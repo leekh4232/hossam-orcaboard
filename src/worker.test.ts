@@ -17,7 +17,7 @@ test('패널과 대시보드가 부르는 요청을 worker가 모두 받는다',
     log: () => undefined
   }
   activate(orca as unknown as OrcaWorkerApi)
-  for (const file of ['../panel/panel.js', '../timeline/timeline.js']) {
+  for (const file of ['../panel/panel.js', '../panel/feedback.js', '../timeline/timeline.js']) {
     const code = await readFile(decodeURIComponent(new URL(file, import.meta.url).pathname), 'utf8')
     const asked = [...code.matchAll(/(?:plugin\.request|\brequest)\('([\w.]+)'/g)].map((match) => match[1])
     assert.ok(asked.length > 0, file)

@@ -20,7 +20,11 @@ import { createUsageMemory, type UsageMemory } from './usagememory'
 import { askAccount, selectAccount, switchWarnOf, targetsOf } from './accounts'
 import { askGuide } from './remoteguide'
 import { readChart } from './orgchart'
-import { systemComputerName } from './computer'
+import { systemComputerName, systemName } from './computer'
+import { createSecretStore } from './credential'
+import { createFeedback } from './feedback'
+import { createAccount, post } from './github'
+import { copyText } from './office/clipboard'
 import { countSpending, type Files } from './spending'
 import { activateOffice } from './office/worker'
 import { afterImport, carryOverInstall, importOfficeData } from './office/import'
@@ -253,6 +257,29 @@ export function activateAll(
   // 0.9.0 오른쪽 위 이름·버전과 업데이트 상태. 누르면 지금 확인한다
   orca.panels.handle('app.info', () => updater.info())
   orca.panels.handle('update.check', () => updater.check(true))
+
+  // 「불편한 점 보내기」. 토큰은 worker에만 두고 패널에는 상태만 보낸다(src/feedback.ts)
+  const feedback = createFeedback({
+    account: createAccount(createSecretStore(installedKey(ROOT) ?? 'dev'), post),
+    send: post,
+    storage: orca.storage,
+    about: async () => `${MANIFEST.name} ${MANIFEST.version} · ${await systemName()}`,
+    computer: systemComputerName,
+    openUrl,
+    copy: copyText,
+    busy,
+    changed: (state) => orca.panels.post('feedback', state)
+  })
+  orca.panels.handle('feedback.read', async () => feedback.read())
+  orca.panels.handle('feedback.open', () => feedback.open())
+  orca.panels.handle('feedback.draft', ({ title, body }) => feedback.draft(String(title), String(body)))
+  orca.panels.handle('feedback.send', ({ title, body, again }) => feedback.send(String(title), String(body), again === true))
+  orca.panels.handle('feedback.cancel', async () => feedback.cancel())
+  orca.panels.handle('feedback.close', async () => feedback.close())
+  orca.panels.handle('feedback.clear', () => feedback.clear())
+  orca.panels.handle('feedback.signOut', () => feedback.signOut())
+  orca.panels.handle('feedback.visit', ({ page }) => feedback.visit(page))
+  orca.panels.handle('feedback.copy', () => feedback.copy())
 
   const readAvatar = createAvatarReader(BOTS_DIR, findAssets())
   // 이 컴퓨터에서 찾지 못하면(원격 봇) 그 컴퓨터가 남긴 기록에서 찾는다(0.9.1). id로만 찾아 이름이 같은 봇과 섞이지 않는다

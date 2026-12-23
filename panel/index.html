@@ -7,10 +7,45 @@
     <link rel="stylesheet" href="panel.css" />
     <link rel="stylesheet" href="office/panel.css" />
     <link rel="stylesheet" href="appbar.css" />
+    <link rel="stylesheet" href="feedback.css" />
   </head>
   <body>
     <!-- 0.9.0 오른쪽 위 이름·버전·업데이트 상태(appbar.js). 탭과 상관없이 늘 보인다 -->
     <div id="app-bar" class="app-bar"></div>
+    <!-- 「불편한 점 보내기」(feedback.js). 쓰던 글과 커서가 남도록 입력 칸은 다시 그리지 않는다 -->
+    <div class="feedback-row"><button id="feedback-open" type="button">불편한 점 보내기</button></div>
+    <dialog id="feedback" aria-labelledby="feedback-title">
+      <h2 id="feedback-title">불편한 점 보내기</h2>
+      <p class="notice">이 앱의 GitHub 저장소에 공개 이슈로 등록됩니다. 제목과 내용, 보낸 GitHub 계정은 누구나 볼 수 있으니 비밀번호나 개인 정보는 적지 마세요.</p>
+      <label>제목 <input id="feedback-subject" type="text" maxlength="256" placeholder="한 줄로 줄인 제목" /></label>
+      <label>내용 <textarea id="feedback-body" rows="8" placeholder="무엇을 하다가 어떤 점이 불편했는지 적어 주세요."></textarea></label>
+      <p class="muted">함께 보내는 정보(이것뿐입니다): <span id="feedback-about"></span></p>
+      <div id="feedback-login" class="login" hidden>
+        <p>GitHub 로그인이 필요합니다. 브라우저에서 열린 페이지에 이 코드를 입력하고 허용하면 이어서 보냅니다.</p>
+        <p class="code-row">
+          <strong id="feedback-code"></strong>
+          <button id="feedback-copy" type="button">코드 복사</button>
+          <button id="feedback-browser" type="button">브라우저 다시 열기</button>
+        </p>
+        <p id="feedback-where" class="muted"></p>
+      </div>
+      <p id="feedback-status" role="status"></p>
+      <div id="feedback-again" class="again" role="group" aria-label="다시 보낼지 고르기" hidden>
+        <p>앞서 보낸 글이 이미 등록됐을 수 있습니다. 다시 보내면 같은 이슈가 두 개 생길 수 있습니다. 이슈 목록에서 먼저 확인하세요.</p>
+        <button id="feedback-list" type="button">이슈 목록 보기</button>
+        <button id="feedback-resend" type="button">다시 보내기</button>
+        <button id="feedback-clear" type="button">등록됐으니 글 지우기</button>
+        <button id="feedback-keep" type="button">취소</button>
+      </div>
+      <footer>
+        <span id="feedback-who" class="muted"></span>
+        <button id="feedback-signout" type="button" hidden>로그아웃</button>
+        <span class="end">
+          <button id="feedback-close" type="button">닫기</button>
+          <button id="feedback-send" type="button" class="primary">전송</button>
+        </span>
+      </footer>
+    </dialog>
     <!-- 탭 줄은 office/panel.js가 그린다. 작업 현황은 #board-root, AI 사용량(0.9.15)은 #usage-root, 사무실 관리 탭은 #office-root -->
     <nav id="tabs" role="tablist" aria-label="OrcaBoard"></nav>
     <div id="board-root">
@@ -72,6 +107,7 @@
       <main id="main"></main>
     </div>
     <script type="module" src="panel.js"></script>
+    <script type="module" src="feedback.js"></script>
     <script type="module" src="office/panel.js"></script>
   </body>
 </html>

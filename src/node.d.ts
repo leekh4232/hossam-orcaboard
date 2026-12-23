@@ -78,6 +78,9 @@ declare module 'node:os' {
   export function homedir(): string
   export function hostname(): string
   export function tmpdir(): string
+  /** 불편한 점 보내기: 이슈에 적는 운영체제 이름과 버전 */
+  export function release(): string
+  export function version(): string
 }
 declare const Buffer: {
   from(bytes: Uint8Array): { toString(encoding: 'base64'): string }

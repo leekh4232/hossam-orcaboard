@@ -1,0 +1,114 @@
+/* 맨 위 「불편한 점 보내기」 단추와 입력창(feedback.js) */
+.feedback-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+#feedback {
+  width: min(560px, calc(100vw - 16px));
+  max-width: none;
+  max-height: calc(100vh - 16px);
+  padding: 14px;
+  overflow-y: auto;
+  border: 1px solid var(--orca-border);
+  border-radius: 8px;
+  color: var(--orca-foreground);
+  background: var(--orca-background);
+}
+#feedback::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+#feedback h2 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+#feedback p {
+  margin: 0 0 10px;
+}
+#feedback .notice {
+  color: var(--warn);
+}
+#feedback .muted {
+  color: var(--orca-muted-foreground);
+}
+#feedback label {
+  display: block;
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+#feedback :is(input, textarea) {
+  display: block;
+  width: 100%;
+  margin-top: 3px;
+  padding: 4px 6px;
+  border: 1px solid var(--orca-border);
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 400;
+  color: inherit;
+  background: var(--orca-background);
+}
+#feedback textarea {
+  resize: vertical;
+}
+#feedback :is(.login, .again) {
+  margin-bottom: 10px;
+  padding: 10px;
+  border: 1px solid var(--orca-border);
+  border-radius: 6px;
+}
+#feedback .login > :last-child {
+  margin-bottom: 0;
+}
+#feedback :is(.code-row, footer) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+#feedback-code {
+  margin-right: auto;
+  font-family: var(--orca-font-mono, ui-monospace, monospace);
+  font-size: 18px;
+  user-select: text;
+}
+#feedback .end {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+:is(#feedback, .feedback-row) button {
+  border: 1px solid var(--orca-border);
+  border-radius: 6px;
+  font: inherit;
+  color: inherit;
+  background: var(--orca-card);
+  cursor: pointer;
+}
+#feedback button {
+  padding: 4px 10px;
+}
+.feedback-row #feedback-open {
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+#feedback button.primary {
+  border-color: transparent;
+  color: var(--orca-primary-foreground, #fff);
+  background: var(--orca-primary, #2563eb);
+}
+#feedback button.link {
+  padding: 0;
+  border: none;
+  text-decoration: underline;
+  background: none;
+}
+#feedback button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+:is(#feedback, .feedback-row) :is(button, input, textarea):focus-visible {
+  outline: 2px solid var(--orca-ring);
+  outline-offset: 1px;
+}
