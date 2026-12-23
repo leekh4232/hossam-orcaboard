@@ -75,12 +75,14 @@ const state = {
   cleanup: null,
   backup: null,
   detail: null,
-  /** 0.9.28 다른 컴퓨터 봇 화면 { bot, file, text, confirm, busy, result } */
+  /** 0.9.28 다른 컴퓨터 봇 화면 { bot, file, text, confirm, busy, result, role, plan }. role·plan은 0.9.40 역할 바꾸기에서 고른 값과 미리보기 */
   remote: null,
   /** 「지침 다시 적용」 확인 창 { bot, plan }. bot이 null이면 모든 봇(조직 탭 머리), 이름이면 그 봇 상세, `remote:<봇 id>`면 다른 컴퓨터 봇 화면 */
   reapply: null,
   /** 0.9.36 다른 컴퓨터에 보낸 「지침 다시 적용」 요청과 결과(guide.reapply.remote) */
   remoteAsks: [],
+  /** 0.9.40 이 컴퓨터가 다른 컴퓨터에 보낸 조직 설정 요청과 결과(org.remote.asks). 총괄 팀장 봇이 명령으로 보낸 것도 들어감 */
+  orgAsks: [],
   /** 0.9.37 지침이 바뀌어 스스로 다시 적용한 최근 결과(guide.reapply.auto). 없으면 null */
   autoReapply: null,
   /** 조직 탭 봇 카드의 정렬 기준(0.9.2). 플러그인 저장소 orgSort에 둠 */
@@ -183,12 +185,12 @@ async function loadAvatars(bots) {
   if ((await avatars.load(bots.map((b) => b.id))) && state.view === 'list') draw()
 }
 
-/** 0.9.36 다른 컴퓨터에 보낸 지침 요청의 결과를 묻는다. 결과를 기다리는 것이 있으면 worker가 그 컴퓨터의 기록을 다시 읽음 */
+/** 0.9.36 다른 컴퓨터에 보낸 지침·조직 설정 요청의 결과를 묻는다. 결과를 기다리는 것이 있으면 worker가 그 컴퓨터의 기록을 다시 읽음 */
 async function loadRemoteAsks() {
   try {
-    const list = await orca.plugin.request('guide.reapply.remote', null, MID)
-    const changed = JSON.stringify(list) !== JSON.stringify(state.remoteAsks)
-    state.remoteAsks = list
+    const [remoteAsks, orgAsks] = await Promise.all([orca.plugin.request('guide.reapply.remote', null, MID), orca.plugin.request('org.remote.asks', null, MID)])
+    const changed = JSON.stringify([remoteAsks, orgAsks]) !== JSON.stringify([state.remoteAsks, state.orgAsks])
+    Object.assign(state, { remoteAsks, orgAsks })
     if (changed && state.tab === 'org' && state.view === 'list') draw()
   } catch {}
 }
@@ -202,7 +204,7 @@ async function loadAutoReapply() {
 
 // 0.9.36 결과를 기다리는 요청이 있으면 조직 탭 목록을 보는 동안 10초마다 묻는다
 setInterval(() => {
-  if (state.tab === 'org' && state.view === 'list' && !document.hidden && state.remoteAsks.some((a) => a.state === 'sent')) void loadRemoteAsks()
+  if (state.tab === 'org' && state.view === 'list' && !document.hidden && [...state.remoteAsks, ...state.orgAsks].some((a) => a.state === 'sent')) void loadRemoteAsks()
 }, 10_000)
 
 // 조직 탭 목록을 보는 동안 30초마다. 다른 탭·화면이거나 패널이 가려졌으면 묻지 않는다
@@ -405,7 +407,8 @@ function orgList() {
     {},
     el('div', { class: 'head' }, el('h2', {}, `봇 ${org.bots.length}개`), el('div', { class: 'head-actions' }, sortMenu(), button('봇 추가', () => go('add')), button('조직도', openChart), button('지침 다시 적용', () => reapplyPreview(null), { title: '고친 지침 문안(guides.json)을 모든 봇의 사무실 지침 구간에 역할 그대로 다시 씁니다. 다른 컴퓨터 봇은 그 컴퓨터에 요청을 보냅니다. 먼저 확인 창을 띄웁니다' }))),
     reapplyBox(null),
-    remoteAskBox(),
+    remoteAskBox('다른 컴퓨터에 보낸 지침 다시 적용', state.remoteAsks, (a) => `봇 ${a.bots}개`),
+    remoteAskBox('다른 컴퓨터에 보낸 조직 설정', state.orgAsks, (a) => `${a.bot} ${a.kind === 'read' ? 'SOUL.md 보기' : '바꾸기'}`),
     autoReapplyBox(),
     el(
       'div',
@@ -511,20 +514,19 @@ const REMOTE_ASK_STATE = {
   timeout: '시간 초과(30분 넘게 결과 없음)'
 }
 
-/** 0.9.36 다른 컴퓨터에 보낸 지침 요청. 결과가 오면 봇별 결과를 줄로 보임 */
-function remoteAskBox() {
-  const list = state.remoteAsks
+/** 0.9.36 다른 컴퓨터에 보낸 요청. 결과가 오면 봇별 결과를 줄로 보임. what은 요청마다 무엇을 보냈는지 */
+function remoteAskBox(title, list, what) {
   if (list.length === 0) return null
   const time = (at) => new Date(at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
   return el(
     'div',
     { class: 'box small' },
-    el('strong', {}, '다른 컴퓨터에 보낸 지침 다시 적용'),
+    el('strong', {}, title),
     ...list.map((a) =>
       el(
         'div',
         {},
-        el('p', { class: a.state === 'done' || a.state === 'sent' ? '' : 'warn' }, `${time(a.at)} · ${a.computer} · 봇 ${a.bots}개 · ${REMOTE_ASK_STATE[a.state] ?? a.state}`),
+        el('p', { class: a.state === 'done' || a.state === 'sent' ? '' : 'warn' }, `${time(a.at)} · ${a.computer} · ${what(a)} · ${REMOTE_ASK_STATE[a.state] ?? a.state}`),
         ...a.outcomes.map((o) => el('p', { class: o.ok ? 'muted' : 'warn' }, `${o.ok ? '✓' : '✕'} ${o.name}: ${o.message}`))
       )
     )
@@ -605,8 +607,45 @@ async function openBot(name) {
 
 /** 0.9.28 다른 컴퓨터 봇은 이름이 아니라 봇 id와 컴퓨터로 고른다 */
 function openRemote(bot) {
-  state.remote = { bot, file: 'SOUL.md', text: '', confirm: false, busy: false, result: null }
+  state.remote = { bot, file: 'SOUL.md', text: '', confirm: false, busy: false, result: null, role: '', plan: null }
   go('remote')
+}
+
+/** 0.9.40 다른 컴퓨터 봇의 역할 바꾸기. 고른 역할을 미리 본 뒤 그 컴퓨터에 요청을 보냄. 총괄 팀장은 여기서 주거나 빼지 않음 */
+function remoteRoleBox(r) {
+  const { bot, plan } = r
+  if (!bot.role) return el('p', { class: 'small muted' }, `역할을 아직 받지 못했습니다. ${bot.computer}에 OrcaBoard 0.9.40 이상이 켜져 있고 두 컴퓨터가 서로 연결되어 있으면 1분 안팎에 보입니다.`)
+  if (bot.role === '총괄 팀장') return el('p', { class: 'small muted' }, `총괄 팀장의 역할은 ${bot.computer}의 조직 탭에서만 바꿉니다.`)
+  const preview = () => act('역할 바꾸기', async () => {
+    r.plan = await orca.plugin.request('org.remote.preview', { id: bot.id, role: r.role }, MID)
+    return { name: bot.name, ok: r.plan.plan !== null, message: r.plan.plan ? '미리보기입니다. 아직 바꾸지 않았습니다.' : '바꿀 수 없습니다. 까닭은 아래에 있습니다.' }
+  })
+  const apply = () => act(
+    '역할 바꾸기',
+    async () => {
+      await orca.plugin.request('org.remote.apply', { planId: plan.plan }, MID)
+      return { name: bot.name, ok: true, message: `${bot.computer}에 요청을 보냈습니다. 1~2분 뒤 조직 탭 위에 결과가 보입니다.` }
+    },
+    async () => {
+      r.plan = null
+      await loadRemoteAsks()
+    }
+  )
+  return el(
+    'div',
+    { class: 'box small' },
+    field('역할', select([{ value: '', label: '역할 고르기' }, { value: '팀원', label: '팀원' }, { value: 'none', label: '지침 빼기' }], r.role, (v) => { Object.assign(r, { role: v, plan: null }); draw() }, '역할')),
+    plan
+      ? el(
+          'div',
+          {},
+          ...plan.rows.map((x) => el('p', {}, `${x.item}: ${x.before} → ${x.after}`)),
+          ...plan.notes.map((x) => el('p', { class: 'muted' }, x)),
+          ...plan.problems.map((x) => el('p', { class: 'warn' }, x)),
+          el('div', { class: 'row' }, button('바꾸기 요청 보내기', () => void apply(), { class: 'primary', disabled: !plan.plan }), button('취소', () => { r.plan = null; draw() }, { class: 'link' }))
+        )
+      : button('미리보기', () => void preview(), { disabled: !r.role })
+  )
 }
 
 /**
@@ -636,10 +675,11 @@ function remoteView() {
       'div',
       { class: 'profile' },
       avatar(bot.name, 'xl', bot.id),
-      el('div', { style: 'flex:1;min-width:0' }, el('div', { class: 'name' }, bot.name), el('div', { class: 'row small' }, el('span', { class: 'badge' }, bot.computer), el('span', { class: 'badge' }, bot.agent))),
+      el('div', { style: 'flex:1;min-width:0' }, el('div', { class: 'name' }, bot.name), el('div', { class: 'row small' }, bot.role ? el('span', { class: 'badge' }, roleText(bot.role)) : null, el('span', { class: 'badge' }, bot.computer), el('span', { class: 'badge' }, bot.agent))),
       button('지침 다시 적용', () => reapplyPreview(null, bot), { title: '이 봇의 사무실 지침 구간을 지금 역할 그대로 이 컴퓨터의 지침 문안으로 다시 쓰도록 그 컴퓨터에 요청합니다. 먼저 확인 창을 띄웁니다' })
     ),
     reapplyBox(`remote:${bot.id}`),
+    remoteRoleBox(r),
     el(
       'div',
       { class: 'box small' },

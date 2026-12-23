@@ -44,27 +44,27 @@ export type Ask = AskHead & { sections: GuideSection[] | null }
 export type DoneState = 'done' | 'off' | 'expired' | 'older' | 'invalid'
 export type Done = { id: string; at: number; from: string; state: DoneState; outcomes: Outcome[] }
 
-const SELF = /^[0-9a-f]{16}$/
-const ID = /^[A-Za-z0-9_-]{1,64}$/
+export const SELF = /^[0-9a-f]{16}$/
+export const ID = /^[A-Za-z0-9_-]{1,64}$/
 const ASK_ID = /^r-[0-9a-z-]{1,40}$/
-const HASH = /^[0-9a-f]{16}$/
+export const HASH = /^[0-9a-f]{16}$/
 const ROLES: readonly GuideRole[] = ['총괄 팀장', '팀원']
 const DONE_STATES: readonly DoneState[] = ['done', 'off', 'expired', 'older', 'invalid']
 /** 제어 문자. 받은 글은 화면과 SOUL.md에 들어가므로 막는다 */
-const CONTROL = /[\u0000-\u001f\u007f]/
+export const CONTROL = /[\u0000-\u001f\u007f]/
 
-const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-const int = (value: unknown, min: number, max: number): value is number => Number.isInteger(value) && (value as number) >= min && (value as number) <= max
-const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max && !CONTROL.test(value)
-const time = (value: unknown): value is number => int(value, 0, Number.MAX_SAFE_INTEGER)
+export const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+export const int = (value: unknown, min: number, max: number): value is number => Number.isInteger(value) && (value as number) >= min && (value as number) <= max
+export const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max && !CONTROL.test(value)
+export const time = (value: unknown): value is number => int(value, 0, Number.MAX_SAFE_INTEGER)
 /** 남길 글을 한 줄로: 제어 문자는 빈칸, 길면 줄임, 비면 「-」 */
-const clip = (value: string, max: number) => {
+export const clip = (value: string, max: number) => {
   const one = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim() || '-'
   return one.length > max ? `${one.slice(0, max - 1)}…` : one
 }
 
 /** 줄에서 태그 뒤 JSON 객체를 꺼낸다. 아니면 null */
-function body(line: unknown, tag: string): Record<string, unknown> | null {
+export function body(line: unknown, tag: string): Record<string, unknown> | null {
   if (typeof line !== 'string' || !line.startsWith(tag) || line.length > 8192) return null
   try {
     const value: unknown = JSON.parse(line.slice(tag.length))

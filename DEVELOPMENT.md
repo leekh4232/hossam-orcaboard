@@ -15,6 +15,7 @@
 - 읽지 못한 값은 그리지 않음(0.8.0): Orca가 값을 주지 않은 기간(예: 5시간 한도가 없는 요금제의 `session: null`)은 「확인 불가」로 두지 않고 고리째 뺌. 한도도 쓴 금액도 모르는 추가 사용도 뺌. 읽은 값이 하나도 없는 AI는 이름째 빼고, 모두 없으면 칸을 숨김. 0.7.0까지는 빠진 쪽을 「확인 불가」로, 일하는데 값이 없는 AI를 이름과 「확인 불가」로 보였음. 풀리는 시각이 지난 옛 값은 값을 읽은 것이라 그대로 「새 값 기다리는 중」으로 보임. Copilot처럼 Orca가 `buckets`로만 주는 값은 이 화면이 읽지 않아 나오지 않음
 - 탭(0.8.0): 패널 맨 위 탭 줄의 첫 탭이 작업 현황이고, 나머지는 사무실 관리 탭(아래 「사무실 관리」). 다른 탭을 보는 동안에는 작업 현황을 읽지 않고, 돌아오면 바로 읽음
 - 새로 읽지 못한 계정 접기(0.9.39): `panel/usage.js`의 `unreadText`가 판단하고 상태 글을 돌려줌(고리 없음, 기간이 있는데 모두 풀리는 시각이 지남, `usage.failed`, 고른 값의 원격 상태가 `ok` 아님). 5분 넘은 값만으로는 접지 않음. 누른 상태는 `cardsClosed`와 짝인 `unreadOpen`(메모리)에 두고, 확인 줄을 연 칸은 도중에 접지 않음
+- 계정별 마지막 사용량(0.9.40, `src/usagememory.ts`): Orca는 쓰지 않는 Claude 계정을 새로 읽지 않고 읽어 둔 값도 다시 켜면 비워서, 받은 값을 저장소 `accountUsage`에 `<AI>:<계정 id>`마다 둠. Orca가 숫자를 주지 않을 때만 읽은 시각 그대로 채움. 원본 계정 id(`owner`)가 달라졌으면 채우지 않고, 목록에서 빠진 계정은 지움. 풀리는 시각을 모르는 기간은 그 길이가 지나면 비움. 숫자가 바뀌면 바로, 시각만 바뀌면 5분마다 저장함. 패널과 원격 사용량 줄이 같은 기억을 씀. API 직접 호출과 자격 증명 읽기는 하지 않음
 - 오래된 사용량: Orca가 값을 받은 지 5분이 넘었거나 새로 읽지 못하면 몇 분 전 값인지 적음. 풀리는 시각이 지난 옛 값은 숫자 대신 새 값을 기다린다고 적음
 - 필터: 봇과 프로젝트로 거르며, 진행률·남은 작업 수·예상 시각도 거른 작업만으로 다시 계산함. 내 답을 기다리는 일이 필터에 가려지면 따로 알림
 - 프로젝트 목록(0.9.10): `board.read`가 컴퓨터마다 한 번 `repo list`(다른 컴퓨터는 `--environment`)를 읽어, 작업의 `labels.projects` 가운데 그 컴퓨터에 등록된 이름(`displayName`과 글자 그대로 같은 것)만 `labels.listed`에 넣음(`board.ts`의 `labelsOf`). 등록 목록을 읽지 못한 컴퓨터는 `listed`가 `projects` 그대로임. 패널의 `listedOf`(`panel/format.js`)는 이름이 없으면 「프로젝트 없음」(`NO_PROJECT`), 이름은 있는데 `listed`가 비면 「기타」(`OTHER_PROJECT`, 값 `*`. 적힌 이름에서 `*`를 지우므로 겹치지 않음), 그 밖에는 `listed`의 이름으로 목록과 필터를 만듦. 목록 차례는 이름(`localeCompare(…, 'ko')`), 「기타」, 「프로젝트 없음」. 카드의 프로젝트 이름은 `projects` 그대로 보임. 0.9.9까지는 `projects`를 그대로 목록에 올려 옛 이름, 지운 저장소의 폴더 이름, 등록하지 않은 이름이 모두 나왔음
@@ -222,6 +223,15 @@
   - 알림·패널: 다시 씀·실패가 1개 이상일 때만 `notifications.show` 하나와 `office.changed`. `last`(`AutoReapply`: 개수와 다시 씀·실패·건너뜀 줄)는 `guide.reapply.auto`로 패널 조직 탭 위 「최근 자동 지침 다시 적용」에 보임
   - 원격 요청과 겹침: 받은 요청이 `guides.json`의 sections를 바꾸면 같은 차례의 자동 적용이 나머지 봇을 맞추고, 요청으로 이미 쓴 봇은 `same`이라 다시 쓰지 않음. 버튼·원격 요청 동작은 그대로임
 
+### 조직 직접 설정 0.9.40
+
+- 처리: `src/office/orgcontrol.ts`. 명령과 조직 탭의 다른 컴퓨터 봇 화면이 같은 미리보기·적용을 씀. 쓰기는 봇 상세 저장과 같은 `saveBot`(`worker.ts`) 하나라 해시 확인·`backups/soul/`·총괄 팀장 한 명 규칙이 같음. 총괄 팀장 역할은 `orgSetOf`가 값으로 받지 않고, 지금 총괄 팀장인 봇의 역할 변경은 `roleRefusal`이 막음
+- 요청자 확인: `requireChief`. 이 컴퓨터에서 구간 역할이 총괄 팀장인 봇이 정확히 한 명이고, 명령이 보낸 `ORCA_AGENT_SESSION_ID`가 그 봇의 `bot chats`에 열린 대화로 있어야 함. 세션 번호는 비밀값이 아니라 같은 사용자 계정의 다른 프로그램이 흉내 낼 수 있음. `ORCA_BOT_TOOLS_TOKEN`은 Codex 봇 프로세스에 없어 쓰지 못함
+- 명령 통로: `src/office/orginbox.ts`. 포트를 열지 않고 `<자료 폴더>/org-control/`(0700)의 `req-<16자리 16진수>.json`을 2초마다 읽어 지운 뒤 `res-….json`으로 답함. 2분 지난 요청은 실행하지 않음. 명령 본체는 `src/orgctl.mjs`이고, 켤 때마다 `<자료 폴더>/bin/`에 지금 설치 폴더를 가리키는 실행 파일을 다시 씀. 실행 파일은 `nodeCommand`(`src/cli.ts`)가 고름: worker가 Bun이면 스크립트를 받지 않아 같은 앱의 Orca를 `ELECTRON_RUN_AS_NODE=1`로 부름
+- 다른 컴퓨터: `src/orgremote.ts`. 지침 다시 적용과 같은 기록 통로와 30초 주기를 씀. 상태 줄 `orcaboard-org/1`은 `{at, self, receive, guides, bots: [{id, role, hash, model, effort}], reads}`이고 SOUL.md 원문이 없음. 요청 `orcaboard-org-ask/1`과 결과 `orcaboard-org-done/1`은 JSON을 3500자씩 최대 16조각으로 나눈 `{id, at, from, to, sha, part, parts, data}`임
+- 받는 쪽: 형식·길이·제어 문자 검사, 30분 유효, 요청 번호를 저장소 `orgReceived`에 먼저 적고 한 번만 처리, 설정 `receiveOrg`, 지금 해시·모델·강도가 보낸 쪽이 본 값(`base`)과 같은지 확인한 뒤 `saveBot`으로 씀. 보낸 컴퓨터의 누가 시켰는지는 확인하지 못하고 연결된 설치의 요청이라는 것까지만 앎
+- 옛 판과 섞임: 0.9.39 이하는 상태 줄이 없어 역할을 모르고, 보내는 쪽이 요청을 만들지 않음
+
 ### 봇 상세 0.8.0
 
 Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것만 다룸. 화면 자동 조작과 Orca 내부 파일·DB 쓰기는 하지 않음
@@ -281,6 +291,8 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - `src/avatars.ts`: `~/.orca/bots`의 `bot.json`에서 id, 그림, 바탕색만 읽고, 설치된 Orca의 `app.asar`에서 캐릭터 그림을 실행 중에 읽음. 그림은 Orca의 저작물이라 이 저장소에 넣지 않음. 봇마다 한 번만 패널로 보냄
 - `src/remoteavatars.ts`: 0.9.1 원격 봇 그림. 남기는 쪽은 20초마다 자기 봇마다 `orcaboard-avatar/1 {"id","avatar","color"[,"image"]}` 줄을 만들어 그 봇의 마지막 줄과 다를 때만 `orca.log`로 남김(0.9.2. 0.9.1은 10분마다, 기록 어디에든 같은 줄이 있으면 남기지 않아 A → B → A로 되돌린 값을 남기지 못했음). 켜고 20초 뒤와 10분마다는 `orca plugin logs <자기 key>`를 읽어 봇마다 마지막 줄을 다시 맞추므로 밀려났거나 비었으면 다시 남김. 20초 확인은 bot.json을 읽고 avatar.png는 수정 시각·크기가 바뀔 때만 읽어 다시 줄임. Orca는 플러그인마다 최근 200줄을 메모리에만 두고(Orca를 다시 켜면 비움, 플러그인을 다시 켜는 것으로는 비우지 않음) 한 줄은 8192자까지 받으므로 줄은 8000자 아래로 둠. 읽는 쪽은 화면이 물을 때만 `bot list`의 `server.on`으로 `orca plugin logs <자기 key> --environment <서버>`를 서버마다 한 번 읽고(0.9.2: 읽었으면 45초, 못 읽었거나 비었으면 60초 동안 다시 읽지 않음. 0.9.1은 10분·3분), 봇 id마다 마지막 맞는 줄을 씀. 읽지 못하거나 어떤 봇의 줄이 밀려났으면 앞서 읽은 값을 둠. 바꾼 뒤 이 컴퓨터 화면에 보이기까지 가장 늦으면 20초(남김) + 45초(캐시) + 30초(화면이 다시 물음) ≈ 95초(원격 명령 시간 별도). 값 검사: id `[A-Za-z0-9_-]{1,64}`, 캐릭터 `mascot:[A-Z][0-9]{1,3}`, 색 `#rrggbb`(소문자)나 빈 값, 이모지는 16자 이하이고 `<>"'&\` 공백 없음, 사진은 base64 7400자·5600바이트 이하에 PNG·WebP 머리글
 - `src/remotereapply.ts`: 0.9.36 다른 컴퓨터 봇의 「지침 다시 적용」 줄(상태·요청·결과)의 만들기와 검사. 위 「사무실 관리」의 설명을 봄
+- `src/orgremote.ts`, `src/orgctl.mjs`, `src/office/orgcontrol.ts`, `src/office/orginbox.ts`: 0.9.40 총괄 팀장의 조직 직접 설정. 위 「조직 직접 설정」의 설명을 봄
+- `src/usagememory.ts`: 0.9.40 계정별 마지막 사용량
 - `src/remoteusage.ts`: 0.9.2 원격 사용량. `orca account list`는 `--environment`를 받지 않아 그림과 같은 플러그인 기록 통로를 씀. 남기는 쪽(`startPublishing`)은 1분마다 `usage.read`와 같은 값을 읽어 `orcaboard-usage/1 {"at","ais"}` 한 줄을 남김. 0.9.31부터 줄에 `name`(시스템 설정의 컴퓨터 이름, 63자 이하에 `<>"'&\`와 제어 문자 없음, 틀리면 그 칸만 버림)을 더함. ais는 AI마다 agent, updatedAt, failed, limits(name, kind, used는 정수로 반올림, resetsAt), extra(spent, limit, currency), account뿐임. 값이 바뀌어도 10분(`USAGE_MIN_MS`)에 한 번을 넘기지 않고, updatedAt만 바뀐 것은 바뀐 것으로 치지 않으며, 바뀌지 않아도 30분(`USAGE_BEAT_MS`)마다 남김. 자기 기록을 다시 맞출 때(켜고 20초 뒤와 10분마다) 줄이 없으면 바로 다시 남김. 하루 최대 144줄이라 그림 줄(봇마다 한 줄)이 200줄 밖으로 밀려나지 않음. 줄은 8000자를 넘으면 남기지 않음. 읽는 쪽(`usage.remote`)은 화면이 사용량을 읽을 때만 서버마다 기록을 읽고, 그림과 같은 캐시(`createLogCache`, 45초·실패 60초)를 함께 씀. 서버 목록은 `bot list`를 60초 캐시함. 받은 값은 agent `[a-z][a-z0-9-]{0,19}`, kind 네 가지, name 24자 이하, used 0~10000, 통화 대문자 세 글자, 계정 254자 이하에 공백과 `<>"'&\` 없음, AI 8개·기간 12개 이하로 검사하고 걸리면 그 줄을 버림. state는 ok, stale(받은 지 45분 넘음), none(받은 줄 없음, 0.9.1 이하이거나 아직 안 남김), offline(기록을 읽지 못함)이고 앞서 받은 값은 지우지 않음. 가장 늦은 반영은 10분 + 1분 + 45초 + 화면 새로고침
 - `src/pngsmall.ts`: 0.9.1 올린 사진(avatar.png)을 가운데 정사각형으로 잘라 56·48·40·32px 순으로 줄여 base64 7400자 안에 드는 첫 크기를 씀. 새 의존성 없이 `node:zlib`로 PNG를 풀고 만듦(겹침 없는 8·16비트와 팔레트만, 4096px·8MB까지). 받지 않는 형식이면 사진 없이 남겨 받는 쪽은 첫 글자
 - `src/usage.ts`: `account list`에서 AI마다 사용량 숫자와 그 숫자를 읽은 계정의 이메일(`accountOf`: `readingAccount` → `activeAccountIdsByRuntime.host`·`activeAccountId` → 시스템 기본 계정 순)을 고름. 이메일은 화면으로만 보내고 기록·백업·`org.json`에 저장하지 않음. 계정 id는 보내지 않음. 작업 목록과 따로 읽어 느리거나 실패해도 목록을 막지 않음

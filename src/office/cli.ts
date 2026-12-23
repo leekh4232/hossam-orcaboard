@@ -31,7 +31,7 @@ const READ_ONLY_EXACT = new Set(['bot tools', 'google status', 'mcp list', 'stat
 /** 기록을 남기고 되돌릴 수 있는 쓰기 명령 */
 export const WRITE_COMMANDS = ['repo hide', 'repo unhide', 'plugin open'] as const
 
-export type Purpose = 'avatar' | 'unregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory' | 'cleanup' | 'open-bot' | 'tools' | 'account'
+export type Purpose = 'avatar' | 'unregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory' | 'cleanup' | 'open-bot' | 'tools' | 'account' | 'org-caller'
 
 /**
  * 정해진 적용 경로에서만 여는 쓰기 명령과, 그 경로에서 받는 인자.
@@ -54,8 +54,9 @@ export const GUARDED_COMMANDS: Record<string, { purposes: Purpose[]; flags: stri
   'orchestration worker-release': { purposes: ['cleanup'], flags: ['--dispatch'] },
   'worktree set': { purposes: ['cleanup'], flags: ['--worktree', '--workspace-status'] },
   // 0.5.0 「Orca에서 열기」(옛 「상세 설정」): 봇 대화 목록을 읽고 Home 대화 탭을 앞에 띄움(Orca에 봇 설정만 여는 주소가 없어 봇 화면을 엶)
-  'bot chats': { purposes: ['open-bot'], flags: ['--bot', '--focus'] },
-  // 0.9.1 원격 봇 그림, 0.9.2 원격 사용량, 0.9.36 원격 지침 다시 적용: 이 플러그인 자신의 기록만 읽음(다른 플러그인 key는 막음, 아래 ownPluginKey). 용도 이름은 avatar 그대로임
+  // 0.9.40 조직 설정 명령을 부른 대화가 총괄 팀장 봇의 것인지 볼 때는 목록만 읽음(org-caller)
+  'bot chats': { purposes: ['open-bot', 'org-caller'], flags: ['--bot', '--focus'] },
+  // 0.9.1 원격 봇 그림, 0.9.2 원격 사용량, 0.9.36 원격 지침 다시 적용, 0.9.40 원격 조직 설정: 이 플러그인 자신의 기록만 읽음(다른 플러그인 key는 막음, 아래 ownPluginKey). 용도 이름은 avatar 그대로임
   'plugin logs': { purposes: ['avatar'], flags: ['--environment'] },
   // 0.9.15 AI 사용량 탭의 「바꾸기」: 이 컴퓨터에서 새로 시작하는 그 AI의 계정만 바꿈(--environment는 받지 않음, CLI도 거절함)
   'account select': { purposes: ['account'], flags: ['--agent', '--account'] }
@@ -76,7 +77,7 @@ const PURPOSE_LABEL: Record<string, string> = {
   'bot memory': '복원 되돌리기나 봇 상세의 MEMORY.md 줄 지우기',
   'orchestration worker-release': '워커 정리',
   'worktree set': '워커 정리',
-  'bot chats': '봇 화면 열기',
+  'bot chats': '봇 화면 열기와 조직 설정 명령의 요청자 확인',
   'plugin logs': '원격 봇 그림·사용량·지침 요청 읽기',
   'account select': 'AI 사용량 탭의 계정 바꾸기'
 }
@@ -112,6 +113,7 @@ export function refusal(args: readonly string[], context: RunContext = {}): stri
       return '복원은 봇 자동화를 꺼진 상태(--disabled)로만 만듭니다.'
     }
     if (command === 'bot chats' && args[2] !== undefined && args[2] !== 'open' && !args[2].startsWith('--')) return '허용 목록에 없는 명령입니다: orca bot chats ' + args[2]
+    if (command === 'bot chats' && context.purpose === 'org-caller' && (args.length !== 4 || args[2] !== '--bot')) return '요청자 확인은 봇의 대화 목록만 읽습니다.'
     if (command === 'plugin logs' && (ownPluginKey === null || args[2] !== ownPluginKey)) return '이 플러그인 자신의 기록만 읽을 수 있습니다: orca plugin logs ' + (args[2] ?? '')
     if (command === 'plugin logs' && !(args.length === 3 || (args.length === 5 && args[3] === '--environment'))) return '원격 봇 그림·사용량·지침 요청 읽기는 --environment 하나만 받습니다.'
     if (command === 'bot memory' && args[2] !== 'forget') return '허용 목록에 없는 명령입니다: orca bot memory ' + (args[2] ?? '')

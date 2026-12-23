@@ -7,6 +7,8 @@ import { CLI_ANSWERS, fakeOrca, memoryFs, NOW, TEST_PROFILE } from './testdata'
 import { activateWith, type Deps } from './worker'
 import { allowOwnLogs } from './cli'
 import { ASK_TAG, askLines, DONE_TAG, doneLine, expectedHash, parseDone, stateLine, type GuideState } from '../remotereapply'
+import { ORG_ASK_TAG, ORG_DONE_TAG, latestOrgState, orgStateLine, packetsFor, packLines, parseDoneBody, type OrgAskBody, type OrgSet, type OrgState } from '../orgremote'
+import { hashText } from './soul'
 import { makeBundle, writeBundle } from './backupfs'
 import { makeZip, unzip } from './zip'
 
@@ -1048,4 +1050,156 @@ test('원격 지침 다시 적용(받는 쪽): 받기 꺼짐·시간 초과·더
   order.answers['plugin logs'] = logsOf(...askFor({ id: 'r-new', at: NOW - 60_000 }), ...askFor({ id: 'r-old', at: NOW - 120_000 }))
   await order.tick()
   assert.deepEqual(doneOf(order.worker.logs).map((d) => [d?.id, d?.state]), [['r-new', 'done'], ['r-old', 'older']])
+})
+
+// ── 0.9.40 총괄 팀장의 조직 직접 설정 ─────────────────────────────
+
+const CHIEF_SOUL = OLD_MEMBER.replace('사무실 지침(팀원)', '사무실 지침(총괄 팀장)')
+const CHAT = 'chat-chief'
+const MEMBER_PATH = '/home/me/.orca/bots/bot-2/SOUL.md'
+const NO_CHANGE: OrgSet = { role: null, purpose: null, soul: null, model: null, effort: null }
+type OrgCommand = Parameters<NonNullable<Deps['orgCommand']>>[0]
+
+/** 개발팀장(b2)이 총괄 팀장, 비서실장(b1)이 지침 구간 없는 봇, 원격봇(b3)은 서버 remote에 있음 */
+async function chief(state: OrgState | null = null, answers: Record<string, unknown> = {}) {
+  allowOwnLogs(KEY)
+  let command: OrgCommand = async () => null
+  const all: Record<string, unknown> = {
+    ...REAPPLY_ANSWERS,
+    'bot chats': { chats: [{ id: CHAT }, { id: 'chat-closed', closed: true }] },
+    'plugin logs': logsOf(...(state ? [orgStateLine(state)!] : [])),
+    ...answers
+  }
+  const started = await start([], all, NO_STATE, TEST_PROFILE, DATA, CHIEF_SOUL, {
+    deps: { pluginKey: KEY, orgCommand: (handle) => void (command = handle) },
+    host: { storage: { guideSelf: SELF_A } }
+  })
+  started.homes.set('b1', '/home/me/.orca/bots/bot-2')
+  started.files.set(MEMBER_PATH, SOUL_TEXT)
+  const call = (name: string, input: Record<string, unknown> = {}, session: unknown = CHAT) => command(session, name, input) as Promise<any>
+  return { ...started, answers: all, call }
+}
+
+const ORG_B: OrgState = { at: NOW - 60_000, self: SELF_B, receive: true, guides: true, bots: [{ id: 'b3', role: null, hash: hashText(SOUL_TEXT), model: null, effort: null }], reads: [SELF_A] }
+
+test('0.9.40 조직 설정 명령: 총괄 팀장 봇의 열린 대화에서 부른 것만 받음', async () => {
+  const { call } = await chief()
+  for (const session of [null, '', 'chat-other', 'chat-closed']) await assert.rejects(call('list', {}, session), /총괄 팀장 봇이 자기 대화에서/)
+  const { bots } = await call('list')
+  assert.deepEqual(bots.map((b: any) => [b.name, b.computer, b.role]), [['비서실장', null, '그 밖'], ['개발팀장', null, '총괄 팀장'], ['원격봇', 'studio', null]])
+})
+
+test('0.9.40 조직 설정 명령: 미리보기는 쓰지 않고, 적용은 계획마다 한 번만 백업한 뒤 씀', async () => {
+  const { call, files, writes, backups } = await chief()
+  const plan = await call('preview', { bot: '비서실장', set: { role: '팀원', purpose: '일정 정리' } })
+  assert.deepEqual(plan.problems, [])
+  assert.deepEqual(plan.rows.map((r: any) => [r.item, r.after]), [['역할', '팀원'], ['하는 일', '일정 정리']])
+  assert.deepEqual(writes, [])
+  const { outcomes, request } = await call('apply', { plan: plan.plan })
+  assert.equal(request, null)
+  assert.ok(outcomes.length > 0 && outcomes.every((o: any) => o.ok), JSON.stringify(outcomes))
+  assert.deepEqual(writes, [MEMBER_PATH])
+  assert.deepEqual(backups, [SOUL_TEXT])
+  assert.match(files.get(MEMBER_PATH)!, /일정 정리[\s\S]*사무실 지침\(팀원\)/)
+  await assert.rejects(call('apply', { plan: plan.plan }), /다시 미리보기/)
+})
+
+test('0.9.40 조직 설정 명령: 총괄 팀장 역할, 지침 구간을 바꾼 글, 본 뒤에 바뀐 파일은 쓰지 않음', async () => {
+  const { call, files, writes } = await chief()
+  await assert.rejects(call('preview', { bot: '비서실장', set: { role: '총괄 팀장' } }), /주인이 그 컴퓨터의 조직 탭/)
+  const demote = await call('preview', { bot: '개발팀장', set: { role: '팀원' } })
+  assert.equal(demote.plan, null)
+  assert.match(demote.problems.join(), /총괄 팀장의 역할은/)
+  const block = await call('preview', { bot: '비서실장', set: { soul: CHIEF_SOUL } })
+  assert.equal(block.plan, null)
+  assert.match(block.problems.join(), /지침 구간이 바뀌/)
+
+  const plan = await call('preview', { bot: '비서실장', set: { purpose: '일정 정리' } })
+  files.set(MEMBER_PATH, `${SOUL_TEXT}새 줄\n`)
+  const { outcomes } = await call('apply', { plan: plan.plan })
+  assert.deepEqual(outcomes.map((o: any) => o.ok), [false])
+  assert.match(outcomes[0].message, /다시 미리보기/)
+  assert.deepEqual(writes, [])
+})
+
+test('0.9.40 원격 조직 설정(보내는 쪽): 「그 밖」 봇을 팀원으로 바꾸는 요청을 보내고 결과를 읽음', async () => {
+  const { call, worker, answers, writes } = await chief(ORG_B)
+  const plan = await call('preview', { bot: '원격봇', set: { role: '팀원' } })
+  assert.deepEqual(plan.problems, [])
+  assert.deepEqual(plan.rows, [{ item: '역할', before: '그 밖', after: '팀원' }])
+  const { request } = await call('apply', { plan: plan.plan })
+  assert.equal(request.state, 'sent')
+  const [sent] = packetsFor([...worker.logs], ORG_ASK_TAG, SELF_A, SELF_B)
+  assert.deepEqual(sent.value, { kind: 'set', bot: 'b3', base: { hash: hashText(SOUL_TEXT), model: null, effort: null }, set: { ...NO_CHANGE, role: '팀원' } })
+  assert.deepEqual(writes, [])
+
+  const done = packLines(ORG_DONE_TAG, { id: request.id, at: NOW, from: SELF_B, to: SELF_A }, { state: 'done', outcomes: [{ name: '원격봇', ok: true, message: '저장했습니다.' }], soul: null })!
+  answers['plugin logs'] = logsOf(orgStateLine(ORG_B)!, ...done)
+  const { requests } = await call('result', { id: request.id })
+  assert.equal(requests[0].state, 'done')
+  assert.deepEqual(requests[0].outcomes.map((o: any) => o.ok), [true])
+})
+
+test('0.9.40 원격 조직 설정(보내는 쪽): 옛 판·한쪽 연결·받기 꺼짐·총괄 팀장·보지 않은 글은 보내지 않음', async () => {
+  const cases: [OrgState | null, RegExp][] = [
+    [null, /0\.9\.40 이상/],
+    [{ ...ORG_B, reads: [] }, /한쪽 연결/],
+    [{ ...ORG_B, receive: false }, /설정이 꺼져/]
+  ]
+  for (const [state, want] of cases) await assert.rejects((await chief(state)).call('preview', { bot: 'b3', set: { role: '팀원' } }), want)
+  const boss = await (await chief({ ...ORG_B, bots: [{ ...ORG_B.bots[0], role: '총괄 팀장' }] })).call('preview', { bot: 'b3', set: { role: 'none' } })
+  assert.equal(boss.plan, null)
+  const blind = await (await chief(ORG_B)).call('preview', { bot: 'b3', set: { soul: SOUL_TEXT } })
+  assert.equal(blind.plan, null)
+  assert.match(blind.problems.join(), /show --soul/)
+})
+
+/** 받는 쪽(B). 개발팀장(b2)에게 온 요청을 처리한 결과를 돌려줌 */
+async function orgReceiver(soulText: string, make: (now: OrgState['bots'][number]) => OrgAskBody, { at = NOW - 60_000, settings = {} as Record<string, boolean> } = {}) {
+  allowOwnLogs(KEY)
+  let tick: () => Promise<void> = async () => {}
+  const answers: Record<string, unknown> = { ...REAPPLY_ANSWERS, 'plugin logs': logsOf() }
+  const started = await start([], answers, NO_STATE, TEST_PROFILE, DATA, soulText, {
+    deps: { pluginKey: KEY, remoteTick: (t) => void (tick = t) },
+    host: { storage: { guideSelf: SELF_B }, settings }
+  })
+  await tick()
+  const state = latestOrgState([...started.worker.logs])!
+  const lines = packLines(ORG_ASK_TAG, { id: 'o-0123456789abcdef', at, from: SELF_A, to: SELF_B }, make(state.bots.find((b) => b.id === 'b2')!))!
+  answers['plugin logs'] = logsOf(orgStateLine({ ...ORG_B, self: SELF_A, bots: [], reads: [SELF_B] })!, ...lines)
+  await tick()
+  await tick()
+  const done = packetsFor([...started.worker.logs], ORG_DONE_TAG, SELF_B, SELF_A).map((p) => parseDoneBody(p.value)!)
+  return { ...started, state, done }
+}
+const setAsk = (set: Partial<OrgSet>, base: Partial<OrgState['bots'][number]> = {}) => (now: OrgState['bots'][number]): OrgAskBody => {
+  const { hash, model, effort } = { ...now, ...base }
+  return { kind: 'set', bot: 'b2', base: { hash, model, effort }, set: { ...NO_CHANGE, ...set } }
+}
+
+test('0.9.40 원격 조직 설정(받는 쪽): 구간 없는 봇을 팀원으로 바꾸고, 같은 요청은 한 번만 처리함', async () => {
+  const { state, done, writes, backups, files } = await orgReceiver(SOUL_TEXT, setAsk({ role: '팀원' }))
+  assert.equal(state.receive, true)
+  assert.equal(state.bots[0].role, null)
+  assert.equal(done.length, 1)
+  assert.equal(done[0].state, 'done')
+  assert.ok(done[0].outcomes.length > 0 && done[0].outcomes.every((o) => o.ok), JSON.stringify(done[0]))
+  assert.equal(done[0].soul, null)
+  assert.equal(writes.length, 1)
+  assert.deepEqual(backups, [SOUL_TEXT])
+  assert.match(files.get(SOUL_PATH)!, /사무실 지침\(팀원\)/)
+})
+
+test('0.9.40 원격 조직 설정(받는 쪽): 받기 꺼짐·늦은 요청·다른 해시·총괄 팀장은 쓰지 않고, SOUL.md는 달라고 할 때만 보냄', async () => {
+  const off = await orgReceiver(SOUL_TEXT, () => ({ kind: 'read', bot: 'b2' }), { settings: { receiveOrg: false } })
+  assert.deepEqual([off.state.receive, off.done[0].state, off.done[0].soul], [false, 'off', null])
+  const late = await orgReceiver(SOUL_TEXT, setAsk({ role: '팀원' }), { at: NOW - 31 * 60_000 })
+  assert.equal(late.done[0].state, 'expired')
+  const moved = await orgReceiver(SOUL_TEXT, setAsk({ role: '팀원' }, { hash: hashText('다른 글') }))
+  assert.match(moved.done[0].outcomes[0].message, /바뀌어 쓰지 않았습니다/)
+  const boss = await orgReceiver(CHIEF_SOUL, setAsk({ role: 'none' }))
+  assert.match(boss.done[0].outcomes[0].message, /총괄 팀장의 역할은/)
+  for (const one of [off, late, moved, boss]) assert.deepEqual(one.writes, [])
+  const read = await orgReceiver(SOUL_TEXT, () => ({ kind: 'read', bot: 'b2' }))
+  assert.equal(read.done[0].soul, SOUL_TEXT)
 })
