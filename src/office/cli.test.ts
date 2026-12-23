@@ -101,6 +101,9 @@ test('봇 화면 열기: bot chats 목록과 open만, 봇 화면 열기에서만
   assert.ok(refusal(['bot', 'chats', '--bot', 'x']))
   assert.ok(refusal(['bot', 'chats', 'close', 'chat-1'], { purpose: 'open-bot' }))
   assert.ok(refusal(['bot', 'chats', '--all'], { purpose: 'open-bot' }))
+  // 0.9.40 조직 설정 명령의 요청자 확인은 목록만
+  assert.equal(refusal(['bot', 'chats', '--bot', 'x'], { purpose: 'org-caller' }), null)
+  assert.ok(refusal(['bot', 'chats', 'open', 'chat-1', '--bot', 'x', '--focus'], { purpose: 'org-caller' }))
 })
 
 test('0.8.0 봇 상세: 도구 더하기·빼기, 메모리 줄 지우기는 각 경로에서만. 0.9.2 둘러보기는 어떤 용도로도 막음', () => {

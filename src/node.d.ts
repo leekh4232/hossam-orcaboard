@@ -38,7 +38,7 @@ declare module 'node:fs' {
 declare module 'node:fs/promises' {
   export function readdir(path: string): Promise<string[]>
   export function readFile(path: string): Promise<Uint8Array>
-  export function mkdir(path: string, options?: { recursive: boolean }): Promise<unknown>
+  export function mkdir(path: string, options?: { recursive: boolean; mode?: number }): Promise<unknown>
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function readdir(
     path: string,
@@ -49,6 +49,10 @@ declare module 'node:fs/promises' {
   export function writeFile(path: string, data: string): Promise<void>
   export function writeFile(path: string, data: string, encoding: 'utf8'): Promise<void>
   export function writeFile(path: string, data: Uint8Array): Promise<void>
+  /** 0.9.40 조직 설정 명령의 요청·답 파일과 실행 파일 */
+  export function writeFile(path: string, data: string, options: { mode: number }): Promise<void>
+  export function chmod(path: string, mode: number): Promise<void>
+  export function rm(path: string, options: { force: true }): Promise<void>
   export function appendFile(path: string, data: string, encoding: 'utf8'): Promise<void>
   export function lstat(path: string): Promise<{ isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean; size: number }>
   export function realpath(path: string): Promise<string>
@@ -96,6 +100,8 @@ declare module 'node:path' {
 }
 declare const process: {
   execPath: string
+  argv: string[]
+  exitCode?: number
   pid: number
   platform: string
   versions: Record<string, string | undefined>

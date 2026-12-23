@@ -47,6 +47,7 @@ import type {
   Action,
   BackupInfo,
   BotDetail,
+  BotSave,
   BotSaveResult,
   BotForm,
   ChangePlan,
@@ -77,6 +78,7 @@ import type {
 } from './protocol'
 import {
   applyBlock,
+  blockText,
   compactDiff,
   diffLines,
   findBlock,
@@ -102,6 +104,8 @@ import { homedir, hostname } from 'node:os'
 import { nodeLeftoverFs, removeSyncLeftovers } from './syncleftover'
 import { isAbsolute, join } from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { createOrgControl, type OrgNow } from './orgcontrol'
+import { startOrgCommands } from './orginbox'
 import {
   ASK_TTL_MS,
   ASK_WAIT_MS,
@@ -121,6 +125,7 @@ import {
   type GuideState,
   type StateBot
 } from '../remotereapply'
+import { latestOrgState, type Packet } from '../orgremote'
 
 export type Deps = {
   run: Run
@@ -183,7 +188,12 @@ export type Deps = {
   remoteTick?: (tick: () => Promise<void>) => void
   /** 시험용: 0.9.37 지침이 바뀌었는지 보는 30초 주기 일을 받음 */
   autoTick?: (tick: () => Promise<void>) => void
+  /** 0.9.40 총괄 팀장의 조직 설정 명령(src/office/orginbox.ts)을 켬. 없으면(시험) 명령 처리 함수를 orgCommand로만 받음 */
+  startOrgCommands?: (dir: string, handle: OrgCommand, active: () => boolean) => Promise<() => void>
+  orgCommand?: (handle: OrgCommand) => void
 }
+
+type OrgCommand = (session: unknown, name: unknown, input: Record<string, unknown>) => Promise<unknown>
 
 /** 0.9.0 중간에 끊기면 안 되는 요청(백업·복원·봇 저장·설정 쓰기 등). 진행 중이면 자동 업데이트가 끝날 때까지 미룸 */
 export const WRITE_HANDLERS = new Set([
@@ -192,6 +202,7 @@ export const WRITE_HANDLERS = new Set([
   'changes.apply',
   'soul.apply',
   'guide.reapply.apply',
+  'org.remote.apply',
   'bot.save',
   'bot.tools.add',
   'bot.tools.rm',
@@ -239,6 +250,8 @@ type Settings = {
   autoExportHours: number
   /** 0.9.36 다른 컴퓨터에서 온 「지침 다시 적용」 요청을 받는지(기본 켜짐) */
   receiveGuides: boolean
+  /** 0.9.40 다른 컴퓨터에서 온 조직 설정(역할·하는 일·SOUL.md·모델·강도) 요청을 받는지(기본 켜짐) */
+  receiveOrg: boolean
   /** 0.9.37 guides.json 문안이 바뀌면 이 컴퓨터 봇에 스스로 다시 적용하는지(기본 켜짐) */
   autoReapply: boolean
   /** 지침 문안(guides.json). null이면 일반 예시 문안 */
@@ -295,6 +308,7 @@ export function activateWith(deps: Deps) {
         backupDir: typeof all.backupDir === 'string' ? all.backupDir.trim() : '',
         autoExportHours: num(all.autoExportHours, 0),
         receiveGuides: all.receiveGuides !== false,
+        receiveOrg: all.receiveOrg !== false,
         autoReapply: all.autoReapplyGuides !== false,
         sections: profile?.sections ?? null,
         policy: profile?.policy ?? NO_POLICY
@@ -362,7 +376,7 @@ export function activateWith(deps: Deps) {
         orca.storage.get('botRecords'),
         readLaunches()
       ])
-      return buildOrg(bots.bots ?? [], autos.automations ?? [], records as BotRecords | null, deps.now(), launches, await readGuides(bots.bots ?? []))
+      return buildOrg(bots.bots ?? [], autos.automations ?? [], records as BotRecords | null, deps.now(), launches, await readRoles(bots.bots ?? []))
     })
 
     orca.panels.handle('projects.read', () => readProjects())
@@ -448,6 +462,9 @@ export function activateWith(deps: Deps) {
       )
       return guides
     }
+
+    /** 화면에 보일 직책. org.json에는 예전대로 이 컴퓨터 봇만 적는다. 다른 컴퓨터 봇은 그 컴퓨터가 남긴 상태 줄의 역할을 더한다(0.9.40) */
+    const readRoles = async (bots: RawBot[]) => new Map([...org.remoteRoles(), ...(await readGuides(bots))])
 
     /**
      * 총괄 팀장은 한 명만 둔다. 이 컴퓨터 봇 가운데 다른 봇이 이미 총괄 팀장(옛 비서실장 구간 포함)이면 막는다.
@@ -910,10 +927,29 @@ export function activateWith(deps: Deps) {
       }
     }
 
-    /** 자기 상태 줄: 이 컴퓨터 봇마다 역할과 구간 해시(또는 다시 쓰지 않는 까닭). 바뀌었거나 30분이 지났거나 기록에서 사라졌으면 남김 */
-    let stateKey = ''
-    let stateAt = -Infinity
-    let stateCheckAt = -Infinity
+    /** 상태 줄을 바뀌었거나 30분이 지났거나 기록에서 사라졌을 때만 남김. mine은 자기가 남긴 줄인지 */
+    const stateKeeper = (mine: (line: string) => boolean) => {
+      let lastKey = ''
+      let at = -Infinity
+      let checkedAt = -Infinity
+      return async (key: string, make: () => string | null) => {
+        let due = key !== lastKey || deps.now() - at >= STATE_BEAT_MS
+        if (!due && deps.now() - checkedAt >= STATE_CHECK_MS) {
+          checkedAt = deps.now()
+          due = !(await logLines(null)).some(mine)
+        }
+        if (!due) return
+        const line = make()
+        if (!line) return orca.log('상태 줄이 너무 길어 남기지 않았습니다.')
+        orca.log(line)
+        lastKey = key
+        at = deps.now()
+      }
+    }
+
+    /** 자기 상태 줄: 이 컴퓨터 봇마다 역할과 구간 해시(또는 다시 쓰지 않는 까닭) */
+    let self = ''
+    const keepGuideState = stateKeeper((line) => parseState(line)?.self === self)
     const publishState = async (me: string, reads: string[]) => {
       const s = await settings()
       const bots: StateBot[] = []
@@ -927,18 +963,8 @@ export function activateWith(deps: Deps) {
         }
       }
       const state: GuideState = { at: deps.now(), self: me, receive: s.receiveGuides, numbers: { warn5h: s.warn5h, warnWeekly: s.warnWeekly, workerLimit: s.workerLimit }, bots, reads }
-      const key = JSON.stringify({ ...state, at: 0 })
-      let due = key !== stateKey || deps.now() - stateAt >= STATE_BEAT_MS
-      if (!due && deps.now() - stateCheckAt >= STATE_CHECK_MS) {
-        stateCheckAt = deps.now()
-        due = !(await logLines(null)).some((line) => parseState(line)?.self === me)
-      }
-      if (!due) return
-      const line = stateLine(state)
-      if (!line) return orca.log('지침 상태 줄이 너무 길어 남기지 않았습니다.')
-      orca.log(line)
-      stateKey = key
-      stateAt = deps.now()
+      self = me
+      await keepGuideState(JSON.stringify({ ...state, at: 0 }), () => stateLine(state))
     }
 
     /** 다른 컴퓨터 self → 그 상태 줄을 마지막으로 읽은 시각. 잠깐 끊겨도 「한쪽 연결」로 흔들리지 않게 45분 동안 둠 */
@@ -949,9 +975,10 @@ export function activateWith(deps: Deps) {
       if (!deps.pluginKey || deps.leader?.() === false) return
       try {
         const me = await selfId()
-        const servers = new Set((await readBots()).flatMap((b) => (b.server?.on ? [b.server.on] : [])))
+        const servers = new Map((await readBots()).flatMap((b) => (b.server?.on ? [[b.server.on, b.server.name] as const] : [])))
         const incoming: Ask[] = []
-        for (const on of servers) {
+        const orgAsks: { packets: Packet[]; computer: string }[] = []
+        for (const [on, server] of servers) {
           let lines: string[]
           try {
             lines = await logLines(on)
@@ -962,15 +989,69 @@ export function activateWith(deps: Deps) {
           if (state) seen.set(state.self, deps.now())
           settleAsks(on, lines)
           incoming.push(...asksFor(lines, me))
+          const packets = await org.scan(on, lines)
+          if (packets.length > 0) orgAsks.push({ packets, computer: screenName(server) })
         }
         expireAsks()
         if (incoming.length > 0) await busy.run(() => receiveAsks(incoming, me))
+        for (const { packets, computer } of orgAsks) await busy.run(() => org.receive(packets, computer))
         const reads = [...seen].filter(([, at]) => deps.now() - at <= STATE_STALE_MS).map(([self]) => self).sort()
         await publishState(me, reads)
+        await org.publish(reads)
       } catch (error) {
         orca.log(`다른 컴퓨터 지침 요청 확인 실패: ${error}`)
       }
     }
+
+    // ── 0.9.40 총괄 팀장의 조직 설정(src/office/orgcontrol.ts) ─────────────
+
+    /** 이 컴퓨터 봇마다 지금 역할·SOUL.md·모델·강도. 읽지 못한 봇은 뺌 */
+    const readOrgBots = async (): Promise<OrgNow[]> => {
+      const [bots, launches, recs] = await Promise.all([readBots(), readLaunches(), records()])
+      const rows = await Promise.all(
+        bots
+          .filter((b) => !b.server)
+          .map(async (raw): Promise<OrgNow[]> => {
+            try {
+              const soul = await deps.soul.read(join(await homeOf(raw.id), 'SOUL.md'))
+              return [{ id: raw.id, raw, soul, role: guideRoleOf(soul), hash: hashText(soul), ...botModel(raw.id, raw.name, launches, recs) }]
+            } catch {
+              return []
+            }
+          })
+      )
+      return rows.flat()
+    }
+
+    const org = createOrgControl({
+      now: deps.now,
+      newId: () => `o-${randomBytes(8).toString('hex')}`,
+      selfId,
+      log: (line) => orca.log(line),
+      logLines,
+      bots: readBots,
+      local: readOrgBots,
+      chats: async (botId) => ((await deps.run(['bot', 'chats', '--bot', botId], { purpose: 'org-caller' })) as { chats?: { id: string; closed?: boolean }[] }).chats ?? [],
+      settings: async () => {
+        const s = await settings()
+        return { receive: s.receiveOrg, guides: s.sections !== null }
+      },
+      composeSoul: (now, set) => composeSoul(now.id, now.soul, set.soul, set.purpose, set.role ?? 'keep'),
+      modelProblem: async (agent, model, effort) => choiceProblem(await catalog(), agent, model, effort),
+      save: (input) => saveBot(input),
+      notify: (title, body) => notify(title, body),
+      publish: stateKeeper((line) => latestOrgState([line])?.self === self),
+      storage: { get: (key) => orca.storage.get(key), set: (key, value) => orca.storage.set(key, value) }
+    })
+    const orgCommand: OrgCommand = (session, name, input) => busy.run(() => org.command(session, name, input))
+    deps.orgCommand?.(orgCommand)
+
+    orca.panels.handle('org.remote.preview', ({ id, role }) => org.previewRemoteRole(id, role))
+    orca.panels.handle('org.remote.apply', async ({ planId }) => {
+      await org.applyFromPanel(planId)
+      return null
+    })
+    orca.panels.handle('org.remote.asks', () => org.sentAsks())
 
     // ── 0.9.37 지침이 바뀌면 자동 다시 적용 ─────────────────────
     // guides.json의 sections가 마지막으로 자동 적용한 것과 다르면(기억이 없으면 처음 켠 것으로 보고) 이 컴퓨터 봇에
@@ -1156,6 +1237,13 @@ export function activateWith(deps: Deps) {
       return next
     }
 
+    /** 저장할 SOUL.md 글. 편집 칸 글(soul, 없으면 null)이 먼저, 그 위에 하는 일·지침 드롭다운. 한 번에 써서 기록 하나로 되돌림 */
+    const composeSoul = async (botId: string, before: string, soul: string | null, purpose: string | null, guide: GuideChoice) => {
+      // 지침 구간은 「사무실 지침」 드롭다운으로만 바꿈. 편집 글의 구간이 지금 파일과 다르면 쓰지 않음
+      if (soul !== null && blockText(soul) !== blockText(before)) throw new Error('SOUL.md 칸에서 사무실 지침 구간이 바뀌어 저장하지 않았습니다. 그 구간은 「사무실 지침」 드롭다운으로만 바꿉니다.')
+      return nextSoul(botId, soul ?? before, purpose, guide)
+    }
+
     /** SOUL.md 쓰기와 기록(soul-apply). 되돌리기는 0.2.0과 같은 restoreSoul */
     const writeSoulWithRecord = async (name: string, path: string, before: string, next: string, ids: Set<string>, message: string) => {
       const entry = baseSoulEntry('soul-apply', name, null)
@@ -1175,7 +1263,8 @@ export function activateWith(deps: Deps) {
     }
 
     // 저장 한 번으로 모델·강도(bot set)와 SOUL.md(하는 일·지침 구간)를 적용. 바뀐 것만 하고 각각 기록함
-    orca.panels.handle('bot.save', async ({ bot: name, model, effort, purpose, guide, soul, soulHash, forget, add, memoryHash }) => {
+    // 0.9.40 총괄 팀장의 조직 설정 명령과 다른 컴퓨터에서 온 요청도 이 함수로 저장함
+    const saveBot = async ({ bot: name, model, effort, purpose, guide, soul, soulHash, forget, add, memoryHash }: BotSave): Promise<BotSaveResult> => {
       const outcomes: Outcome[] = []
       const failed: BotSaveResult['failed'] = []
       const changedFiles: NonNullable<BotSaveResult['changed']> = []
@@ -1210,10 +1299,7 @@ export function activateWith(deps: Deps) {
         failed.push('soul')
         changedFiles.push('soul')
       } else try {
-        // 지침 구간은 「사무실 지침」 드롭다운으로만 바꿈. 편집 글의 구간이 지금 파일과 다르면 쓰지 않음
-        if (typeof soul === 'string' && blockOf(soul) !== blockOf(before)) throw new Error('SOUL.md 칸에서 사무실 지침 구간이 바뀌어 저장하지 않았습니다. 그 구간은 「사무실 지침」 드롭다운으로만 바꿉니다.')
-        // 편집 칸 글이 먼저, 그 위에 하는 일·지침 드롭다운. 한 번에 써서 기록 하나로 되돌림
-        next = await nextSoul(bot.id, typeof soul === 'string' ? soul : before, purpose, guide)
+        next = await composeSoul(bot.id, before, soul ?? null, purpose, guide)
       } catch (error) {
         outcomes.push({ name: `${name} · SOUL.md`, ok: false, message: error instanceof Error ? error.message : String(error) })
         failed.push('soul')
@@ -1236,13 +1322,8 @@ export function activateWith(deps: Deps) {
       // 저장 뒤 상세를 함께 돌려줘 패널이 따로 다시 읽지 않게 함. 읽기 실패는 저장 결과를 가리지 않음
       const detail = await botDetail(name).catch(() => null)
       return { outcomes, detail, failed, changed: changedFiles }
-    })
-
-    /** SOUL.md의 사무실 지침 구간 글. 없으면 '' */
-    const blockOf = (text: string) => {
-      const found = findBlock(text)
-      return found ? text.slice(found.start, found.end).replace(/\r\n/g, '\n') : ''
     }
+    orca.panels.handle('bot.save', saveBot)
 
     /**
      * MEMORY.md 줄 지우기·더하기. 지우기는 Orca 명령(bot memory forget)으로만 한다(다른 방법으로 지운 줄은 Orca가 되살림).
@@ -2013,7 +2094,19 @@ export function activateWith(deps: Deps) {
       const c = setInterval(tickFolders, FOLDER_MS)
       const d = setInterval(tickExport, AUTO_EXPORT_MS)
       const e = setInterval(tickGuides, REMOTE_GUIDE_MS)
+      let stopped = false
+      let stopCommands: (() => void) | null = null
+      // 자료 폴더를 옮기는 일이 끝난 뒤에 켬
+      void startup
+        .then(async () => deps.startOrgCommands?.(await dataDir(), orgCommand, () => deps.leader?.() !== false))
+        .then((stop) => {
+          if (stopped) stop?.()
+          else stopCommands = stop ?? null
+        })
+        .catch((error) => orca.log(`조직 설정 명령을 켜지 못함: ${error}`))
       stopTimers = () => {
+        stopped = true
+        stopCommands?.()
         clearInterval(a)
         clearInterval(b)
         clearInterval(c)
@@ -2081,7 +2174,8 @@ export function activateOffice(
     leader,
     remoteAvatar,
     removeSyncLeftovers: (dataDir) => removeSyncLeftovers(nodeLeftoverFs, dataDir),
-    pluginKey
+    pluginKey,
+    startOrgCommands: (dataDir, handle, active) => startOrgCommands({ dataDir, handle, active, log: (line) => orca.log(line) })
   })(orca)
 }
 

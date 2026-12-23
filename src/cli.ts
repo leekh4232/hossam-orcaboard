@@ -16,12 +16,13 @@ function findCli(): string | null {
   return null
 }
 
+const resourcesOf = (cli: string) => join(dirname(cli), '..', '..', '..')
+
 /** 설치된 Orca의 화면 그림이 든 폴더. Electron의 Node만 app.asar 안을 폴더처럼 읽어서, Bun에서는 풀려 있는 쪽을 읽는다 */
 export function findAssets(): string | null {
   const cli = findCli()
   if (!cli) return null
-  const resources = join(dirname(cli), '..', '..', '..')
-  return join(resources, process.versions.bun ? 'app.asar.unpacked' : 'app.asar', 'out', 'renderer', 'assets')
+  return join(resourcesOf(cli), process.versions.bun ? 'app.asar.unpacked' : 'app.asar', 'out', 'renderer', 'assets')
 }
 
 export type OrcaCommand = { file: string; prefix: string[]; env: Record<string, string | undefined> }
@@ -42,6 +43,18 @@ export function orcaCommand(): OrcaCommand {
   env.ELECTRON_RUN_AS_NODE = '1'
   const cli = findCli()
   return cli ? { file: process.execPath, prefix: [cli], env } : { file: 'orca', prefix: [], env }
+}
+
+/**
+ * 0.9.40 자료 폴더의 명령(bin/orcaboard-org)이 스크립트를 돌릴 실행 파일. ELECTRON_RUN_AS_NODE=1로 부른다.
+ * worker가 Bun(orca-runtime)으로 돌면 그 파일은 스크립트를 받지 않아 같은 앱의 Orca를 쓴다. 찾지 못하면 PATH의 node
+ */
+export function nodeCommand(): string {
+  if (!process.versions.bun) return process.execPath
+  const cli = findCli()
+  if (!cli) return 'node'
+  const app = join(resourcesOf(cli), '..', ...(process.platform === 'win32' ? ['Orca.exe'] : ['MacOS', 'Orca']))
+  return existsSync(app) ? app : 'node'
 }
 
 export const runOrca: RunOrca = (args, signal) => runWith(orcaCommand(), args, signal)

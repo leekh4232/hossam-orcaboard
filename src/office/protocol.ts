@@ -9,7 +9,7 @@ export type Bot = {
   id: string
   name: string
   agent: string
-  /** 0.9.5 이름이 아니라 SOUL.md의 사무실 지침 구간으로 정함(org.ts roleFromGuide). 읽지 못한 봇(다른 컴퓨터 봇 등)은 null */
+  /** 0.9.5 이름이 아니라 SOUL.md의 사무실 지침 구간으로 정함(org.ts roleFromGuide). 읽지 못한 봇은 null. 다른 컴퓨터 봇은 0.9.40부터 그 컴퓨터가 남긴 상태 줄의 역할이고, 받지 못했으면 null */
   role: Role | null
   /** Orca가 저장한 실제 값(profile-state.db). null이면 Orca 기본값. 읽지 못하면 HOM 기록 */
   model: string | null
@@ -426,6 +426,44 @@ export type BotSave = {
  */
 export type BotSaveResult = { outcomes: Outcome[]; detail: BotDetail | null; failed: ('model' | 'soul' | 'memory')[]; changed?: ('soul' | 'memory')[] }
 
+/** 0.9.40 조직 설정 명령의 봇 한 줄. role은 화면 이름(「그 밖」은 지침 구간 없음)이고 모르면 null */
+export type OrgRow = {
+  id: string
+  name: string
+  computer: string | null
+  agent: string
+  role: string | null
+  purpose: string
+  model: string | null
+  effort: string | null
+  hash: string | null
+  /** 값을 모르는 까닭. 알면 '' */
+  note: string
+}
+
+/** 0.9.40 조직 설정 미리보기. problems가 있으면 plan이 null이고 적용할 수 없음 */
+export type OrgPreview = {
+  plan: string | null
+  bot: { id: string; name: string; computer: string | null }
+  rows: { item: string; before: string; after: string }[]
+  /** SOUL.md 차이. 다른 컴퓨터 봇은 받아 둔 글이 있을 때만 */
+  diff: DiffLine[]
+  notes: string[]
+  problems: string[]
+}
+
+/** 0.9.40 다른 컴퓨터에 보낸 조직 설정 요청과 결과. soul은 SOUL.md를 달라고 한 요청(read)의 답 */
+export type OrgAsk = {
+  id: string
+  kind: 'set' | 'read'
+  bot: string
+  computer: string
+  at: number
+  state: 'sent' | 'done' | 'off' | 'expired' | 'invalid' | 'timeout'
+  outcomes: Outcome[]
+  soul: string | null
+}
+
 export type BotForm = {
   source: string
   name: string
@@ -482,6 +520,10 @@ declare module 'orca' {
     'guide.reapply.remote': { output: RemoteReapply[] }
     /** 0.9.37 지침이 바뀌어 스스로 다시 적용한 최근 결과. 아직 없으면 null */
     'guide.reapply.auto': { output: AutoReapply | null }
+    /** 0.9.40 다른 컴퓨터 봇의 역할 바꾸기(팀원·지침 빼기). 적용하면 그 컴퓨터에 요청을 보내고 결과는 org.remote.asks로 봄 */
+    'org.remote.preview': { input: { id: string; role: '팀원' | 'none' }; output: OrgPreview }
+    'org.remote.apply': { input: { planId: string }; output: null }
+    'org.remote.asks': { output: OrgAsk[] }
     /** 고른 프로젝트에 미리보기 없이 바로 적용(0.3.0) */
     'projects.act': { input: { action: Action; ids: string[] }; output: Outcome[] }
     'bot.read': { input: { bot: string }; output: BotDetail }

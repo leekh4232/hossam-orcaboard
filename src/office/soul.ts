@@ -62,6 +62,12 @@ export function findBlock(text: string): SoulBlock {
   return { start, end: endAt + endMark.length }
 }
 
+/** 관리 구간 글. 구간이 없으면 ''. 표시가 깨졌으면 까닭을 던짐 */
+export function blockText(text: string): string {
+  const found = findBlock(text)
+  return found ? text.slice(found.start, found.end).replace(/\r\n/g, '\n') : ''
+}
+
 function count(text: string, needle: string): number {
   return text.split(needle).length - 1
 }
