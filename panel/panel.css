@@ -505,6 +505,20 @@ nav#tabs {
 #usage-root .reason {
   font-size: 12px;
 }
+#usage-root .manage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+#usage-root .manage .needed {
+  border-color: var(--warn-line);
+  background: color-mix(in srgb, var(--warn-line) 12%, transparent);
+  color: var(--warn);
+  font-weight: 700;
+}
+#usage-root .usage-head button,
+#usage-root .manage button,
 #usage-root .machines button,
 #usage-root .confirm button {
   height: 24px;

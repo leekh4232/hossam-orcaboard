@@ -1159,6 +1159,8 @@ function draw(force = false) {
 /** 아직 읽지 않았으면 null. 새로고침 한 번에 한 번만 읽고, 카드도 이 값을 쓴다 @type {UsageReport | null} */
 let usage = null
 let readingUsage = false
+/** 읽는 도중에 또 부르면, 그 사이 바뀐 것을 놓치지 않게 끝난 뒤 한 번 더 읽는다 */
+let readUsageAgain = false
 /** 0.9.2 다른 컴퓨터에서 받은 사용량. 읽지 못하면 앞서 읽은 값을 둔다 @type {import('../src/protocol').RemoteUsage[]} */
 let remoteUsage = []
 /** 카드의 AI 줄이 쓰는 컴퓨터 이름별 사용량 @type {Map<string, import('../src/protocol').RemoteUsage>} */
@@ -1220,8 +1222,9 @@ function drawMeter(meter) {
 
 /**
  * 0.9.15 계정 전환 확인 줄의 상태. key는 연 칸, computer는 부탁할 다른 컴퓨터(이 컴퓨터를 바꾸면 null).
- * 자동 새로고침이 칸을 다시 그려도 이 값으로 확인 줄과 고른 봇을 그대로 둔다
- * @type {{ key: string, computer: string | null, botId: string, busy: boolean, error: string } | null}
+ * 자동 새로고침이 칸을 다시 그려도 이 값으로 확인 줄과 고른 봇을 그대로 둔다.
+ * mode가 again이면 다시 로그인, remove면 계정 삭제의 확인 줄이다(둘 다 이 컴퓨터만)
+ * @type {{ key: string, mode: 'switch' | 'again' | 'remove', computer: string | null, botId: string, busy: boolean, error: string } | null}
  */
 let switching = null
 /** 확인 줄을 열 때 읽는 경고 기준과 부탁할 봇. 읽지 못하면 null @type {import('../src/protocol').AccountTargets | null} */
@@ -1235,21 +1238,29 @@ orca.storage
   })
   .catch(() => undefined)
 
-/** 단추. 바꾸는 중에는 다른 단추를 잠근다. focus는 다시 그린 뒤 초점을 되돌릴 열쇠 @param {string} label @param {string} focus @param {() => void} press */
-function action(label, focus, press) {
+/** 「계정 추가」에서 고른 AI. 닫혀 있으면 null @type {{ agent: string, error: string } | null} */
+let adding = null
+/** 진행 중인 로그인과 마지막 결과(src/signin.ts) @type {import('../src/signin').SignInState | null} */
+let signIn = null
+const signingIn = () => signIn !== null && signIn.phase !== 'idle'
+
+/** 단추. 바꾸는 중에는 다른 단추를 잠근다. focus는 다시 그린 뒤 초점을 되돌릴 열쇠. locked면 로그인하는 동안 눌리지 않는다 @param {string} label @param {string} focus @param {() => void} press @param {boolean} [locked] */
+function action(label, focus, press, locked = false) {
   const node = /** @type {HTMLButtonElement} */ (el('button', '', label))
   node.type = 'button'
   node.dataset.focus = focus
-  if (switching?.busy) node.setAttribute('aria-disabled', 'true')
+  const off = () => switching?.busy || (locked && signingIn())
+  if (off()) node.setAttribute('aria-disabled', 'true')
   node.addEventListener('click', () => {
-    if (!switching?.busy) press()
+    if (!off()) press()
   })
   return node
 }
 
-/** @param {AccountCard} card @param {string | null} computer */
-async function openSwitch(card, computer) {
-  switching = { key: card.key, computer, botId: computer ? (askBots[computer] ?? '') : '', busy: false, error: '' }
+/** @param {AccountCard} card @param {string | null} computer @param {'switch' | 'again' | 'remove'} [mode] */
+async function openSwitch(card, computer, mode = 'switch') {
+  adding = null
+  switching = { key: card.key, mode, computer, botId: computer ? (askBots[computer] ?? '') : '', busy: false, error: '' }
   usageStatus.textContent = ''
   drawUsage()
   try {
@@ -1298,6 +1309,139 @@ function botsOn(computer) {
   return targets?.bots.find((one) => one.computer === computer)?.bots ?? []
 }
 
+/** 확인 줄의 「그만두기」 @param {string} focus @param {() => void} close */
+function quitButton(focus, close) {
+  const node = el('button', '', '그만두기')
+  node.setAttribute('type', 'button')
+  node.dataset.focus = focus
+  node.addEventListener('click', () => {
+    close()
+    drawUsage()
+  })
+  return node
+}
+
+/** 로그인을 시작한다. 진행과 결과는 account.flow로 온다 @param {string} agent @param {string | null} id */
+async function startSignIn(agent, id) {
+  usageStatus.textContent = ''
+  await orca.plugin.request('account.signIn', { agent, id })
+  switching = null
+  adding = null
+}
+
+/** 다시 로그인·계정 삭제 @param {AccountCard} card */
+async function runManage(card) {
+  if (!switching || !card.managed) return
+  const { mode } = switching
+  const { agent, managed } = card
+  switching.busy = true
+  switching.error = ''
+  drawUsage()
+  try {
+    if (mode === 'again') await startSignIn(agent, managed.id)
+    else {
+      usage = await orca.plugin.request('account.remove', { agent, id: managed.id })
+      usageStatus.textContent = `이 컴퓨터의 Orca에서 ${card.name} ${card.email ?? '이메일 모름'} 계정을 지웠습니다.`
+      switching = null
+    }
+  } catch (error) {
+    if (switching) {
+      switching.busy = false
+      switching.error = `${mode === 'again' ? '로그인을 시작하지' : '지우지'} 못했습니다. (${/** @type {Error} */ (error).message})`
+    }
+  }
+  drawUsage()
+  if (!switching) draw()
+}
+
+/** 다시 로그인·계정 삭제의 확인 줄 @param {AccountCard} card */
+function drawManage(card) {
+  if (!switching || !card.managed) return null
+  const { mode, busy, error } = switching
+  const { agent, name, managed } = card
+  const removing = mode === 'remove'
+  // Claude는 등록된 계정을 다시 추가할 수 없어 먼저 지운다(src/signin.ts)
+  const removeFirst = removing || agent === 'claude'
+  const count = targets?.running?.[agent]
+  const lines = [el('b', '', `이 컴퓨터의 ${name} ${card.email ?? '이메일 모름'}: ${removing ? '계정 삭제' : '다시 로그인'}`)]
+  if (removing) {
+    lines.push(el('strong', 'warn', '⚠ 이 컴퓨터의 Orca에 저장된 로그인 정보를 지웁니다. 되돌리려면 다시 로그인해야 합니다.'))
+  } else {
+    lines.push(el('span', '', `Orca 터미널이 열리고 거기서 로그인합니다. 브라우저에서 ${card.email ?? '같은 계정'}(으)로 로그인해 주세요.`))
+    lines.push(
+      removeFirst
+        ? el('strong', 'warn', `⚠ Orca에 다시 로그인만 하는 명령이 없어, 등록된 ${name} 계정을 먼저 지우고 로그인합니다. 로그인을 마치지 않으면 이 계정은 목록에서 빠진 채 남고, 「계정 추가」로 다시 넣어야 합니다.`)
+        : el('span', '', `Orca에 다시 로그인만 하는 명령이 없어, 로그인한 계정을 새로 등록한 뒤 옛 등록을 지웁니다. 로그인을 마치지 않으면 지금 등록은 그대로입니다.`)
+    )
+  }
+  if (managed.active) lines.push(el('span', 'warn', `지금 이 컴퓨터에서 쓰는 계정입니다.${removeFirst ? ` ${removing ? '지우면' : '로그인을 마칠 때까지'} 새로 시작하는 ${name}는 시스템 기본 로그인을 씁니다.` : ''}`))
+  if (targets && count !== 0) {
+    const running = count === undefined ? `돌고 있는 ${name} 대화·워커 수는 알 수 없습니다.` : `이 컴퓨터에서 ${name} 대화·워커 ${count}개가 일하거나 답을 기다립니다.`
+    lines.push(el('span', '', `${running} 이 계정을 쓰는지는 Orca가 알려 주지 않아 모릅니다. 쓰고 있으면 끊길 수 있습니다.`))
+  }
+  if (card.system) lines.push(el('span', '', '같은 계정의 시스템 기본 로그인은 그대로 남습니다.'))
+  if (error) lines.push(el('span', 'warn', error))
+  const label = removing ? (busy ? '지우는 중' : '계정 삭제') : busy ? '시작하는 중' : '로그인 시작'
+  const go = action(label, `go:${card.key}`, () => void runManage(card), true)
+  go.className = 'go'
+  return el('div', 'confirm', ...lines, el('div', 'buttons', go, quitButton(`stop:${card.key}`, () => (switching = null))))
+}
+
+/** 칸 아래 「다시 로그인」·「계정 삭제」. 이 컴퓨터의 Orca에 등록한 계정에만 있고, 접힌 칸에는 로그인이 풀렸을 때 「다시 로그인」만 둔다 @param {AccountCard} card @param {boolean} folded */
+function drawManageButtons(card, folded) {
+  if (!card.managed || (folded && !card.managed.needsSignIn)) return null
+  const again = action('다시 로그인', `again:${card.key}`, () => void openSwitch(card, null, 'again'), true)
+  if (card.managed.needsSignIn) again.className = 'needed'
+  return el('div', 'manage', again, folded ? null : action('계정 삭제', `remove:${card.key}`, () => void openSwitch(card, null, 'remove'), true))
+}
+
+/** 「계정 추가」를 누르면 여는 줄. AI를 고르고 「로그인 시작」을 눌러야 시작한다 */
+function drawAdding() {
+  if (!adding) return null
+  const select = /** @type {HTMLSelectElement} */ (el('select', ''))
+  select.dataset.focus = 'add-agent'
+  for (const agent of ['claude', 'codex']) {
+    const option = /** @type {HTMLOptionElement} */ (el('option', '', aiName(agent)))
+    option.value = agent
+    select.append(option)
+  }
+  select.value = adding.agent
+  select.addEventListener('change', () => {
+    if (adding) adding.agent = select.value
+  })
+  const go = action('로그인 시작', 'add-go', () => void runAdd(), true)
+  go.className = 'go'
+  return el(
+    'div',
+    'confirm',
+    el('b', '', '이 컴퓨터의 Orca에 계정 추가'),
+    el('label', '', 'AI 종류 ', select),
+    el('span', '', 'Orca 터미널이 열리고 거기서 로그인합니다. 브라우저에 다른 계정이 로그인돼 있으면 추가할 계정으로 바꾸거나 시크릿 창을 쓰세요. 지금 쓰는 계정은 바뀌지 않습니다.'),
+    adding.error ? el('span', 'warn', adding.error) : null,
+    el('div', 'buttons', go, quitButton('add-stop', () => (adding = null)))
+  )
+}
+
+async function runAdd() {
+  if (!adding) return
+  try {
+    await startSignIn(adding.agent, null)
+  } catch (error) {
+    if (adding) adding.error = `로그인을 시작하지 못했습니다. (${/** @type {Error} */ (error).message})`
+  }
+  drawUsage()
+}
+
+/** 로그인하는 동안 보이는 줄 */
+function drawSignIn() {
+  if (!signIn || !signingIn()) return null
+  const name = aiName(signIn.agent ?? '')
+  const waiting = signIn.phase === 'waiting'
+  const text = waiting ? `「OrcaBoard 로그인」 터미널에서 ${name} 로그인을 마쳐 주세요. 끝나면 목록이 저절로 바뀝니다.` : `${name} 로그인 터미널을 여는 중입니다.`
+  const cancel = action('로그인 취소', 'sign-in-cancel', () => void orca.plugin.request('account.cancel', null).catch(() => undefined))
+  return el('div', 'confirm', el('b', '', text), el('div', 'buttons', cancel))
+}
+
 /** 확인 줄. 「바꾸기」·「부탁 보내기」를 눌러야 실행한다 @param {AccountCard} card @param {AccountCard[]} cards */
 function drawConfirm(card, cards) {
   if (!switching) return null
@@ -1342,14 +1486,7 @@ function drawConfirm(card, cards) {
   if (switching.error) lines.push(el('span', 'warn', switching.error))
   const go = action(switching.busy ? (computer === null ? '바꾸는 중' : '보내는 중') : computer === null ? '바꾸기' : '부탁 보내기', `go:${card.key}`, () => void runSwitch(card))
   go.className = 'go'
-  const stop = /** @type {HTMLButtonElement} */ (el('button', '', '그만두기'))
-  stop.type = 'button'
-  stop.dataset.focus = `stop:${card.key}`
-  stop.addEventListener('click', () => {
-    switching = null
-    drawUsage()
-  })
-  return el('div', 'confirm', ...lines, el('div', 'buttons', go, stop))
+  return el('div', 'confirm', ...lines, el('div', 'buttons', go, quitButton(`stop:${card.key}`, () => (switching = null))))
 }
 
 /**
@@ -1364,7 +1501,7 @@ function drawMachine(card, { computer, here, state, account, note, old, reachabl
   // 0.9.19 값을 읽지 못한 계정은 컴퓨터 줄과 사용 중 표시만 두고 바꾸기·부탁 단추는 그리지 않는다
   const act = !noValue(card)
   if (state === 'using') tail.push(el('span', 'using', '사용 중'))
-  else if (act && here && state === 'idle' && account?.id && !account.needsSignIn) tail.push(action('바꾸기', `use:${card.key}`, () => void openSwitch(card, null)))
+  else if (act && here && state === 'idle' && account?.id && !account.needsSignIn) tail.push(action('바꾸기', `use:${card.key}`, () => void openSwitch(card, null), true))
   else if (act && !here && reachable) tail.push(action('이 계정 쓰기 부탁', `ask:${card.key}:${computer}`, () => void openSwitch(card, computer)))
   if (note) {
     const why = el('span', 'muted why', note)
@@ -1408,11 +1545,13 @@ function drawAccount(card, cards) {
   const notes = [...new Set([recalled, folded ? unread : '', note])].filter(Boolean).join(' · ')
   const rest = folded ? [
     summary ? el('p', 'summary', summary) : null,
-    used.length ? el('ul', 'machines folded', ...machines.filter(({ state }) => state === 'using').map((machine) => drawMachine(card, machine))) : null
+    used.length ? el('ul', 'machines folded', ...machines.filter(({ state }) => state === 'using').map((machine) => drawMachine(card, machine))) : null,
+    drawManageButtons(card, true)
   ] : [
     list.length ? el('ul', `meters${old ? ' old' : ''}`, ...list.map(drawMeter)) : el('p', 'reason muted', reason),
     el('ul', 'machines', ...machines.map((machine) => drawMachine(card, machine))),
-    switching?.key === key && !noValue(card) ? drawConfirm(card, cards) : null
+    drawManageButtons(card, false),
+    switching?.key !== key ? null : switching.mode !== 'switch' ? drawManage(card) : noValue(card) ? null : drawConfirm(card, cards)
   ]
   const node = el(
     'div',
@@ -1467,7 +1606,13 @@ function drawUsage() {
     const head = el('h3', 'provider-head', el('span', 'provider-name', icon, name), el('span', 'muted', `계정 ${mine.length}개`), foldAll, foldButton(fold, name, folded, drawUsage))
     return el('section', 'provider', head, ...boxes)
   })
-  usageBox.replaceChildren(el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량')), ...sections, ...(empty ? [empty] : []), ...(left ? [left] : []))
+  const add = action('계정 추가', 'add', () => {
+    switching = null
+    adding = { agent: 'claude', error: '' }
+    drawUsage()
+  }, true)
+  const top = [el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량'), add), drawSignIn(), drawAdding()].filter((node) => node !== null)
+  usageBox.replaceChildren(...top, ...sections, ...(empty ? [empty] : []), ...(left ? [left] : []))
   if (focus) {
     const again = Array.from(usageBox.querySelectorAll('[data-focus]')).find((node) => node instanceof HTMLElement && node.dataset.focus === focus)
     if (again instanceof HTMLElement) again.focus()
@@ -1476,7 +1621,10 @@ function drawUsage() {
 
 /** 작업 목록과 따로 읽는다. 실패한 까닭은 worker가 usage.failed로 알린다 */
 async function refreshUsage() {
-  if (readingUsage) return
+  if (readingUsage) {
+    readUsageAgain = true
+    return
+  }
   readingUsage = true
   try {
     usage = await orca.plugin.request('usage.read', null)
@@ -1497,7 +1645,26 @@ async function refreshUsage() {
   drawUsage()
   // 카드의 사용량도 같은 값을 쓴다.
   draw()
+  if (readUsageAgain) {
+    readUsageAgain = false
+    void refreshUsage()
+  }
 }
+/** worker가 알린 로그인 상태. 끝났으면 결과를 적고 목록을 다시 읽는다 @param {import('../src/signin').SignInState} next */
+function applySignIn(next) {
+  signIn = next
+  if (next.phase === 'idle' && next.result) {
+    usageStatus.textContent = next.result.text
+    void refreshUsage()
+  }
+  drawUsage()
+}
+orca.plugin.on('account.flow', applySignIn)
+// 로그인하는 동안 패널이 닫혔다가 다시 열렸으면 이어서 보인다. 끝난 결과는 5분 안의 것만
+orca.plugin
+  .request('account.flow', null)
+  .then((now) => (now.phase !== 'idle' || (now.result && Date.now() - now.result.at < 5 * 60_000) ? applySignIn(now) : undefined))
+  .catch(() => undefined)
 // 자동 새로고침을 꺼 두어도 풀리는 시각이 지난 값이 지금 값처럼 남지 않게, 읽지 않고 다시 그리기만 한다.
 setInterval(drawUsage, 30_000)
 

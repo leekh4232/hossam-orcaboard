@@ -284,6 +284,7 @@ export function sameAccount(a, b) {
  * - used: 이 계정을 지금 쓰는 컴퓨터. here가 true면 이 컴퓨터
  * - machines: 0.9.16 이 컴퓨터와 연결된 모든 컴퓨터의 줄(이 컴퓨터 먼저, 그다음 이름순)
  * - local: 이 컴퓨터에 등록된 같은 계정(바꾸기에 쓰는 id). 없으면 null
+ * - managed: 이 컴퓨터의 Orca에 등록한 같은 계정(다시 로그인·삭제에 쓰는 id). 시스템 기본 로그인뿐이면 null. 같은 계정이 둘이면 로그인이 풀린 것이 먼저
  * - from: 이메일도 원본 id도 모르는 계정이면 받은 컴퓨터(이메일 자리에 적음). 0.9.20 시스템 기본 계정이면 null(「시스템 기본 · 메일 모름」으로 적음)
  * - recalled: 0.9.20 칸의 메일이 모두 다른 컴퓨터가 전에 보낸 값(recalledAt)이면 「전에 받은 값 · N분 전」. 아니면 빈 글
  * - meters가 비었으면 reason에 값이 없는 까닭을 적는다
@@ -296,6 +297,7 @@ export function sameAccount(a, b) {
  *   used: { computer: string, here: boolean, old: boolean }[],
  *   machines: Machine[],
  *   local: { id: string, needsSignIn: boolean } | null,
+ *   managed: { id: string, needsSignIn: boolean, active: boolean } | null,
  *   usage: AiAccount['usage'], meters: Meter[], note: string, recalled: string, old: boolean, reason: string, unread: string,
  *   summary: string, spent: boolean,
  *   color: { light: string, dark: string }
@@ -379,7 +381,7 @@ function machinesOf(group, remotes, read, now) {
       return { computer, here, state: 'unknown', account: null, note: ['등록된 계정을 모름(옛 판)', when].filter(Boolean).join(' · '), old, reachable }
     }
     if (!pick) {
-      const why = here ? '등록되지 않음 · Orca 설정에서 로그인한 뒤 바꿀 수 있음' : '등록되지 않음'
+      const why = here ? '등록되지 않음 · 「계정 추가」로 로그인한 뒤 바꿀 수 있음' : '등록되지 않음'
       return { computer, here, state: 'absent', account: null, note: [why, when].filter(Boolean).join(' · '), old, reachable }
     }
     const { account } = pick
@@ -419,7 +421,10 @@ function cardOf(group, remotes, read, now) {
   const stale = best.remote !== null && best.remote.state !== 'ok'
   const age = usage ? ageText(usage, now) : ''
   const note = stale && best.remote ? remoteNote(best.remote, now) : age
-  const pick = pickOf(group.filter(({ from }) => from === null))
+  const here = group.filter(({ from }) => from === null)
+  const pick = pickOf(here)
+  const registered = here.filter(({ account }) => !account.system && account.id)
+  const managed = (registered.find(({ account }) => account.needsSignIn) ?? pickOf(registered))?.account
   const machines = machinesOf(group, remotes, read, now)
   const email = group.find(({ account }) => account.email)?.account.email ?? null
   const plan = group.find(({ account }) => account.plan)?.account.plan ?? null
@@ -429,7 +434,7 @@ function cardOf(group, remotes, read, now) {
   const reason = list.length
     ? ''
     : pick?.account.needsSignIn
-      ? '다시 로그인해야 씀 · Orca 설정에서 로그인한 뒤 바꿀 수 있음'
+      ? `다시 로그인해야 씀 · ${managed ? '「다시 로그인」을 마친 뒤 바꿀 수 있음' : '시스템 기본 로그인은 그 AI의 CLI에서 로그인'}`
       : usage
         ? '값 없음 · 풀리는 시각이 지나 새 값을 기다리는 중'
         : first.agent === 'claude'
@@ -447,6 +452,7 @@ function cardOf(group, remotes, read, now) {
     used: machines.filter(({ state }) => state === 'using').map(({ computer, here, old: stale }) => ({ computer, here, old: stale })),
     machines,
     local: pick?.account.id ? { id: pick.account.id, needsSignIn: pick.account.needsSignIn } : null,
+    managed: managed?.id ? { id: managed.id, needsSignIn: managed.needsSignIn, active: managed.active } : null,
     usage,
     meters: list,
     note,

@@ -18,6 +18,7 @@ import { findPluginKey } from './tab'
 import { createUsageReader } from './usage'
 import { createUsageMemory, type UsageMemory } from './usagememory'
 import { askAccount, selectAccount, switchWarnOf, targetsOf } from './accounts'
+import { countRunning, createSignIn, removeAccount } from './signin'
 import { askGuide } from './remoteguide'
 import { readChart } from './orgchart'
 import { systemComputerName, systemName } from './computer'
@@ -248,8 +249,30 @@ export function activateAll(
   // 0.9.2 연결된 컴퓨터마다 그 컴퓨터가 남긴 사용량. 이 컴퓨터의 값으로 대신하지 않는다
   orca.panels.handle('usage.remote', () => remoteUsage())
   // 0.9.15 AI 사용량 탭의 계정 전환. 확인 줄을 열 때 경고 기준과 부탁할 봇을 읽고, 「바꾸기」·「부탁 보내기」를 눌러야 실행한다(src/accounts.ts)
-  orca.panels.handle('account.targets', async () => targetsOf(await botRows(), computerName, switchWarnOf(await orca.settings.get('switchWarn'))))
-  orca.panels.handle('account.select', ({ agent, id }) => selectAccount(guardedRun, () => readUsage(), agent, id))
+  orca.panels.handle('account.targets', async () => ({
+    ...targetsOf(await botRows(), computerName, switchWarnOf(await orca.settings.get('switchWarn'))),
+    running: await countRunning(runOrca)
+  }))
+  const signIn = createSignIn({
+    run: guardedRun,
+    read: () => readUsage(),
+    busy,
+    changed: (state) => orca.panels.post('account.flow', state),
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    platform: process.platform
+  })
+  orca.panels.handle('account.select', async ({ agent, id }) => {
+    signIn.assertIdle()
+    return selectAccount(guardedRun, () => readUsage(), agent, id)
+  })
+  orca.panels.handle('account.signIn', ({ agent, id }) => signIn.start(agent, id))
+  orca.panels.handle('account.cancel', () => signIn.cancel())
+  orca.panels.handle('account.flow', async () => signIn.read())
+  orca.panels.handle('account.remove', async ({ agent, id }) => {
+    signIn.assertIdle()
+    return busy.run(() => removeAccount(guardedRun, () => readUsage(), agent, id))
+  })
   orca.panels.handle('account.ask', async (input) => askAccount(runOrca, await botRows(), computerName, await readUsage(), await remoteUsage(), input))
   // 0.9.28 조직 탭의 다른 컴퓨터 봇 지침 고치기. 계정 부탁과 같은 길로 그 봇에게 부탁 글만 보낸다
   orca.panels.handle('guide.ask', async (input) => askGuide(runOrca, await botRows(), computerName, input))

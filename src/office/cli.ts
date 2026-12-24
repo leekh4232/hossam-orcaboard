@@ -31,7 +31,7 @@ const READ_ONLY_EXACT = new Set(['bot tools', 'google status', 'mcp list', 'stat
 /** 기록을 남기고 되돌릴 수 있는 쓰기 명령 */
 export const WRITE_COMMANDS = ['repo hide', 'repo unhide', 'plugin open'] as const
 
-export type Purpose = 'avatar' | 'unregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory' | 'cleanup' | 'open-bot' | 'tools' | 'account' | 'org-caller'
+export type Purpose = 'avatar' | 'unregister' | 'register' | 'bot' | 'automation' | 'restore' | 'memory' | 'cleanup' | 'open-bot' | 'tools' | 'account' | 'account-manage' | 'org-caller'
 
 /**
  * 정해진 적용 경로에서만 여는 쓰기 명령과, 그 경로에서 받는 인자.
@@ -59,8 +59,15 @@ export const GUARDED_COMMANDS: Record<string, { purposes: Purpose[]; flags: stri
   // 0.9.1 원격 봇 그림, 0.9.2 원격 사용량, 0.9.36 원격 지침 다시 적용, 0.9.40 원격 조직 설정: 이 플러그인 자신의 기록만 읽음(다른 플러그인 key는 막음, 아래 ownPluginKey). 용도 이름은 avatar 그대로임
   'plugin logs': { purposes: ['avatar'], flags: ['--environment'] },
   // 0.9.15 AI 사용량 탭의 「바꾸기」: 이 컴퓨터에서 새로 시작하는 그 AI의 계정만 바꿈(--environment는 받지 않음, CLI도 거절함)
-  'account select': { purposes: ['account'], flags: ['--agent', '--account'] }
+  'account select': { purposes: ['account'], flags: ['--agent', '--account'] },
+  // AI 사용량 탭의 계정 추가·다시 로그인·삭제(src/signin.ts). 터미널에는 정해 둔 로그인 명령만 넣음(아래 LOGIN_COMMAND)
+  'account rm': { purposes: ['account-manage'], flags: ['--agent', '--account'] },
+  'terminal create': { purposes: ['account-manage'], flags: ['--worktree', '--title', '--focus', '--shell', '--command'] },
+  'terminal wait': { purposes: ['account-manage'], flags: ['--terminal', '--for', '--timeout-ms'] },
+  'terminal close': { purposes: ['account-manage'], flags: ['--terminal'] }
 }
+
+const LOGIN_COMMAND = /^(exec orca account add --agent (claude|codex)|orca account add --agent (claude|codex) & exit)$/
 
 /** 0.9.1 `plugin logs`로 읽어도 되는 key(실행 중인 자기 설치의 것). 정하기 전이면 막는다 */
 let ownPluginKey: string | null = null
@@ -79,7 +86,11 @@ const PURPOSE_LABEL: Record<string, string> = {
   'worktree set': '워커 정리',
   'bot chats': '봇 화면 열기와 조직 설정 명령의 요청자 확인',
   'plugin logs': '원격 봇 그림·사용량·지침 요청 읽기',
-  'account select': 'AI 사용량 탭의 계정 바꾸기'
+  'account select': 'AI 사용량 탭의 계정 바꾸기',
+  'account rm': 'AI 사용량 탭의 계정 삭제·다시 로그인',
+  'terminal create': 'AI 사용량 탭의 로그인',
+  'terminal wait': 'AI 사용량 탭의 로그인',
+  'terminal close': 'AI 사용량 탭의 로그인'
 }
 
 /** 봇 상세의 도구 더하기·빼기(bot tools add|rm). 읽기 명령 bot tools 뒤에 붙는 하위 명령이라 따로 본다 */
@@ -116,6 +127,7 @@ export function refusal(args: readonly string[], context: RunContext = {}): stri
     if (command === 'bot chats' && context.purpose === 'org-caller' && (args.length !== 4 || args[2] !== '--bot')) return '요청자 확인은 봇의 대화 목록만 읽습니다.'
     if (command === 'plugin logs' && (ownPluginKey === null || args[2] !== ownPluginKey)) return '이 플러그인 자신의 기록만 읽을 수 있습니다: orca plugin logs ' + (args[2] ?? '')
     if (command === 'plugin logs' && !(args.length === 3 || (args.length === 5 && args[3] === '--environment'))) return '원격 봇 그림·사용량·지침 요청 읽기는 --environment 하나만 받습니다.'
+    if (command === 'terminal create' && !LOGIN_COMMAND.test(args[args.indexOf('--command') + 1] ?? '')) return '터미널에는 정해 둔 로그인 명령만 넣을 수 있습니다.'
     if (command === 'bot memory' && args[2] !== 'forget') return '허용 목록에 없는 명령입니다: orca bot memory ' + (args[2] ?? '')
     if (command === 'project setup-delete' && context.verified !== true) {
       return '0단계 검증 통과 표시가 없어 등록 해제를 할 수 없습니다.'

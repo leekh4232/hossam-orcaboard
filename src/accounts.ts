@@ -26,7 +26,7 @@ export async function selectAccount(run: Run, read: () => Promise<UsageReport>, 
   const found = before.accounts?.find((one) => one.agent === agent && one.id === id)
   if (!found) throw new Error('이 컴퓨터에 없는 계정입니다. 새로고침한 뒤 다시 눌러 주세요.')
   if (found.active) throw new Error('이미 이 컴퓨터에서 쓰는 계정입니다.')
-  if (found.needsSignIn) throw new Error('다시 로그인해야 쓸 수 있는 계정입니다. Orca 설정에서 로그인한 뒤 바꿔 주세요.')
+  if (found.needsSignIn) throw new Error('다시 로그인해야 쓸 수 있는 계정입니다. 「다시 로그인」을 마친 뒤 바꿔 주세요.')
   await run(['account', 'select', '--agent', agent, '--account', id], { purpose: 'account' })
   return read()
 }

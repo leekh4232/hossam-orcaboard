@@ -295,6 +295,11 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - `src/remotereapply.ts`: 0.9.36 다른 컴퓨터 봇의 「지침 다시 적용」 줄(상태·요청·결과)의 만들기와 검사. 위 「사무실 관리」의 설명을 봄
 - `src/orgremote.ts`, `src/orgctl.mjs`, `src/office/orgcontrol.ts`, `src/office/orginbox.ts`: 0.9.40 총괄 팀장의 조직 직접 설정. 위 「조직 직접 설정」의 설명을 봄
 - `src/usagememory.ts`: 0.9.40 계정별 마지막 사용량
+- `src/signin.ts`: 0.9.43 AI 사용량 탭의 계정 추가·다시 로그인·삭제. 이 컴퓨터만 다룸(`orca account add`·`rm`이 `--environment`를 거절함)
+  - 로그인: 이 컴퓨터의 작업 공간에 `terminal create`로 터미널을 열어 `orca account add`를 실행. 넣을 수 있는 명령은 `src/office/cli.ts`의 `LOGIN_COMMAND`로 고정. macOS는 `exec`, Windows는 `cmd.exe`의 `& exit`로 명령이 끝나면 터미널도 끝남
+  - 끝과 성공: 끝은 `terminal wait --for exit`(20초씩, 모두 15분), 성공은 계정 목록에 새 id가 생겼는지로 판단. 주소와 코드가 있는 터미널 글은 읽지 않음
+  - 다시 로그인: Orca 1.4.320에 전용 명령 없음. Claude는 같은 계정의 `add`를 거절해 `rm` 뒤 `add`, Codex는 같은 계정을 하나 더 만들고 바로 골라 `add` 뒤 옛 등록 `rm`과 쓰던 계정 복원
+  - 상태는 패널 이벤트 `account.flow`로 알리고, 하는 동안은 `busy`로 세어 업데이트 설치를 미룸
 - `src/feedback.ts`, `src/github.ts`, `src/credential.ts`: 「불편한 점 보내기」. 동작과 문구는 여러 Hossam 앱의 [공통 규격](https://github.com/leekh4232/hossam-repo-sync/blob/main/docs/feedback-spec.md)을 따름
   - `github.ts`: 기기 로그인, 토큰 갱신, 이슈 등록과 오류별 처리. 등록할 저장소는 코드에 고정. 리디렉션 미추적, 자동 재전송 없음
   - `credential.ts`: `Bun.secrets`로 macOS 키체인·윈도우 자격 증명 관리자 호출. 항목 이름은 서비스 `kr.hossam.orcaboard.feedback`, 계정은 설치 key. worker가 Bun이 아니면 켜 둔 동안만 기억. Orca의 `secrets:own` 권한은 더하면 기존 설치가 그 판으로 올릴 때 직접 승인해야 해서 쓰지 않음. 항목이 Orca 공용 실행 파일(`orca-runtime`) 이름으로 만들어져, 같은 Orca에서 도는 다른 trusted-worker 플러그인이 허용 창 없이 읽을 가능성 있음(미확인)

@@ -51,7 +51,7 @@ test('이 컴퓨터 전환: 지금 읽은 쓰지 않는 계정일 때만 account
 test('account select는 계정 바꾸기 용도와 정한 인자로만 열린다', () => {
   assert.match(String(refusal(['account', 'select', '--agent', 'claude', '--account', 'c2'])), /계정 바꾸기/)
   assert.match(String(refusal(['account', 'select', '--agent', 'claude', '--account', 'c2', '--environment', 'x'], { purpose: 'account' })), /--environment/)
-  assert.match(String(refusal(['account', 'rm', '--agent', 'claude', '--account', 'c2'], { purpose: 'account' })), /허용 목록/)
+  assert.match(String(refusal(['account', 'rm', '--agent', 'claude', '--account', 'c2'], { purpose: 'account' })), /계정 삭제/)
 })
 
 test('경고 기준은 설정값(1~100 정수), 아니면 97', () => {

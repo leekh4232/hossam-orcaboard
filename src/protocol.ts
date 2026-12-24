@@ -1,5 +1,6 @@
 // worker와 패널이 주고받는 자료. 시각은 모두 ms, 길이는 모두 분이다.
 import type { FeedbackPage, FeedbackState } from './feedback'
+import type { SignInState } from './signin'
 import type { Span } from './steps'
 import type { AppInfo } from './update'
 
@@ -238,6 +239,8 @@ export type AccountTargets = {
   warn: number
   /** 연결된 컴퓨터마다 전환을 부탁할 수 있는 봇. 이름순 */
   bots: { computer: string; bots: { id: string; name: string }[] }[]
+  /** 이 컴퓨터에서 일하거나 답을 기다리는 대화·워커 수(AI마다). 읽지 못하면 null */
+  running?: Record<string, number> | null
 }
 
 /** 0.9.2 연결된 컴퓨터 하나의 사용량. 그 컴퓨터의 보드가 남긴 기록에서 읽는다(src/remoteusage.ts) */
@@ -370,6 +373,12 @@ declare module 'orca' {
       input: { computer: string; botId: string; account: Pick<AiAccount, 'agent' | 'email' | 'org' | 'provider' | 'workspace' | 'system'> }
       output: { queued: boolean }
     }
+    /** 이 컴퓨터에 계정을 추가하거나(id null) 그 계정에 다시 로그인한다. 바로 답하고, 진행과 결과는 account.flow로 알린다(src/signin.ts) */
+    'account.signIn': { input: { agent: string; id: string | null }; output: null }
+    'account.cancel': { input: null; output: null }
+    'account.flow': { input: null; output: SignInState }
+    /** 이 컴퓨터에 등록한 계정 하나를 지우고 사용량을 다시 읽는다. 패널은 확인을 받은 뒤에만 부른다 */
+    'account.remove': { input: { agent: string; id: string }; output: UsageReport }
     /** 0.9.28 조직 탭: 다른 컴퓨터 봇에게 주인이 고친 SOUL.md·MEMORY.md 글을 반영해 달라고 부탁한다(src/remoteguide.ts). 쓰지는 않는다 */
     'guide.ask': { input: { computer: string; botId: string; file: 'SOUL.md' | 'MEMORY.md'; text: string }; output: { queued: boolean } }
     /** 작업의 요약과 타임라인. 마지막으로 읽은 현황이 오래됐으면 현황부터 다시 읽는다 */
@@ -420,5 +429,7 @@ declare module 'orca' {
     'app.info': AppInfo
     /** 「불편한 점 보내기」의 상태가 바뀜 */
     feedback: FeedbackState
+    /** 계정 추가·다시 로그인의 상태가 바뀜 */
+    'account.flow': SignInState
   }
 }
