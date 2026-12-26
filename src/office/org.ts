@@ -4,6 +4,24 @@ import type { Automation, Bot, Org, Role, SoulRole } from './protocol'
 import type { Launch } from './orcastate'
 
 export type RawBot = { id: string; name: string; agent: string; paused?: boolean; specialty?: string; linked?: string[]; server?: { name: string; on: string } | null }
+/** 이 컴퓨터의 봇. bot list에는 연결된 컴퓨터의 봇도 server와 함께 나옴 */
+export const isLocalBot = (bot: RawBot): boolean => !bot.server
+
+/** 이름으로 찾는 봇은 언제나 이 컴퓨터의 봇(다른 컴퓨터에 이름이 같은 봇이 있을 수 있음) */
+export const localBot = (bots: RawBot[], name: string): RawBot | undefined => bots.find((b) => isLocalBot(b) && b.name === name)
+
+/** Orca 명령의 --bot에 넣을 값. Orca는 이름이 같으면 먼저 나온 봇을 고르므로(대소문자 안 가림) 겹칠 때는 id로 가리킴 */
+export function botRef(bots: RawBot[], name: string): string {
+  const same = bots.filter((b) => b.name.toLowerCase() === name.toLowerCase())
+  return same.length > 1 ? (localBot(bots, name)?.id ?? name) : name
+}
+
+/** 다른 컴퓨터 봇의 자동화를 뺀 것 */
+export function localAutomations<T extends { bot?: { botId?: string } | null }>(autos: T[], bots: RawBot[]): T[] {
+  const remote = new Set(bots.filter((b) => !isLocalBot(b)).map((b) => b.id))
+  return autos.filter((a) => !a.bot?.botId || !remote.has(a.bot.botId))
+}
+
 export type RawAutomation = {
   id: string
   name: string

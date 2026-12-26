@@ -25,6 +25,7 @@ import {
 } from '../orgremote'
 import { roleFromGuide, type RawBot } from './org'
 import type { BotSave, BotSaveResult, OrgAsk, OrgPreview, OrgRow, Outcome, SoulRole } from './protocol'
+import { cleanText } from './secrets'
 import { blockText, compactDiff, diffLines, hashText, setSoulPurpose, soulPurpose } from './soul'
 
 const PLAN_TTL_MS = 10 * 60_000
@@ -207,6 +208,7 @@ export function createOrgControl(deps: OrgControlDeps) {
       before = known !== undefined && hashText(known) === bot.hash ? known : null
       now = { ...bot, purpose: before === null ? (raw.specialty ?? '') : soulPurpose(before) }
       if (set.soul !== null && before === null) problems.push('지금 SOUL.md를 보지 않고는 글을 바꾸지 않습니다. 먼저 show --soul로 그 컴퓨터의 지금 글을 받아 고쳐 주세요.')
+      if (cleanText(`${set.soul ?? ''}\n${set.purpose ?? ''}`).removed > 0) problems.push('비밀값처럼 보이는 줄이 있어 다른 컴퓨터로 보내지 않습니다. 그 줄을 빼 주세요.')
       if (set.role === '팀원' && !guides && bot.role !== null && bot.role !== '팀원') problems.push('그 컴퓨터에 지침 문안 파일(guides.json)이 없어 이미 있는 지침 구간을 바꾸지 못합니다.')
       if (before !== null && (set.soul !== null || set.purpose !== null)) {
         after = set.soul ?? before
@@ -298,7 +300,13 @@ export function createOrgControl(deps: OrgControlDeps) {
     const ask = parseAskBody(packet.value)
     if (!ask) return doneBody('invalid')
     const now = (await deps.local()).find((b) => b.id === ask.bot)
-    if (ask.kind === 'read') return now ? doneBody('done', [], now.soul) : doneBody('done', [{ name: ask.bot, ok: false, message: '이 컴퓨터에 없거나 SOUL.md를 읽지 못한 봇입니다.' }])
+    if (ask.kind === 'read' && now) {
+      // 결과는 기록에 남아 다른 컴퓨터로 가므로 비밀값을 뺌. 줄이 빠진 글은 해시가 달라 고치는 데 쓰이지 않음
+      const { text, removed } = cleanText(now.soul)
+      if (removed === 0) return doneBody('done', [], now.soul)
+      return doneBody('done', [{ name: 'SOUL.md', ok: true, message: `비밀값처럼 보이는 줄 ${removed}개를 빼고 보냈습니다. 줄이 빠진 글이라 이 글로는 SOUL.md를 고칠 수 없습니다. 그 컴퓨터에서 직접 고치세요.` }], text)
+    }
+    if (ask.kind === 'read') return doneBody('done', [{ name: ask.bot, ok: false, message: '이 컴퓨터에 없거나 SOUL.md를 읽지 못한 봇입니다.' }])
     const outcomes = await applyHere(ask.bot, ask.base, ask.set)
     report(`${computer}에서 온 요청으로`, now?.raw.name ?? ask.bot, outcomes)
     return doneBody('done', outcomes)

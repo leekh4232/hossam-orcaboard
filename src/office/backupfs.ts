@@ -1,9 +1,10 @@
 // 백업 zip 파일 만들기와 백업(zip 파일·옛 폴더) 읽기, 봇 파일 모으기. 파일 접근은 넘겨받은 Fs로만 한다(시험에서는 메모리 Fs).
 // 지우는 동작은 없다. 쓰기는 새로 만든 백업 zip 파일·복구 지점 폴더 안과, 허용 검사를 통과한 봇 홈 파일에만 한다.
 import { createHash } from 'node:crypto'
-import { lstat, mkdir, open, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, open, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { BACKUP_PREFIX, cleanText, FORMAT, FORMAT_VERSION, isSecretFile, OLD_BACKUP_PREFIX, type Manifest, type Office } from './backup'
+import { BACKUP_PREFIX, FORMAT, FORMAT_VERSION, isSecretFile, OLD_BACKUP_PREFIX, type Manifest, type Office } from './backup'
+import { cleanText } from './secrets'
 import { makeZip, unzip, zipEntries, zipRead, type ZipSource } from './zip'
 
 export type Entry = { name: string; kind: 'file' | 'dir' | 'link' }
@@ -23,6 +24,8 @@ export type Fs = {
   size(path: string): Promise<number | null>
   /** 파일의 start부터 length바이트 */
   readPart(path: string, start: number, length: number): Promise<Uint8Array>
+  /** 폴더를 만들고 본인만 열 수 있게 함(맥·리눅스 0700. 윈도우는 사용자 폴더의 권한을 이어받음) */
+  lock(dir: string): Promise<void>
   /** 실제 경로(심볼릭 링크를 따라감). 없으면 null */
   real(path: string): Promise<string | null>
 }
@@ -36,7 +39,24 @@ export function hashBytes(data: Uint8Array): string {
   return createHash('sha256').update(data).digest('hex')
 }
 
-const isBinary = (data: Uint8Array) => data.subarray(0, 8192).includes(0)
+/** BOM을 남기는 글. 이진 파일이나 UTF-8이 아닌 글이면 null */
+export function utf8Text(data: Uint8Array): string | null {
+  if (data.subarray(0, 8192).includes(0)) return null
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data)
+  } catch {
+    return null
+  }
+}
+
+/** UTF-8이 아닌 글(메모장의 UTF-16, 옛 한글 CP949)에 비밀값 줄이 있는지. 줄만 빼면 글이 깨지므로 파일째 담지 않는 데 씀 */
+function hasForeignSecret(data: Uint8Array): boolean {
+  const encoding = data[0] === 0xff && data[1] === 0xfe ? 'utf-16le' : data[0] === 0xfe && data[1] === 0xff ? 'utf-16be' : data.subarray(0, 8192).includes(0) ? null : 'euc-kr'
+  return encoding !== null && cleanText(new TextDecoder(encoding).decode(data)).removed > 0
+}
+
+/** 줄이 빠지면 망가지는 파일. 스킬 폴더에서 설명 글(md)이 아닌 것 */
+export const breaksWithoutLines = (rel: string) => rel.startsWith('skills/') && !rel.toLowerCase().endsWith('.md')
 
 /** 한 파일이 이보다 크면 담지 않음 */
 const MAX_FILE = 4 * 1024 * 1024
@@ -68,9 +88,10 @@ async function walk(fs: Fs, dir: string, rel: string, out: { rel: string; path: 
 
 /**
  * 봇 홈에서 담을 파일을 모음: SOUL.md, MEMORY.md, memory/ 아래 md, skills/ 아래 전부, avatar.png.
- * 글 파일은 줄바꿈을 LF로 맞추고 비밀값처럼 보이는 줄을 뺌. AGENTS.md·CLAUDE.md·bot.json은 담지 않음
+ * 글 파일은 줄바꿈을 LF로 맞추고 비밀값처럼 보이는 줄을 뺌. AGENTS.md·CLAUDE.md·bot.json은 담지 않음.
+ * raw면 원본 그대로 모음(이 컴퓨터에만 두는 복구 지점)
  */
-export async function collectBot(fs: Fs, home: string): Promise<Collected> {
+export async function collectBot(fs: Fs, home: string, raw = false): Promise<Collected> {
   const picked: { rel: string; path: string }[] = []
   const skipped: string[] = []
   for (const name of ['SOUL.md', 'MEMORY.md', 'avatar.png']) picked.push({ rel: name, path: join(home, name) })
@@ -87,11 +108,13 @@ export async function collectBot(fs: Fs, home: string): Promise<Collected> {
       skipped.push(`${rel} (${Math.round(data.length / 1024 / 1024)}MB, 너무 큼)`)
       continue
     }
-    if (rel === 'avatar.png' || isBinary(data)) {
-      files.set(rel, data)
+    const text = raw || rel === 'avatar.png' ? null : utf8Text(data)
+    if (text === null) {
+      if (raw || rel === 'avatar.png' || !hasForeignSecret(data)) files.set(rel, data)
+      else skipped.push(`${rel} (비밀값처럼 보이는 줄이 있으나 UTF-8이 아니라 뺄 수 없음)`)
       continue
     }
-    const clean = cleanText(toText(data))
+    const clean = cleanText(text, breaksWithoutLines(rel))
     if (clean.removed > 0) removed[rel] = clean.removed
     files.set(rel, toBytes(clean.text))
   }
@@ -105,7 +128,7 @@ export function makeBundle(
   folder: string,
   office: Office,
   botFiles: Map<string, Uint8Array>,
-  meta: { hom: string; orca: string; computer: string; os: string; at: number; removed: Record<string, number>; skipped: string[] }
+  meta: { hom: string; orca: string; computer: string; os: string; at: number; removed: Record<string, number>; skipped: string[]; raw?: boolean }
 ): Bundle {
   const files = new Map<string, Uint8Array>([['office.json', toBytes(JSON.stringify(office, null, 2) + '\n')], ...botFiles])
   const hashes: Record<string, string> = {}
@@ -120,6 +143,7 @@ export function makeBundle(
     createdAt: new Date(meta.at).toISOString(),
     createdAtMs: meta.at,
     files: hashes,
+    ...(meta.raw ? { raw: true } : {}),
     filtered: { lines: Object.values(meta.removed).reduce((a, b) => a + b, 0), byFile: meta.removed, skippedFiles: meta.skipped }
   }
   return { folder, manifest, office, files }
@@ -334,6 +358,10 @@ export const nodeFs: Fs = {
   async mkdirNew(path) {
     await mkdir(dirname(path), { recursive: true })
     await mkdir(path)
+  },
+  async lock(dir) {
+    await mkdir(dir, { recursive: true, mode: 0o700 })
+    await chmod(dir, 0o700)
   },
   async real(path) {
     try {

@@ -1384,6 +1384,17 @@ function browsePart() {
   )
 }
 
+/** 비밀값처럼 보여 뺀 곳. 무엇을 다시 넣어야 하는지 알게 자리마다 적음(값은 받지 않음) */
+function removedPart({ removed, removedByFile }) {
+  if (removed === 0) return el('p', { class: 'small' }, '비밀값처럼 보여 뺀 곳 없음')
+  return el(
+    'div',
+    { class: 'small warn' },
+    el('p', {}, `비밀값처럼 보여 뺀 곳 ${removed}개. 복원해도 이 값은 채워지지 않으니 직접 넣어야 합니다.`),
+    el('ul', {}, Object.entries(removedByFile).map(([where, n]) => el('li', {}, `${where} ${n}개`)))
+  )
+}
+
 function exportPart(info, plan, run) {
   return el(
     'div',
@@ -1403,11 +1414,12 @@ function exportPart(info, plan, run) {
           { class: 'box' },
           el('strong', {}, plan.folder),
           el('p', { class: 'small' }, exportSummary(plan)),
-          el('p', { class: `small${plan.removed > 0 ? ' warn' : ''}` }, `비밀값처럼 보여 뺀 줄 ${plan.removed}개`),
+          removedPart(plan),
+          plan.skipped.length ? el('p', { class: 'small warn' }, `담지 않은 파일 ${plan.skipped.length}개: ${plan.skipped.join(', ')}`) : null,
           el('div', { class: 'row' }, button('내보내기', () => act('내보내기', () => orca.plugin.request('backup.export', { planId: plan.id }, LONG), async () => { state.exportPlan = null; await loaders.backup() }), { class: 'primary' }), button('취소', () => { state.exportPlan = null; draw() }, { class: 'link' }))
         )
       : null,
-    el('p', { class: 'small muted' }, '이 폴더 안에 zip 파일 하나를 새로 만듭니다. 토큰·비밀번호·대화 기록은 담지 않습니다. 미리보기로 담길 것을 먼저 봅니다.')
+    el('p', { class: 'small muted' }, '이 폴더 안에 zip 파일 하나를 새로 만듭니다. 대화 기록은 담지 않고, 토큰·비밀번호처럼 보이는 값은 빼고 담습니다. 모양으로 가려내므로 모두 걸러진다고 보장하지는 못합니다. 미리보기로 담길 것을 먼저 봅니다.')
   )
 }
 
@@ -1436,7 +1448,8 @@ function importPart(info, rp, focus, run) {
           {},
           rp.problems.length ? el('div', { class: 'box warn small' }, `해시 검사 실패라 적용하지 않습니다: ${rp.problems.join(', ')}`) : null,
           rp.versions.length ? el('div', { class: 'box warn small' }, rp.versions.join(' · ')) : null,
-          el('p', { class: 'small muted' }, `${rp.computer}에서 만든 백업 · 뺀 비밀값 줄 ${rp.removed}개 · 줄을 누르면 자세히`),
+          el('p', { class: 'small muted' }, `${rp.computer}에서 만든 백업 · 줄을 누르면 자세히`),
+          removedPart(rp),
           rp.bots.length ? botChoicePart(rp) : null,
           table(
             [
@@ -1459,7 +1472,7 @@ function importPart(info, rp, focus, run) {
             }),
             button('닫기', () => { state.restorePlan = null; draw() }, { class: 'link' })
           ),
-          el('p', { class: 'small muted' }, '적용 직전 상태를 복구 지점으로 남깁니다. 되돌리려면 결과에 적힌 복구 지점 폴더를 「가져오기」로 고릅니다. 새 자동화는 꺼진 채로 만듭니다.')
+          el('p', { class: 'small muted' }, '적용 직전 상태를 이 컴퓨터에만 복구 지점으로 남깁니다. 비밀값도 원본 그대로 들어 있습니다. 되돌리려면 결과에 적힌 복구 지점 폴더를 「가져오기」로 고릅니다. 새 자동화는 꺼진 채로 만듭니다.')
         )
       : null
   )

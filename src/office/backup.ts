@@ -1,36 +1,13 @@
-// 사무실 백업 형식과 순수 계산(비밀값 거르기, 경로 바꾸기, 폴더 이름, 메모리 줄 합치기).
+// 사무실 백업 형식과 순수 계산(경로 바꾸기, 폴더 이름, 메모리 줄 합치기). 비밀값 거르기는 secrets.ts.
 // 파일을 읽고 쓰는 일은 backupfs.ts가 하고, 여기는 시험하기 쉽게 순수 함수만 둔다.
+import { homePath, normalizePath } from './projects'
+import { stripCredentials } from './secrets'
 
 export const FORMAT = 'hom-backup'
 export const FORMAT_VERSION = 1
 export const HOM_VERSION = '0.3.0'
 
-// ── 비밀값 거르기 ───────────────────────────────────────────
-
-/** 비밀값을 담았을 것 같은 줄. 이름=값·이름: 값 꼴과, 잘 알려진 토큰 모양을 봄 */
-const SECRET_LINE = [
-  /(api[_-]?key|access[_-]?key|secret|token|password|passwd|pwd|bearer|authorization|private[_-]?key|client[_-]?secret|cookie|session[_-]?id)["']?\s*[:=]\s*\S{6,}/i,
-  /\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}/,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}/,
-  /\bsk-[A-Za-z0-9_-]{20,}/,
-  /\bxox[abpr]-[A-Za-z0-9-]{10,}/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\bAIza[0-9A-Za-z_-]{30,}/,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  /\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}/,
-  /:\/\/[^\s/:@]+:[^\s/@]+@/
-]
-
-function isSecretLine(line: string): boolean {
-  return SECRET_LINE.some((re) => re.test(line))
-}
-
-/** 줄바꿈을 LF로 맞추고 비밀값처럼 보이는 줄을 뺌 */
-export function cleanText(text: string): { text: string; removed: number } {
-  const lines = normalizeEol(text).split('\n')
-  const kept = lines.filter((line) => !isSecretLine(line))
-  return { text: kept.join('\n'), removed: lines.length - kept.length }
-}
+// ── 파일 ──────────────────────────────────────────────────
 
 /** 이름만 봐도 열면 안 되는 파일(키·로그인 정보) */
 export function isSecretFile(name: string): boolean {
@@ -58,11 +35,6 @@ export function withEol(text: string, like: string | null): string {
   return like && like.includes('\r\n') ? lf.replace(/\n/g, '\r\n') : lf
 }
 
-/** git 원격 주소에서 사용자·토큰 부분을 뺌 */
-export function stripCredentials(url: string): string {
-  return url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]+@/i, '$1')
-}
-
 /** .git/config에서 origin(없으면 첫 원격) 주소 */
 export function remoteOf(config: string): string | null {
   let current: string | null = null
@@ -84,23 +56,10 @@ export function remoteOf(config: string): string | null {
 
 export type Platform = 'darwin' | 'win32' | 'linux' | string
 
-const winLike = (path: string) => /^[a-zA-Z]:[\\/]/.test(path) || path.startsWith('\\\\') || path.includes('%USERPROFILE%')
-
-/**
- * 이 컴퓨터 경로 → 홈 기준 경로(`~/workspace/a`, 구분자는 /).
- * 윈도우는 대소문자를 가리지 않고 `%USERPROFILE%`도 홈으로 봄. 홈 밖이면 null
- */
+/** 이 컴퓨터 경로 → 홈 기준 경로(`~/workspace/a`, 구분자는 /). 비교는 pathKey와 같고 `%USERPROFILE%`도 홈으로 봄. 홈 밖이면 null */
 export function toHomePath(path: string, home: string): string | null {
-  const win = winLike(path) || winLike(home)
-  let p = path.trim().replace(/\\/g, '/').replace(/\/+$/, '')
-  const h = home.trim().replace(/\\/g, '/').replace(/\/+$/, '')
-  p = p.replace(/^%USERPROFILE%/i, h)
-  if (p === '~' || p.startsWith('~/')) return p
-  p = p.replace(/^\/private\/(tmp|var)(\/|$)/, '/$1$2')
-  const same = (a: string, b: string) => (win ? a.toLowerCase() === b.toLowerCase() : a === b)
-  if (same(p, h)) return '~'
-  if (same(p.slice(0, h.length + 1), h + '/')) return '~' + p.slice(h.length)
-  return null
+  const p = homePath(path.trim().replace(/^%USERPROFILE%/i, '~'), normalizePath(home, home))
+  return p === '~' || p.startsWith('~/') ? p : null
 }
 
 /** 홈 기준 경로 → 이 컴퓨터 경로. 윈도우는 \로 잇고, 홈 밖 절대 경로는 null */
@@ -119,6 +78,17 @@ export function fromHomePath(homePath: string, home: string, platform: Platform)
 export function safeName(name: string): string {
   const cleaned = name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/[. ]+$/, '').trim()
   return cleaned || '_'
+}
+
+/** 봇마다 bots/ 아래 폴더 이름. 이름이 겹치면 순서대로 -2, -3…을 붙임 */
+export function botFolders(names: string[]): string[] {
+  const used = new Set<string>()
+  return names.map((name) => {
+    let folder = safeName(name)
+    for (let n = 2; used.has(folder.toLowerCase()); n++) folder = `${safeName(name)}-${n}`
+    used.add(folder.toLowerCase())
+    return folder
+  })
 }
 
 export function computerName(hostname: string): string {
@@ -177,7 +147,9 @@ export type Manifest = {
   createdAtMs: number
   /** 상대 경로(/ 구분) → sha256 */
   files: Record<string, string>
-  /** 비밀값처럼 보여 뺀 줄 수와, 이름 때문에 담지 않은 파일 */
+  /** 비밀값을 빼지 않은 원본인지. 이 컴퓨터에만 두는 복구 지점만 true */
+  raw?: boolean
+  /** 비밀값처럼 보여 뺀 곳의 수(파일·자동화·도구마다)와, 담지 않은 파일 */
   filtered: { lines: number; byFile: Record<string, number>; skippedFiles: string[] }
 }
 
@@ -252,6 +224,36 @@ export const SETTING_LABEL: Record<keyof BackupSettings, string> = {
   autoUnregister: '미사용 프로젝트 자동 등록 해제',
   autoRegister: '새 폴더 자동 등록',
   protectedPaths: '보호 목록'
+}
+
+/**
+ * 0.9.47까지는 이름이 같은 봇(연결된 다른 컴퓨터의 봇 포함)이 있으면 둘 다 마지막 봇의 폴더를 가리켰다. 파일은 백업 안에 있으므로
+ * 그때와 같은 순서로 폴더를 다시 찾고, 파일이 없는 쪽(다른 컴퓨터의 봇)은 뺀다. 둘 다 파일이 있으면 뒤의 봇을 폴더 이름으로 부른다
+ */
+export function splitSameNames(bots: BackupBot[], paths: Iterable<string>): { bots: BackupBot[]; notes: string[] } {
+  const count = (name: string) => bots.filter((b) => b.name === name).length
+  if (bots.every((b) => count(b.name) === 1)) return { bots, notes: [] }
+  const all = [...paths]
+  const folders = botFolders(bots.map((b) => b.name))
+  const found = bots.map((b, i) => {
+    if (count(b.name) === 1) return b
+    const prefix = `bots/${folders[i]}/`
+    return { ...b, folder: folders[i], files: all.filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length)) }
+  })
+  const seen = new Set<string>()
+  const kept = found.flatMap((b, i) => {
+    if (count(b.name) === 1) return [b]
+    const others = found.filter((o) => o.name === b.name)
+    if (b.files.length === 0 && (others.some((o) => o.files.length > 0) || seen.has(b.name))) return []
+    const first = !seen.has(b.name)
+    seen.add(b.name)
+    return [first ? b : { ...b, name: folders[i] }]
+  })
+  const notes = [...seen].map((name) => {
+    const renamed = found.filter((b) => b.name === name && kept.some((k) => k.folder === b.folder && k.name !== name)).map((b) => `「${b.folder}」`)
+    return `「${name}」과 이름이 같은 봇이 이 백업에 더 있습니다. ${renamed.length > 0 ? `나머지는 백업 안의 폴더 이름(${renamed.join(', ')})으로 보입니다.` : '파일이 든 쪽(백업을 만든 컴퓨터의 봇)만 보입니다.'}`
+  })
+  return { bots: kept, notes }
 }
 
 /** 버전 차이 경고. 형식 버전이 더 새로우면 읽지 않음(throw) */

@@ -97,7 +97,7 @@ export function slashed<T extends Record<string, any>>(fs: T): T {
 
 // 패널 시험·check용 워커 답(워커를 거치지 않고 화면만 볼 때)
 /** 글 파일만 담는 메모리 Fs. files 맵을 그대로 쓰므로 시험이 내용을 바로 보고 고칠 수 있음 */
-export function memoryFs(files: Map<string, string>, dirs: Set<string> = new Set()): Fs {
+export function memoryFs(files: Map<string, string>, dirs: Set<string> = new Set(), locked: string[] = []): Fs {
   const enc = new TextEncoder()
   const dec = new TextDecoder('utf-8', { fatal: true })
   // 글로 돌아오지 않는 내용(zip 등)은 따로 둠. files에는 글 파일만 보임
@@ -140,6 +140,9 @@ export function memoryFs(files: Map<string, string>, dirs: Set<string> = new Set
     async mkdirNew(path) {
       if (has(path) || isDir(path)) throw new Error(`EEXIST ${path}`)
       dirs.add(path)
+    },
+    async lock(dir) {
+      locked.push(dir)
     },
     async real(path) {
       return has(path) || isDir(path) ? path : null

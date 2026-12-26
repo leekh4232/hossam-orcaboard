@@ -77,13 +77,15 @@ export async function performBotSet(
   name: string,
   want: ModelChoice,
   before: ModelChoice | null,
-  opts: Opts
+  opts: Opts,
+  /** --bot에 넣을 값(org.ts botRef) */
+  ref = name
 ): Promise<JournalEntry> {
   const entry = baseEntry('bot-set', name, opts)
   const after = { model: want.model ?? before?.model ?? null, effort: want.effort ?? before?.effort ?? null }
   entry.change = { kind: 'bot', bot: name, before, after }
   try {
-    await run(botSetArgs(name, want), { purpose: 'bot' })
+    await run(botSetArgs(ref, want), { purpose: 'bot' })
     entry.ok = true
     entry.message = `모델·강도를 ${show(after.model)} / ${show(after.effort)}(으)로 바꿨습니다.`
   } catch (error) {

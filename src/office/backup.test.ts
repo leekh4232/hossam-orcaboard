@@ -2,20 +2,18 @@ import { assert, test } from 'orca/testing'
 import {
   appendLines,
   backupFolderName,
-  cleanText,
   computerName,
   fromHomePath,
   isSecretFile,
   missingLines,
   remoteOf,
   safeName,
-  stripCredentials,
   toHomePath,
   versionNotes,
   withEol,
   type Manifest
 } from './backup'
-import { hideEnvValues } from './office'
+import { cleanCommand, cleanText, stripCredentials } from './secrets'
 import { guideRoleOf, removeBlock, setSoulPurpose, soulBlock, soulPurpose, applyBlock } from './soul'
 
 test('비밀값처럼 보이는 줄만 빼고 수를 셈', () => {
@@ -82,5 +80,5 @@ test('SOUL.md 하는 일 문단과 지침 구간', () => {
 })
 
 test('도구 명령: 환경 변수 값은 빼고 이름만 남김', () => {
-  assert.equal(hideEnvValues('/usr/bin/env A_URL=http://x DATA_DIR="/a b" /usr/bin/python3 m.py --x=1'), '/usr/bin/env A_URL=<값 뺌> DATA_DIR=<값 뺌> /usr/bin/python3 m.py --x=1')
+  assert.equal(cleanCommand('/usr/bin/env A_URL=http://x DATA_DIR="/a b" /usr/bin/python3 m.py --x=1').text, '/usr/bin/env A_URL=<값 뺌> DATA_DIR=<값 뺌> /usr/bin/python3 m.py --x=1')
 })

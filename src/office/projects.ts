@@ -55,16 +55,19 @@ export function normalizePath(path: string, home: string): string {
   return p.replace(/^\/private\/(tmp|var)(\/|$)/, '/$1$2')
 }
 
-/** 비교용 경로. 윈도우 경로(C:/…, //서버/…)는 대소문자를 가리지 않는다 */
+/**
+ * 비교용 경로. 대소문자와 한글 자소 분리(NFD)를 가리지 않는다. 둘을 가리는 디스크에서는 다른 폴더를 같다고 볼 수 있지만,
+ * 이 비교는 보호할 폴더를 정하므로 보호하는 쪽으로 틀리게 둔다
+ */
 export function pathKey(path: string, home: string): string {
-  const p = normalizePath(path, home)
-  return /^([a-z]:|\/\/)/i.test(p) ? p.toLowerCase() : p
+  return normalizePath(path, home).normalize('NFC').toLowerCase()
 }
 
 export function homePath(path: string, home: string): string {
   const p = normalizePath(path, home)
-  const h = pathKey(home, home)
-  return within(pathKey(path, home), h) ? '~' + p.slice(h.length) : p
+  if (!within(pathKey(path, home), pathKey(home, home))) return p
+  // NFD와 NFC는 글자 수가 달라 길이가 아니라 폴더 수로 자름
+  return ['~', ...p.split('/').slice(normalizePath(home, home).split('/').length)].join('/')
 }
 
 /** 둘 다 pathKey를 거친 경로 */

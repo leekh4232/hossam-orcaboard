@@ -328,6 +328,7 @@ export type ExportPlan = {
   files: number
   bytes: number
   removed: number
+  /** 비밀값처럼 보여 뺀 곳(파일·자동화·도구) → 수 */
   removedByFile: Record<string, number>
   skipped: string[]
   createdAt: number
@@ -342,6 +343,8 @@ export type RestorePlan = {
   problems: string[]
   extra: string[]
   removed: number
+  /** 백업을 만들 때 비밀값처럼 보여 뺀 곳 → 수 */
+  removedByFile: Record<string, number>
   items: RestoreItem[]
   /** 0.9.0 백업의 봇마다 고른 처리 방법(추천으로 미리 채움). confirmed가 false면 적용하지 않음 */
   bots: RestoreBot[]
