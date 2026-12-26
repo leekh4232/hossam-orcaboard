@@ -7,8 +7,10 @@ import {
   autoUpdateOn,
   compareVersions,
   BUSY_LIMIT_MS,
+  CHECK_EVERY_MS,
   createUpdater,
   emptyState,
+  fetchLatestRelease,
   FIRST_CHECK_MS, GitHubRefused, INSTALL_LIMIT_MS,
   installedKey,
   installOf,
@@ -305,21 +307,47 @@ test('같은 컴퓨터의 다른 설치가 자동 작업을 맡으면 스스로 
   assert.equal(manual.status, 'installed')
 })
 
-// ── 0.9.2 새 버전 확인은 켤 때 한 번과 「업데이트 확인」을 누를 때만 ──
+// ── 새 버전 확인은 켤 때 한 번, 자동 업데이트를 켰으면 정한 간격마다, 「업데이트 확인」을 누를 때 ──
 
-test('0.9.2 켤 때 한 번만 묻고, 시간이 지나도 다시 묻지 않는다', async () => {
+/** 걸어 둔 마지막 타이머를 부르고 그 확인이 끝나기를 기다린다 */
+async function fire(h: Harness) {
+  h.calls.timers.at(-1)!.run()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+test('0.9.51 자동 업데이트를 켰으면 켜 둔 동안에도 정한 간격마다 묻고, 새 버전이 나오면 설치한다', async () => {
   const h = harness({ latest: 'v0.9.0' })
   await h.updater.start(true)
-  assert.deepEqual(h.calls.timers.map(({ ms }) => ms), [FIRST_CHECK_MS])
   assert.equal(h.calls.fetches, 0)
-  h.calls.timers[0].run()
-  await h.updater.check(false)
-  assert.equal(h.calls.fetches, 1)
-  // 며칠이 지나도 되풀이하는 타이머가 없다. 같은 실행에서 start를 또 불러도 다시 걸지 않는다
-  h.tick(7 * 24 * 3_600_000)
+  await fire(h)
+  await fire(h)
+  assert.deepEqual(h.calls.timers.map(({ ms }) => ms), [FIRST_CHECK_MS, CHECK_EVERY_MS, CHECK_EVERY_MS])
+  assert.equal(h.calls.fetches, 2)
+  assert.equal(spawned(h), 0)
+  // 묻지 못해도 다음 차례는 남는다
+  h.latest = new Error('ENOTFOUND')
+  await fire(h)
+  h.latest = 'v0.9.1'
+  await fire(h)
+  assert.equal(spawned(h), 1)
+  // 끈 뒤에는 다시 걸지 않는다
+  const count = h.calls.timers.length
+  h.updater.stop()
+  await fire(h)
+  assert.equal(h.calls.timers.length, count)
+})
+
+test('자동 업데이트가 꺼져 있으면 켤 때 한 번만 묻고, 켜 둔 동안에는 묻지 않는다', async () => {
+  const h = harness({ latest: 'v0.9.0', auto: false })
   await h.updater.start(true)
-  assert.equal(h.calls.timers.length, 1)
+  await fire(h)
+  await fire(h)
+  await fire(h)
   assert.equal(h.calls.fetches, 1)
+  // 같은 실행에서 start를 또 불러도 타이머를 더 걸지 않는다
+  const count = h.calls.timers.length
+  await h.updater.start(true)
+  assert.equal(h.calls.timers.length, count)
   // 시험 화면처럼 start(false)면 묻지 않는다
   const quiet = harness()
   await quiet.updater.start(false)
@@ -464,11 +492,31 @@ test('GitHub가 요청을 제한하면 네트워크 문제로 적지 않는다',
   const limited = await harness({ latest: new GitHubRefused(403) }).updater.check(true)
   assert.match(limited.detail, /횟수를 잠시 제한했습니다\(403\)/)
   assert.ok(!/네트워크/.test(limited.detail))
-  assert.match((await harness({ latest: new Error('ENOTFOUND') }).updater.check(true)).detail, /네트워크를 확인/)
+  assert.match((await harness({ latest: new Error('ENOTFOUND') }).updater.check(true)).detail, /연결하지 못했습니다\. 인터넷 연결을 확인/)
+})
+
+test('최신 버전은 API가 아니라 릴리스 페이지가 넘겨주는 주소에서 읽고, 따라가지 않는다', async () => {
+  const page = 'https://github.com/leekh4232/hossam-orcaboard/releases'
+  const asked: [string, RequestInit][] = []
+  const latest = (status: number, location?: string) =>
+    fetchLatestRelease(async (url, init) => {
+      asked.push([url, init])
+      return new Response(null, { status, headers: location ? { location } : {} })
+    })
+  assert.equal(await latest(302, `${page}/tag/v0.10.2`), 'v0.10.2')
+  assert.deepEqual([asked[0][0], asked[0][1].method, asked[0][1].redirect], [`${page}/latest`, 'HEAD', 'manual'])
+  // 릴리스가 없거나 저장소가 보이지 않음
+  assert.equal(await latest(302, page), null)
+  assert.equal(await latest(404), null)
+  // 로그인 화면으로 넘기는 인터넷이나 막힌 답을 「최신」으로 보지 않음
+  await assert.rejects(latest(302, 'https://wifi.example/login?to=/releases/tag/v0.0.1'), /릴리스 주소가 아닌 답을 받았습니다.*\(302\)/)
+  await assert.rejects(latest(200), /릴리스 주소가 아닌 답/)
+  await assert.rejects(latest(429), /횟수를 잠시 제한했습니다\(429\)/)
+  await assert.rejects(latest(503), /오류로 답했습니다\(503\)/)
 })
 
 test('자동 업데이트가 꺼져 있으면 저절로 다시 시도한다고 적지 않는다', async () => {
   const runs = () => [{ code: 1, text: '{"ok":false,"error":{"message":"거절"}}' }]
-  assert.ok(!/Orca를 켜면 다시 시도/.test((await harness({ auto: false, runs: runs() }).updater.check(true)).detail))
-  assert.match((await harness({ auto: true, runs: runs() }).updater.check(true)).detail, /Orca를 켜면 다시 시도/)
+  assert.ok(!/\d\d:\d\d 뒤에 다시 시도합니다/.test((await harness({ auto: false, runs: runs() }).updater.check(true)).detail))
+  assert.match((await harness({ auto: true, runs: runs() }).updater.check(true)).detail, /\d\d:\d\d 뒤에 다시 시도합니다/)
 })

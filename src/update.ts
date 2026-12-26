@@ -1,6 +1,6 @@
 // 자동 업데이트(0.9.0). 새 버전이면 Orca 공식 명령 `orca plugin update <플러그인 key>`로 설치한다. 설치 폴더를 직접 덮어쓰지 않는다.
-// - 0.9.2부터 GitHub의 최신 릴리스는 플러그인이 켜질 때(Orca 실행) 한 번과 주인이 「업데이트 확인」을 누를 때만 묻는다.
-//   0.9.0~0.9.1의 6시간마다 묻는 타이머는 없앴다
+// - GitHub의 최신 릴리스는 플러그인이 켜질 때(Orca 실행) 한 번과 주인이 「업데이트 확인」을 누를 때 묻는다.
+//   자동 업데이트를 켠 컴퓨터는 켜 둔 동안에도 CHECK_EVERY_MS마다 묻는다(0.9.51). 0.9.2~0.9.50은 켤 때만 물어 며칠씩 켜 두면 새 버전을 받지 못했다
 // - 승인 지문(--approve)은 절대 넣지 않는다. 새 권한이 필요한 버전은 Orca가 approval_required로 거절하고 지금 버전을 그대로 둔다
 // - 설치 명령은 워커와 떨어진 프로세스(detached)로 띄운다. 설치가 끝나면 Orca가 이 워커를 새 버전으로 다시 켜는데,
 //   그때 명령이 함께 꺼지지 않게 하려는 것이다. 설치 자체는 Orca 본체가 내려받아 확인한 뒤 한 번에 바꾼다
@@ -16,9 +16,11 @@ import { DATA_DIR_NAME } from './office/datadir'
 import { findSelf, type ListedPlugin } from './tab'
 
 export const REPOSITORY = 'leekh4232/hossam-orcaboard'
-const LATEST_URL = `https://api.github.com/repos/${REPOSITORY}/releases/latest`
+const RELEASES_URL = `https://github.com/${REPOSITORY}/releases`
 export const STATE_KEY = 'update'
-/** 실패한 버전을 켤 때 저절로 다시 시도하기까지의 첫 간격(retryAfter). 0.9.1까지는 묻는 간격이기도 했음 */
+/** 자동 업데이트를 켰을 때 켜 둔 동안 새 버전을 묻는 간격 */
+export const CHECK_EVERY_MS = 6 * 3_600_000
+/** 실패한 버전을 저절로 다시 시도하기까지의 첫 간격(retryAfter) */
 export const RETRY_BASE_MS = 6 * 3_600_000
 /** 작업이 끝나기를 이만큼 기다려도 끝나지 않으면 설치하지 않고 「업데이트 확인」을 누르라고 알린다 */
 export const BUSY_LIMIT_MS = 6 * 3_600_000
@@ -33,7 +35,7 @@ export const INSTALL_LIMIT_MS = 10 * 60_000
 /** 설치했다는 답을 받고도 워커가 다시 켜지지 않으면 이만큼 뒤에 잠금을 푼다 */
 const RESTART_WAIT_MS = 2 * 60_000
 
-/** 실패한 같은 버전을 켤 때 저절로 다시 시도하기까지 기다리는 시간. 6시간, 12시간, 24시간, 그 뒤로는 48시간. 누르면 바로 다시 시도함 */
+/** 실패한 같은 버전을 저절로 다시 시도하기까지 기다리는 시간. 6시간, 12시간, 24시간, 그 뒤로는 48시간. 누르면 바로 다시 시도함 */
 export function retryAfter(count: number): number {
   return Math.min(RETRY_BASE_MS * 2 ** Math.max(0, count - 1), 48 * 3_600_000)
 }
@@ -216,7 +218,7 @@ export function appInfo(manifest: { name: string; version: string }, state: Upda
       const f = state.latest ? state.failures[state.latest] : undefined
       const next = f ? new Date(f.at + retryAfter(f.count)) : null
       const when = next ? `${next.getMonth() + 1}월 ${next.getDate()}일 ${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}` : ''
-      detail = `${v(state.latest)} 설치에 실패해 지금 버전을 그대로 씁니다. ${state.message}${when && auto ? ` ${when} 뒤에 Orca를 켜면 다시 시도합니다.` : ''} 「업데이트 확인」을 누르면 지금 다시 시도합니다.`
+      detail = `${v(state.latest)} 설치에 실패해 지금 버전을 그대로 씁니다. ${state.message}${when && auto ? ` ${when} 뒤에 다시 시도합니다.` : ''} 「업데이트 확인」을 누르면 지금 다시 시도합니다.`
       break
     }
     case 'waiting':
@@ -229,7 +231,7 @@ export function appInfo(manifest: { name: string; version: string }, state: Upda
       detail = `${v(state.latest)}을 설치했습니다. Orca가 새 버전으로 다시 켭니다.${state.message ? ` ${state.message}` : ''}`
       break
     case 'offline':
-      detail = `최신 릴리스를 확인하지 못했습니다. ${state.message || '네트워크를 확인한 뒤 다시 눌러 주세요.'}`
+      detail = `최신 릴리스를 확인하지 못했습니다. ${state.message || 'GitHub에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.'}`
       break
     case 'checking':
       detail = '최신 릴리스를 확인하는 중입니다.'
@@ -264,7 +266,7 @@ export type UpdaterDeps = {
   post: (info: AppInfo) => void
   log: (message: string) => void
   sleep: (ms: number) => Promise<void>
-  /** 켤 때 한 번 확인할 때 쓰는 타이머(시험은 가짜 시계). 없으면 setTimeout */
+  /** 저절로 확인할 때 쓰는 타이머(시험은 가짜 시계). 없으면 setTimeout */
   later?: (run: () => void, ms: number) => () => void
   /** 같은 컴퓨터에 이 플러그인이 둘 켜졌을 때 자동 설치를 맡았는지와 알림(없으면 늘 맡음) */
   instance?: { active(): boolean; note(): string | null }
@@ -274,7 +276,7 @@ export type Updater = {
   info(): Promise<AppInfo>
   /** manual: 주인이 눌렀음. 실패·승인 필요로 쉬던 버전도 다시 시도함(승인 지문은 여전히 넣지 않음) */
   check(manual: boolean): Promise<AppInfo>
-  /** 켤 때 한 번: 지난 업데이트 결과를 정리하고, firstCheck면 조금 뒤 한 번만 확인함(되풀이하는 타이머는 없음) */
+  /** 켤 때 한 번: 지난 업데이트 결과를 정리하고, firstCheck면 조금 뒤 확인함. 자동 업데이트가 켜져 있으면 그 뒤로도 CHECK_EVERY_MS마다 확인함 */
   start(firstCheck: boolean): Promise<void>
   stop(): void
 }
@@ -282,7 +284,8 @@ export type Updater = {
 export function createUpdater(deps: UpdaterDeps): Updater {
   const { manifest } = deps
   let running: { manual: boolean; result: Promise<AppInfo> } | null = null
-  let cancelFirst: (() => void) | null = null
+  let cancelNext: (() => void) | null = null
+  let stopped = false
   const later =
     deps.later ??
     ((run: () => void, ms: number) => {
@@ -478,6 +481,19 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     await save(state)
   }
 
+  /** 저절로 하는 확인. 한 번이 끝난 뒤에 다음 것을 건다. 설정은 켜 둔 동안 바뀔 수 있어 그때마다 본다 */
+  function schedule(ms: number, wanted: () => Promise<boolean>) {
+    cancelNext = later(() => {
+      void (async () => {
+        if (await wanted()) await check(false)
+      })()
+        .catch((error) => deps.log(`업데이트 확인 실패: ${error}`))
+        .finally(() => {
+          if (!stopped) schedule(CHECK_EVERY_MS, deps.autoEnabled)
+        })
+    }, ms)
+  }
+
   return {
     info,
     check,
@@ -487,12 +503,13 @@ export function createUpdater(deps: UpdaterDeps): Updater {
       } catch (error) {
         deps.log(`업데이트 상태 정리 실패: ${error}`)
       }
-      if (!firstCheck || cancelFirst) return
-      // 켜질 때 한 번만 묻는다. 그 뒤로는 「업데이트 확인」을 누를 때만 묻는다
-      cancelFirst = later(() => void check(false).catch((error) => deps.log(`업데이트 확인 실패: ${error}`)), FIRST_CHECK_MS)
+      if (!firstCheck || cancelNext) return
+      // 켜질 때의 확인은 자동 업데이트가 꺼져 있어도 한다(설치하지 않고 알리기만 함)
+      schedule(FIRST_CHECK_MS, async () => true)
     },
     stop() {
-      cancelFirst?.()
+      stopped = true
+      cancelNext?.()
     }
   }
 }
@@ -507,23 +524,37 @@ export function updateRunDir(home: string, pathJoin: (...p: string[]) => string 
   return pathJoin(home, '.orca', DATA_DIR_NAME, 'update')
 }
 
-/** GitHub가 오류 번호로 답함. 네트워크 문제가 아니므로 글을 따로 적는다 */
+/** 답은 왔지만 릴리스 주소가 아님. 연결 문제가 아니므로 글을 따로 적는다 */
 export class GitHubRefused extends Error {
   constructor(status: number) {
-    super(`${status === 403 || status === 429 ? 'GitHub가 요청 횟수를 잠시 제한했습니다' : 'GitHub가 오류로 답했습니다'}(${status}). 잠시 뒤 다시 눌러 주세요.`)
+    const why =
+      status === 403 || status === 429
+        ? 'GitHub가 요청 횟수를 잠시 제한했습니다'
+        : status < 400
+          ? '릴리스 주소가 아닌 답을 받았습니다. 로그인해야 쓰는 인터넷이면 먼저 로그인해 주세요'
+          : 'GitHub가 오류로 답했습니다'
+    super(`${why}(${status}). 잠시 뒤 다시 눌러 주세요.`)
   }
 }
 
-/** GitHub의 최신 릴리스 태그. 주인 이름·이메일·컴퓨터 이름은 보내지 않는다 */
-export async function fetchLatestRelease(): Promise<string | null> {
-  const response = await fetch(LATEST_URL, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'hossam-orcaboard-updater' },
+/**
+ * GitHub의 최신 릴리스 태그. 릴리스 페이지가 넘겨주는 주소에서 읽는다.
+ * API(api.github.com)는 로그인하지 않으면 같은 인터넷 주소의 모든 앱과 컴퓨터가 한 시간에 60번을 나눠 써서 쉽게 막히므로 부르지 않는다.
+ * 주인 이름·이메일·컴퓨터 이름은 보내지 않는다
+ */
+export async function fetchLatestRelease(request: (url: string, init: RequestInit) => Promise<Response> = fetch): Promise<string | null> {
+  const { status, headers } = await request(`${RELEASES_URL}/latest`, {
+    method: 'HEAD',
+    redirect: 'manual',
+    headers: { 'User-Agent': 'hossam-orcaboard-updater' },
     signal: AbortSignal.timeout(15_000)
   })
-  if (response.status === 404) return null
-  if (!response.ok) throw new GitHubRefused(response.status)
-  const body = (await response.json()) as { tag_name?: unknown }
-  return typeof body.tag_name === 'string' ? body.tag_name : null
+  const to = headers.get('location')
+  // 공개된 릴리스가 없으면 릴리스 목록으로 넘긴다
+  if (status === 404 || to === RELEASES_URL) return null
+  const tag = to?.startsWith(`${RELEASES_URL}/tag/`) ? /\/(v\d+\.\d+\.\d+)$/.exec(to)?.[1] : null
+  if (!tag) throw new GitHubRefused(status)
+  return tag
 }
 
 export async function readInstall(runOrca: RunOrca, root: string): Promise<Install> {
