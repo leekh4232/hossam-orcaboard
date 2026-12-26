@@ -182,6 +182,8 @@ export type Deps = {
   started?: (done: Promise<unknown>) => void
   /** 0.9.0 같은 컴퓨터에 이 플러그인이 둘 켜졌을 때 자동 작업을 이쪽이 맡았는지(없으면 늘 맡음) */
   leader?: () => boolean
+  /** leader의 첫 답이 정해지는 때 */
+  leaderReady?: Promise<unknown>
   /** 0.9.1 다른 컴퓨터 봇의 그림(그 컴퓨터가 남긴 기록에서). 없으면 첫 글자 */
   remoteAvatar?: (botId: string) => Promise<Avatar | null>
   /** 0.9.14 0.9.12까지의 동기화가 남긴 폴더를 켤 때 지움(src/office/syncleftover.ts). 없으면(시험) 하지 않음 */
@@ -275,6 +277,8 @@ function withBusy(orca: OrcaWorkerApi, busy: Busy, now: () => number): OrcaWorke
 const USAGE_MS = 60_000
 const IDLE_MS = 3_600_000
 const FOLDER_MS = 10 * 60_000
+const MODELS_MS = 24 * 3_600_000
+const MODELS_RETRY_MS = 60_000
 const AGENTS = ['claude', 'codex']
 const PLAN_TTL_MS = 10 * 60_000
 const RESTORE_TTL_MS = 30 * 60_000
@@ -507,19 +511,24 @@ export function activateWith(deps: Deps) {
     })
 
     // ── 모델 목록 ──────────────────────────────────────────
-    // `agent models`는 AI 쪽에 임시 세션을 열 수 있어(origin: probe) 저장해 두고, 「새로 받기」를 누를 때만 다시 부른다.
+    // `agent models`는 AI 쪽에 임시 세션을 열 수 있어(origin: probe) 저장해 두고 하루에 한 번만 다시 부른다. 받지 못한 AI는 1분 뒤부터 다시 부른다.
+    let modelsTriedAt = 0
     const catalog = async (refresh = false): Promise<ModelCatalog> => {
-      const stored = ((await orca.storage.get('models')) as { version: 1; catalog: ModelCatalog } | null)?.catalog
-      if (stored && !refresh) return stored
-      const next: ModelCatalog = { agents: { ...(stored?.agents ?? {}) }, errors: {} }
-      for (const agent of AGENTS) {
+      const stored = (await orca.storage.get('models')) as { version: 1; at?: number; catalog: ModelCatalog } | null
+      const next: ModelCatalog = { agents: { ...stored?.catalog.agents }, errors: { ...stored?.catalog.errors } }
+      const old = !stored || deps.now() - (stored.at ?? 0) >= MODELS_MS
+      const due = refresh || !stored || deps.now() - modelsTriedAt >= MODELS_RETRY_MS ? AGENTS.filter((agent) => refresh || old || agent in next.errors) : []
+      if (due.length === 0) return next
+      modelsTriedAt = deps.now()
+      for (const agent of due) {
         try {
           next.agents[agent] = parseModels(await deps.run(['agent', 'models', '--agent', agent]))
+          delete next.errors[agent]
         } catch (error) {
           next.errors[agent] = error instanceof Error ? error.message : String(error)
         }
       }
-      await orca.storage.set('models', { version: 1, catalog: next })
+      await orca.storage.set('models', { version: 1, at: old || refresh ? deps.now() : (stored.at ?? 0), catalog: next })
       return next
     }
 
@@ -2222,7 +2231,8 @@ export function activateWith(deps: Deps) {
       void tickUsage()
       void tickIdle()
       void tickFolders()
-      void tickExport()
+      // 자동 작업을 맡았는지 정해진 뒤에 봐야 함. 그 전에는 다른 설치가 맡은 것으로 보여 1시간 뒤로 밀림
+      void Promise.resolve(deps.leaderReady).then(tickExport)
       // 켤 때 할 일(구간 표시 바꾸기 등)이 끝난 뒤 첫 확인
       void startup.then(tickGuides)
       const a = setInterval(tickUsage, USAGE_MS)
@@ -2265,7 +2275,8 @@ export function activateOffice(
   startUpdater?: () => void,
   leader?: () => boolean,
   remoteAvatar?: (botId: string) => Promise<Avatar | null>,
-  pluginKey?: string | null
+  pluginKey?: string | null,
+  leaderReady?: Promise<unknown>
 ): void {
   // 자료 폴더는 처음 부를 때 한 번 정함(옛 폴더 옮기기 포함). 기록·사본·org.json·guides.json은 모두 그 뒤에 씀
   let settled: Promise<DataDir> | null = null
@@ -2308,6 +2319,7 @@ export function activateOffice(
     busy: sharedBusy,
     startUpdater,
     leader,
+    leaderReady,
     remoteAvatar,
     removeSyncLeftovers: (dataDir) => removeSyncLeftovers(nodeLeftoverFs, dataDir),
     pluginKey,

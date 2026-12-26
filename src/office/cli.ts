@@ -15,7 +15,7 @@ export const READ_COMMANDS = [
   'account list',
   'project setups',
   'plugin list',
-  // 처음 부를 때 AI 쪽에 임시 세션을 열 수 있어 결과를 저장해 두고 「새로 받기」를 누를 때만 다시 부름
+  // 처음 부를 때 AI 쪽에 임시 세션을 열 수 있어 결과를 저장해 두고 하루에 한 번만 다시 부름
   'agent models',
   // 0.3.0 백업: Orca 버전, MCP 서버·봇 도구 이름과 주소, 구글 연결 계정 이름
   'status',

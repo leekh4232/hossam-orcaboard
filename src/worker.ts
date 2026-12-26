@@ -119,7 +119,8 @@ export default function activate(raw: OrcaWorkerApi): void {
         () => instance.active(),
         remote,
         // 0.9.36 다른 컴퓨터 봇의 「지침 다시 적용」도 같은 자기 기록으로 주고받는다(src/remotereapply.ts)
-        ownKey
+        ownKey,
+        instanceReady
       ),
     updater,
     remote,

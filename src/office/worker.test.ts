@@ -4,7 +4,7 @@ import type { FolderCandidate } from './protocol'
 import type { OfficeProfile } from './profile'
 import type { DataDir } from './datadir'
 import { CLI_ANSWERS, fakeOrca, memoryFs, NOW, slash, slashed, TEST_PROFILE } from './testdata'
-import { activateWith, type Deps } from './worker'
+import { activateWith, deactivate, type Deps } from './worker'
 import { allowOwnLogs } from './cli'
 import { ASK_TAG, askLines, DONE_TAG, doneLine, expectedHash, guideStateLines, parseDone, type GuideState } from '../remotereapply'
 import { ORG_ASK_TAG, ORG_DONE_TAG, latestOrgState, orgStateLines, packetsFor, packLines, parseDoneBody, type OrgAskBody, type OrgSet, type OrgState } from '../orgremote'
@@ -157,6 +157,32 @@ test('모델 목록은 한 번 받아 저장하고, 새로 받기 전에는 다�
   assert.equal(calls.filter((c) => c[1] === 'models').length, 2)
   await worker.request('models.read', { refresh: true })
   assert.equal(calls.filter((c) => c[1] === 'models').length, 4)
+})
+
+test('모델 목록을 받지 못한 AI는 다시 읽을 때 새로 받고, 하루가 지나면 모두 새로 받음', async () => {
+  let now = NOW
+  let broken = true
+  const answers = {
+    ...CLI_ANSWERS,
+    'agent models': (args: string[]) => {
+      if (broken && args.at(-1) === 'claude') throw new Error('시간 초과')
+      return typeof CLI_ANSWERS['agent models'] === 'function' ? CLI_ANSWERS['agent models'](args) : CLI_ANSWERS['agent models']
+    }
+  }
+  const { worker, calls } = await start([], answers, NO_STATE, TEST_PROFILE, DATA, SOUL_TEXT, { deps: { now: () => now } })
+  const asked = () => calls.filter((c) => c[1] === 'models').map((c) => c.at(-1))
+  assert.deepEqual(Object.keys((await worker.request('models.read', {})).errors), ['claude'])
+  // 바로 다시 읽으면 실패한 명령을 되풀이하지 않는다
+  await worker.request('models.read', {})
+  assert.deepEqual(asked(), ['claude', 'codex'])
+  broken = false
+  now += 60_000
+  const second = await worker.request('models.read', {})
+  assert.deepEqual([Object.keys(second.errors), second.agents.claude.models.length > 0], [[], true])
+  assert.deepEqual(asked(), ['claude', 'codex', 'claude'])
+  now += 24 * 3_600_000
+  await worker.request('models.read', {})
+  assert.deepEqual(asked(), ['claude', 'codex', 'claude', 'claude', 'codex'])
 })
 
 test('봇 모델·강도: 미리보기 뒤 바뀐 값만 bot set으로 씀', async () => {
@@ -1498,6 +1524,24 @@ test('자동 내보내기가 실패하면 다음 확인 때 다시 하고, 같�
   s.fs.writeNew = write
   await ticks!.export()
   assert.equal((await s.worker.request('backup.read')).lastAuto, NOW)
+})
+
+test('켤 때의 자동 내보내기 확인은 자동 작업을 맡았는지 정해진 뒤에 함', async () => {
+  let leading = false
+  let settle = () => {}
+  const leaderReady = new Promise<void>((resolve) => (settle = resolve))
+  const s = await start([], CLI_ANSWERS, NO_STATE, TEST_PROFILE, DATA, SOUL_TEXT, {
+    host: { settings: { backupDir: DROPBOX, autoExportHours: 24 } },
+    deps: { timers: true, leader: () => leading, leaderReady }
+  })
+  try {
+    leading = true
+    settle()
+    for (let i = 0; i < 100 && (await s.worker.request('backup.read')).lastAuto === null; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+    assert.equal((await s.worker.request('backup.read')).lastAuto, NOW)
+  } finally {
+    deactivate()
+  }
 })
 
 test('자동 등록 해제는 숨긴 프로젝트를 건드리지 않음', async () => {

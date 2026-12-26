@@ -6,6 +6,7 @@ export const READ_LIMIT = 60_000
 export const WRITE = { timeoutMs: 120_000 }
 export const WRITE_LIMIT = 125_000
 export const UNREAD = '1분 안에 읽지 못했습니다. 다시 읽습니다'
+export const TOO_LONG = '글이 너무 길어 Orca가 받지 않았습니다. 한 번에 한글로 약 2만 자까지 넘길 수 있으니 나누거나 줄여 주세요.'
 export const UNSURE = '답이 오지 않아 끝났는지 확인하지 못했습니다. 이미 됐을 수 있으니 확인한 뒤 다시 해 주세요.'
 
 /**
@@ -25,9 +26,15 @@ export function limited(request, ms = READ_LIMIT, text = UNREAD) {
 /** 바꾸는 요청. 답이 없으면 실패로 단정하지 않는다 @template T @param {Promise<T>} request */
 export const settled = (request) => limited(request, WRITE_LIMIT, UNSURE)
 
+/** 실패한 까닭. Orca는 약 64KB를 넘는 요청을 영어 글로 돌려보낸다 @param {unknown} error */
+export function errorText(error) {
+  const reason = error instanceof Error ? error.message : String(error)
+  return /** @type {{ code?: string } | null} */ (error)?.code === 'too_large' || /too large|크기 제한을 초과/i.test(reason) ? TOO_LONG : reason
+}
+
 /** 실패 글. 끝났는지 모르는 것은 「못했습니다」로 단정하지 않는다 @param {string} what @param {unknown} error */
 export function failText(what, error) {
-  const reason = error instanceof Error ? error.message : String(error)
+  const reason = errorText(error)
   return reason.includes('확인하지 못했습니다') ? reason : `${what} (${reason})`
 }
 

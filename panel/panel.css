@@ -705,12 +705,16 @@ nav#tabs {
 }
 #board-root .labels .actions {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 6px;
   margin-left: auto;
 }
 #board-root .labels .actions > * {
+  flex: none;
   margin-left: 0;
+  white-space: nowrap;
 }
 /* 0.9.11 「완료로 종료」·「취소로 종료」. 답글 아이콘 오른쪽에 작게 둔다. 누르면 카드 아래에 확인 줄(.stop-form)을 펼친다 */
 #board-root .labels .stop {

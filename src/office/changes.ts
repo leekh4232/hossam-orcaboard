@@ -36,7 +36,7 @@ export function choiceProblem(catalog: ModelCatalog, agent: string, model: strin
   model = orNull(model)
   effort = orNull(effort)
   if (!model && !effort) return null
-  if (!list || list.models.length === 0) return `${agent} 모델 목록이 없습니다. 「모델 목록 새로 받기」를 눌러 주세요.`
+  if (!list || list.models.length === 0) return `${agent} 모델 목록이 없습니다. 1분 뒤 조직 탭을 다시 열면 새로 받습니다.`
   if (model) {
     const found = list.models.find((m) => m.id === model)
     if (!found) return `${agent} 목록에 없는 모델입니다: ${model}`

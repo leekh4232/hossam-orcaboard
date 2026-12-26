@@ -28,7 +28,6 @@ import {
   projectMeta,
   projectTags,
   saveRequest,
-  errorText,
   exportSummary,
   GUIDES,
   initial,
@@ -44,7 +43,7 @@ import {
   toggle
 } from './view.js'
 import { avatarStore, AVATAR_EVERY_MS, mailMark } from '../format.js'
-import { failText, holdFocus, isTyping, moveIn } from '../screen.js'
+import { errorText, failText, holdFocus, isTyping, moveIn } from '../screen.js'
 
 /** 일하는 워커 계기판. 기준이 0이면 수만 보이고 넘침 표시를 하지 않는다 @param {number} workers @param {number} limit */
 function workerMeter(workers, limit) {
@@ -313,7 +312,7 @@ const loaders = {
   board: async () => window.dispatchEvent(new Event('board:shown')),
   usage: async () => window.dispatchEvent(new Event('usage:shown')),
   org: async () => {
-    await Promise.all([load('org', () => orca.plugin.request('org.read')), state.models ? null : load('models', () => orca.plugin.request('models.read', { refresh: false }, LONG)), loadRemoteAsks(), loadAutoReapply()])
+    await Promise.all([load('org', () => orca.plugin.request('org.read')), load('models', () => orca.plugin.request('models.read', { refresh: false }, LONG)), loadRemoteAsks(), loadAutoReapply()])
     if (state.org) void loadAvatars(state.org.bots)
     void loadBoard()
   },

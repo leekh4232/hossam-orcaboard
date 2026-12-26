@@ -93,6 +93,10 @@ test('워커 기준 0은 제한 없음: 워커가 많아도 경고와 알림을 
   assert.deepEqual(newAlerts(on, {}).messages, ['일하는 워커 5개 (기준 4개)'])
 })
 
+test('지침 파일: BOM으로 시작해도 읽음', () => {
+  assert.deepEqual(parseProfile('\ufeff{"sections":[{"title":"보고","chief":["가"],"member":["나"]}]}')?.sections, [{ title: '보고', chief: ['가'], member: ['나'] }])
+})
+
 test('지침 파일: 팀원 문안(member)이 없는 옛 절은 팀장 문안(lead)을 팀원 문안으로 읽음', () => {
   const profile = parseProfile(
     JSON.stringify({

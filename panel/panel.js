@@ -34,7 +34,7 @@ import {
 } from './format.js'
 import { accountLabel, aiIcon, aiLines, aiName, mergeAccounts, noValue, providerSections, switchWarning } from './usage.js'
 import { startAppBar } from './appbar.js'
-import { failText, holdFocus, limited, settled, UNSURE, WRITE } from './screen.js'
+import { errorText, failText, holdFocus, limited, settled, UNSURE, WRITE } from './screen.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
 /** @typedef {import('../src/protocol').WorkingChat} WorkingChat */
@@ -568,7 +568,7 @@ async function sendReply(id) {
     replyPlaces.delete(id)
     result = { id, text: sentText(sent), failed: !sent.opened && !sent.computer }
   } catch (error) {
-    result = { id, text: `${/** @type {Error} */ (error).message} 쓴 글은 그대로 있습니다.`, failed: true }
+    result = { id, text: `${errorText(error)} 쓴 글은 그대로 있습니다.`, failed: true }
   }
   opened = result
   openStatus.textContent = result.text

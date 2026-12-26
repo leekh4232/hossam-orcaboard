@@ -25,7 +25,8 @@ const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filt
 export function parseProfile(text: string): OfficeProfile | null {
   let raw: unknown
   try {
-    raw = JSON.parse(text)
+    // 메모장이나 PowerShell이 저장한 파일은 BOM으로 시작할 수 있다
+    raw = JSON.parse(text.replace(/^\ufeff/, ''))
   } catch {
     return null
   }

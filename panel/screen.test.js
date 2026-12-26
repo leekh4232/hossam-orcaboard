@@ -2,7 +2,7 @@
 import { assert, test } from 'orca/testing'
 import { startAppBar } from './appbar.js'
 import { whereText } from './feedback-text.js'
-import { failText, holdFocus, isTyping, limited, moveIn, UNSURE } from './screen.js'
+import { errorText, failText, holdFocus, isTyping, limited, moveIn, TOO_LONG, UNSURE } from './screen.js'
 
 /** 끝나지 않는 요청 @returns {Promise<any>} */
 const never = () => new Promise(() => {})
@@ -128,4 +128,10 @@ test('로그인 코드를 복사했다는 글은 다시 그려도 남는다', ()
   const state = /** @type {any} */ ({ computer: '내 맥', code: { userCode: 'AB-12', url: 'https://github.com/login/device', opened: true } })
   assert.match(whereText(state, true), /「내 맥」의 클립보드에 코드를 복사했습니다/)
   assert.ok(!whereText(state).includes('복사'))
+})
+
+test('Orca가 크기 때문에 돌려보낸 요청은 한국어 까닭을 보인다', () => {
+  assert.equal(errorText(Object.assign(new Error('message too large'), { code: 'too_large' })), TOO_LONG)
+  assert.equal(errorText(new Error('메시지가 크기 제한을 초과합니다.')), TOO_LONG)
+  assert.equal(errorText(new Error('다른 까닭')), '다른 까닭')
 })
