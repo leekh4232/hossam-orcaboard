@@ -39,7 +39,8 @@
     ],
     "commands": [
       { "id": "open", "title": "Hossam OrcaBoard 열기" },
-      { "id": "office.open", "title": "사무실 관리 열기" }
+      { "id": "office.open", "title": "사무실 관리 열기" },
+      { "id": "help", "title": "Hossam OrcaBoard 도움말" }
     ],
     "statusBarItems": [
       {

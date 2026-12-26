@@ -50,6 +50,8 @@ const FILES: Files = {
   modified: async (path) => (await stat(path)).mtimeMs,
   read: (path) => readFile(path, 'utf8')
 }
+/** 「도움말」이 여는 사용법 페이지 */
+const HELP_PAGE = 'https://orcaboard.hossam.kr/manual.html'
 const BOTS_DIR = join(homedir(), '.orca', 'bots')
 /** 이 컴퓨터 봇의 그림이 바뀌었는지 보는 간격(0.9.2). bot.json과 사진의 수정 시각·크기만 보고, 바뀐 봇만 바로 남긴다 */
 const CHANGE_MS = 20_000
@@ -303,6 +305,16 @@ export function activateAll(
   orca.panels.handle('feedback.signOut', () => feedback.signOut())
   orca.panels.handle('feedback.visit', ({ page }) => feedback.visit(page))
   orca.panels.handle('feedback.copy', () => feedback.copy())
+
+  // 0.9.44 「도움말」. 맨 위 단추와 Orca 명령이 같은 사용법 페이지를 연다
+  const openHelp = async () => {
+    await openUrl(HELP_PAGE).catch(() => {
+      throw new Error(`브라우저를 열지 못했습니다. 이 주소를 직접 열어 주세요: ${HELP_PAGE}`)
+    })
+    return null
+  }
+  orca.panels.handle('help.open', openHelp)
+  orca.commands.register('help', openHelp)
 
   const readAvatar = createAvatarReader(BOTS_DIR, findAssets())
   // 이 컴퓨터에서 찾지 못하면(원격 봇) 그 컴퓨터가 남긴 기록에서 찾는다(0.9.1). id로만 찾아 이름이 같은 봇과 섞이지 않는다

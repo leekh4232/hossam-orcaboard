@@ -13,7 +13,11 @@
     <!-- 0.9.0 오른쪽 위 이름·버전·업데이트 상태(appbar.js). 탭과 상관없이 늘 보인다 -->
     <div id="app-bar" class="app-bar"></div>
     <!-- 「불편한 점 보내기」(feedback.js). 쓰던 글과 커서가 남도록 입력 칸은 다시 그리지 않는다 -->
-    <div class="feedback-row"><button id="feedback-open" type="button">불편한 점 보내기</button></div>
+    <div class="feedback-row">
+      <span id="help-status" role="status"></span>
+      <button id="help-open" type="button">도움말</button>
+      <button id="feedback-open" type="button">불편한 점 보내기</button>
+    </div>
     <dialog id="feedback" aria-labelledby="feedback-title">
       <h2 id="feedback-title">불편한 점 보내기</h2>
       <p class="notice">이 앱의 GitHub 저장소에 공개 이슈로 등록됩니다. 제목과 내용, 보낸 GitHub 계정은 누구나 볼 수 있으니 비밀번호나 개인 정보는 적지 마세요.</p>
@@ -108,6 +112,7 @@
     </div>
     <script type="module" src="panel.js"></script>
     <script type="module" src="feedback.js"></script>
+    <script type="module" src="help.js"></script>
     <script type="module" src="office/panel.js"></script>
   </body>
 </html>

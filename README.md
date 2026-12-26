@@ -40,6 +40,10 @@ Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 �
   <img src="docs/assets/update-light.webp" width="360" alt="폴더로 설치한 경우 새 버전 있음을 누르면 펼쳐지는 설명과 GitHub 설치로 바꾸는 명령 네 줄">
 </picture>
 
+### 도움말
+
+이름·버전 줄 바로 아래 「도움말」을 누르면 [그림으로 보는 사용법](https://orcaboard.hossam.kr/manual.html)이 시스템 기본 브라우저에 열립니다(0.9.44). 어느 탭에서나 누를 수 있습니다. Orca의 명령 검색에서 「Hossam OrcaBoard 도움말」을 골라도 됩니다.
+
 ### 불편한 점 보내기
 
 이름·버전 줄 바로 아래 「불편한 점 보내기」를 누르면 앱 안의 입력창에서 쓴 글이 이 저장소의 [GitHub 이슈](https://github.com/leekh4232/hossam-orcaboard/issues)로 등록됩니다. 이슈는 누구나 볼 수 있으며, 처음 한 번 GitHub 로그인이 필요합니다.

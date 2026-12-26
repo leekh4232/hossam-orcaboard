@@ -1,8 +1,13 @@
-/* 맨 위 「불편한 점 보내기」 단추와 입력창(feedback.js) */
+/* 맨 위 「도움말」·「불편한 점 보내기」 단추(help.js, feedback.js)와 입력창 */
 .feedback-row {
   display: flex;
   justify-content: flex-end;
+  align-items: flex-start;
+  gap: 4px;
   margin-bottom: 4px;
+}
+#help-status {
+  color: var(--warn);
 }
 #feedback {
   width: min(560px, calc(100vw - 16px));
@@ -88,7 +93,8 @@
 #feedback button {
   padding: 4px 10px;
 }
-.feedback-row #feedback-open {
+.feedback-row :is(#help-open, #feedback-open) {
+  flex: none;
   padding: 0 6px;
   font-size: 11px;
   line-height: 1.4;
