@@ -23,7 +23,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download --repo stablyai/orca --pattern 'orca-windows-setup.exe' --dir $env:RUNNER_TEMP
-          # -Wait는 설치 뒤 켜진 Orca까지 기다려 끝나지 않는다
+          # -Wait는 설치 프로그램이 띄운 프로세스까지 기다리므로, 설치 프로그램만 기다린다
           $setup = Start-Process "$env:RUNNER_TEMP\orca-windows-setup.exe" -ArgumentList '/S' -PassThru
           if (-not $setup.WaitForExit(300000)) { throw '설치가 5분 안에 끝나지 않았습니다.' }
           Get-Process Orca -ErrorAction SilentlyContinue | Stop-Process -Force
