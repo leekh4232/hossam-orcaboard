@@ -35,7 +35,9 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
   const backups: string[] = []
   /** 본인만 읽게 바꾼 폴더 */
   const locked: string[] = []
-  const fs = memoryFs(files, new Set(), locked)
+  /** 실행 권한이 있는 파일 */
+  const executables = new Set<string>()
+  const fs = memoryFs(files, new Set(), locked, executables)
   // 봇 id → 홈. 시험에서 봇을 더할 수 있게 돌려줌
   const homes = new Map([['b2', '/home/me/.orca/bots/bot-1']])
   const activate = activateWith({
@@ -76,7 +78,7 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
   const worker = await mountWorker({ default: activate }, { host })
   // 켤 때 하는 일(자료 폴더 알림·구간 표시 바꾸기)이 끝난 뒤 시험을 시작함
   await ready
-  return { worker, host, calls: orca.calls, copied, files, writes, backups, orgFiles, fs, homes, locked }
+  return { worker, host, calls: orca.calls, copied, files, writes, backups, orgFiles, fs, homes, locked, executables }
 }
 
 type Worker = Awaited<ReturnType<typeof start>>['worker']
@@ -1411,4 +1413,142 @@ test('UTF-8이 아닌 파일: 바이트 그대로 돌아오고, 비밀값이 있
   const old = makeBundle('hom-backup-old-20261201-0900', office, broken, { hom: '0.3.0', orca: '', computer: 'old', os: 'darwin', at: NOW, removed: {}, skipped: [] })
   const item = (await inspectAll(worker, await writeBundle(fs, DROPBOX, old))).items.find((i) => i.what === 'skills/x/old.bat')!
   assert.deepEqual([item.status, item.selectable], ['manual', false])
+})
+
+// ── 복원·백업의 같은 이름, 권한, 실패 ────────────────────────────
+
+test('이름이 같은 자동화: 고른 것만 만들고, 담당 봇이 다른 것은 이미 있는 것으로 보지 않음', async () => {
+  const auto = (id: string, botId: string, prompt: string) => ({ id, name: '아침 점검', prompt, rrule: 'FREQ=DAILY', bot: { botId, runsIn: 'new' } })
+  const answers: Record<string, unknown> = { ...CLI_ANSWERS, 'automations list': { automations: [auto('a1', 'b1', '비서 일'), auto('a2', 'b2', '개발 일')] } }
+  const s = await start([], answers)
+  const { path } = await exportZip(s)
+  // 이 컴퓨터에는 개발팀장의 것만 남아 있음
+  const t = await start([], { ...answers, 'automations list': { automations: [auto('a2', 'b2', '개발 일')] } })
+  await t.fs.write(path, (await s.fs.read(path))!)
+  const plan = await inspectAll(t.worker, path)
+  const autos = plan.items.filter((i) => i.group === '자동화')
+  assert.deepEqual(autos.map((i) => i.status), ['new', 'same'])
+  assert.equal(new Set(autos.map((i) => i.key)).size, 2)
+  assert.match(autos[0].note, /이름이 같은 자동화가 이미 있습니다\(담당: 개발팀장\)/)
+  await t.worker.request('backup.apply', { planId: plan.id, keys: [autos[0].key] })
+  const made = t.calls.filter((c) => c[1] === 'create')
+  assert.deepEqual(made.map((c) => [c[c.indexOf('--bot') + 1], c[c.indexOf('--prompt') + 1]]), [['비서실장', '비서 일']])
+})
+
+test('Orca가 빼지 못한 기억 줄은 뺐다고 하지 않음', async () => {
+  const s = await start([], { ...CLI_ANSWERS, 'bot memory': { forgot: false } })
+  const { path } = await exportZip(s)
+  s.files.set(MEMORY_PATH, '# Memory\n- 첫 사실\n- 나중 사실\n')
+  const out = (await applyAll(s.worker, await inspectAll(s.worker, path))).find((o) => o.name.includes('MEMORY.md'))!
+  assert.equal(out.ok, false)
+  assert.match(out.message, /1줄을 Orca가 빼지 못해/)
+})
+
+test('실행 권한이 있던 스크립트는 백업·복원과 설정 복사 뒤에도 실행할 수 있음', async () => {
+  const s = await start()
+  const run = `${HOME1}/skills/x/run.sh`
+  s.files.set(run, '#!/bin/sh\necho 1\n')
+  s.files.set(`${HOME1}/skills/x/SKILL.md`, '설명\n')
+  s.executables.add(run)
+  const { path } = await exportZip(s)
+  s.files.delete(run)
+  s.executables.clear()
+  assert.ok((await applyAll(s.worker, await inspectAll(s.worker, path))).every((o) => o.ok))
+  assert.deepEqual([...s.executables], [run])
+  // 다른 봇으로 복사
+  const home2 = '/home/me/.orca/bots/bot-2'
+  s.homes.set('b1', home2)
+  s.files.set(`${home2}/bot.json`, '{"id":"b1"}')
+  const form = await s.worker.request('bot.template', { source: '개발팀장' })
+  await s.worker.request('bot.copy', { ...form, name: '비서실장' })
+  assert.ok(s.executables.has(`${home2}/skills/x/run.sh`))
+  assert.ok(!s.executables.has(`${home2}/skills/x/SKILL.md`))
+})
+
+test('이름을 바꿔 복원해도 스킬의 코드 글자는 바뀌지 않음', async () => {
+  const s = await start()
+  const code = 'const 개발팀장 = load("개발팀장")\n'
+  s.files.set(`${HOME1}/skills/x/run.js`, code)
+  s.files.set(`${HOME1}/skills/x/SKILL.md`, '개발팀장이 부름\n')
+  const { path } = await exportZip(s)
+  const home2 = '/home/me/.orca/bots/bot-2'
+  s.homes.set('b1', home2)
+  s.files.set(`${home2}/bot.json`, '{"id":"b1"}')
+  const plan = await s.worker.request('backup.inspect', { path })
+  const choices = plan.bots.map((b) => (b.source === '개발팀장' ? { source: b.source, mode: 'overwrite' as const, target: '비서실장', newName: null } : { source: b.source, mode: 'skip' as const, target: null, newName: null }))
+  await applyAll(s.worker, await s.worker.request('backup.bots', { planId: plan.id, choices }))
+  assert.equal(s.files.get(`${home2}/skills/x/run.js`), code)
+  assert.equal(s.files.get(`${home2}/skills/x/SKILL.md`), '비서실장이 부름\n')
+})
+
+test('자동 내보내기가 실패하면 다음 확인 때 다시 하고, 같은 까닭은 한 번만 알림', async () => {
+  let ticks: { export: () => Promise<void> } | undefined
+  const s = await start([], CLI_ANSWERS, NO_STATE, TEST_PROFILE, DATA, SOUL_TEXT, {
+    host: { settings: { backupDir: DROPBOX, autoExportHours: 24 } },
+    deps: { hourTicks: (t) => void (ticks = t) }
+  })
+  const write = s.fs.writeNew
+  s.fs.writeNew = async () => {
+    throw new Error('ENOSPC')
+  }
+  await ticks!.export()
+  await ticks!.export()
+  assert.equal((await s.worker.request('backup.read')).lastAuto, null)
+  assert.equal(s.host.calls.filter((c) => c.method === 'notifications.show').length, 1)
+  s.fs.writeNew = write
+  await ticks!.export()
+  assert.equal((await s.worker.request('backup.read')).lastAuto, NOW)
+})
+
+test('자동 등록 해제는 숨긴 프로젝트를 건드리지 않음', async () => {
+  let ticks: { idle: () => Promise<void> } | undefined
+  const { calls } = await start([], CLI_ANSWERS, NO_STATE, TEST_PROFILE, DATA, SOUL_TEXT, {
+    host: { settings: { autoUnregister: true } },
+    deps: { hourTicks: (t) => void (ticks = t) }
+  })
+  await ticks!.idle()
+  const done = calls.filter((c) => c[1] === 'setup-delete').map((c) => c.join(' '))
+  assert.equal(done.length, 1)
+  assert.match(done[0], /r-old/)
+})
+
+test('워커 기록이 여러 쪽이면 끝까지 읽어 보호·사용량·정리에 씀', async () => {
+  const ws = 'r-old::/home/me/orca/old/w1'
+  const pages: Record<string, unknown> = {
+    '': { workers: [], nextCursor: 'p2' },
+    p2: { workers: [{ workspace: ws, liveness: 'live', host: 'local', state: 'running', dispatchId: 'd1' }, { workspace: 'r-busy::/home/me/orca/busy-app/w1', liveness: 'exited', state: 'succeeded', terminalState: 'open', dispatchId: 'd2', host: 'local' }], nextCursor: null }
+  }
+  const { worker } = await start([], {
+    ...CLI_ANSWERS,
+    'worktree ps': { worktrees: [{ worktreeId: 'r-busy::/home/me/orca/busy-app/w1', repoId: 'r-busy', path: '/home/me/orca/busy-app/w1', status: 'idle' }] },
+    'orchestration worker-list': (args: string[]) => pages[args[args.indexOf('--cursor') + 1] === undefined || !args.includes('--cursor') ? '' : args[args.indexOf('--cursor') + 1]]
+  })
+  assert.match((await worker.request('projects.read')).rows.find((r) => r.id === 'r-old')!.protections.join(), /일하는 워커 1개/)
+  assert.equal((await worker.request('office.usage.read')).workers, 1)
+  assert.deepEqual((await worker.request('cleanup.read')).map((r) => r.unreleased), [['d2']])
+})
+
+test('SOUL.md나 지침 문안을 읽지 못하면 총괄 팀장을 정하거나 예시 문안으로 쓰지 않음', async () => {
+  const s = await start([], CLI_ANSWERS, NO_STATE, null, DATA, SOUL_TEXT, {
+    deps: {
+      profile: async () => {
+        throw new Error('EACCES')
+      }
+    }
+  })
+  await assert.rejects(s.worker.request('soul.preview', { bot: '개발팀장', role: '팀원' }), /guides\.json\)을 읽지 못해/)
+  const u = await start([], CLI_ANSWERS, NO_STATE, TEST_PROFILE, DATA, SOUL_TEXT, {
+    deps: {
+      soul: {
+        home: async (id) => `/home/me/.orca/bots/${id === 'b2' ? 'bot-1' : 'bot-2'}`,
+        read: async (path) => {
+          if (slash(path).includes('bot-2')) throw new Error('EACCES')
+          return SOUL_TEXT
+        },
+        write: async () => assert.ok(false, '쓰면 안 됨'),
+        backup: async () => undefined
+      }
+    }
+  })
+  await assert.rejects(u.worker.request('soul.preview', { bot: '개발팀장', role: '총괄 팀장' }), /「비서실장」 봇의 SOUL\.md를 읽지 못해/)
 })

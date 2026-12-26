@@ -54,3 +54,21 @@ test('zip: 깨진 파일·zip이 아닌 파일·겹친 이름은 까닭을 적�
   await assert.rejects(unzip(broken), /읽지 못했습니다/)
   await assert.rejects(unzip(rename(makeZip([['a.md', enc.encode('1')], ['b.md', enc.encode('2')]], 0), 'b.md', 'a.md')), /같은 이름이 두 번/)
 })
+
+test('zip: 65,534개를 넘으면 일부만 담긴 zip을 만들지 않고 까닭을 알림', () => {
+  const empty = new Uint8Array(0)
+  const files = Array.from({ length: 65_535 }, (_, i): [string, Uint8Array] => [`f${i}`, empty])
+  assert.throws(() => makeZip(files, 0), /65,535개라 백업을 만들지 않았습니다/)
+})
+
+test('zip: 실행 권한이 있던 파일은 풀어도 실행할 수 있게 적음', () => {
+  const zip = makeZip([['a.md', enc.encode('글')], ['run.sh', enc.encode('#!/bin/sh')]], 0, new Set(['run.sh']))
+  const view = new DataView(zip.buffer)
+  let at = view.getUint32(zip.length - 6, true)
+  const modes = [0, 1].map(() => {
+    const mode = (view.getUint32(at + 38, true) >>> 16) & 0o777
+    at += 46 + view.getUint16(at + 28, true)
+    return mode
+  })
+  assert.deepEqual(modes, [0o644, 0o755])
+})

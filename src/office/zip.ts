@@ -35,8 +35,13 @@ function dosTime(at: number): { time: number; date: number } {
   }
 }
 
-/** 파일들([zip 안 이름, 내용])로 zip 하나를 만듦. 이름은 / 구분 상대 경로 */
-export function makeZip(files: [string, Uint8Array][], at: number): Uint8Array {
+/** zip64 없이 담을 수 있는 수와 크기. 넘으면 수가 넘쳐 일부만 읽힌다 */
+const MAX_FILES = 0xfffe
+const MAX_BYTES = 0xfffffffe
+
+/** 파일들([zip 안 이름, 내용])로 zip 하나를 만듦. 이름은 / 구분 상대 경로. executable은 실행 권한을 적을 이름 */
+export function makeZip(files: [string, Uint8Array][], at: number, executable: ReadonlySet<string> = new Set()): Uint8Array {
+  if (files.length > MAX_FILES) throw new Error(`담을 파일이 ${files.length.toLocaleString('ko-KR')}개라 백업을 만들지 않았습니다(${MAX_FILES.toLocaleString('ko-KR')}개까지). 스킬 폴더의 node_modules 같은 폴더를 옮긴 뒤 다시 해 주세요.`)
   const { time, date } = dosTime(at)
   const locals: Uint8Array[] = []
   const centrals: Uint8Array[] = []
@@ -74,8 +79,8 @@ export function makeZip(files: [string, Uint8Array][], at: number): Uint8Array {
     cv.setUint32(20, body.length, true)
     cv.setUint32(24, data.length, true)
     cv.setUint16(28, nameBytes.length, true)
-    // 유닉스 권한 rw-r--r--(보통 파일). 0이면 풀었을 때 아무도 읽지 못하는 파일이 됨
-    cv.setUint32(38, (0o100644 << 16) >>> 0, true)
+    // 유닉스 권한 rw-r--r--(보통 파일)나 rwxr-xr-x. 0이면 풀었을 때 아무도 읽지 못하는 파일이 됨
+    cv.setUint32(38, ((executable.has(name) ? 0o100755 : 0o100644) << 16) >>> 0, true)
     cv.setUint32(42, offset, true)
     central.set(nameBytes, 46)
     locals.push(local, body)
@@ -83,6 +88,7 @@ export function makeZip(files: [string, Uint8Array][], at: number): Uint8Array {
     offset += local.length + body.length
   }
   const cdSize = centrals.reduce((a, b) => a + b.length, 0)
+  if (offset + cdSize > MAX_BYTES) throw new Error('담을 파일이 모두 4GB를 넘어 백업을 만들지 않았습니다. 스킬 폴더의 큰 파일을 옮긴 뒤 다시 해 주세요.')
   const end = new Uint8Array(22)
   const ev = new DataView(end.buffer)
   ev.setUint32(0, 0x06054b50, true)

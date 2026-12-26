@@ -26,7 +26,7 @@ import { compactDiff, diffLines } from './soul'
 import { renameSelf, type BotChoice } from './pairing'
 import { join } from 'node:path'
 
-export type FileWrite = { rel: string; data: Uint8Array; beforeHash: string | null }
+export type FileWrite = { rel: string; data: Uint8Array; beforeHash: string | null; executable?: boolean }
 
 export type RestoreAction =
   | { type: 'setting'; key: keyof BackupSettings; value: SettingValue; before: SettingValue }
@@ -219,6 +219,7 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
     return out
   }
   const incoming = (rel: string) => bundle.files.get(prefix + rel) ?? null
+  const executable = new Set(bundle.manifest.executable)
   // 원본 그대로인 복구 지점을 같은 봇에 되돌릴 때는 줄바꿈과 이름까지 그대로 씀
   const exact = bundle.manifest.raw === true && source === name
   /** 대상 봇에 쓸 내용. 글은 자기 이름을 대상 이름으로 바꾸고, 줄이 빠진 글에는 이 컴퓨터의 비밀값 줄을 남김 */
@@ -228,7 +229,8 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
     const text = exact ? null : utf8Text(raw)
     if (text === null) return { data: raw, same: now !== null && hashBytes(now) === hashBytes(raw), removed, note: '' }
     const nowText = now ? toText(now) : null
-    const renamed = rename(text)
+    // 스킬의 코드에서는 이름을 바꾸지 않음. 글자만 같은 변수나 주소가 바뀌면 돌지 않음
+    const renamed = breaksWithoutLines(rel) ? text : rename(text)
     const { text: full, kept } = removed > 0 && nowText !== null ? keepSecrets(nowText, renamed) : { text: renamed, kept: 0 }
     const data = toBytes(withEol(full, nowText))
     const same = nowText !== null && (normalizeEol(nowText) === normalizeEol(toText(data)) || (removed > 0 && isSameButRemoved(nowText, renamed.replace(/^\uFEFF/, ''), removed)))
@@ -391,7 +393,7 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
         })
         continue
       }
-      writes.push({ rel, data: next.data, beforeHash: hashOf(now) })
+      writes.push({ rel, data: next.data, beforeHash: hashOf(now), executable: executable.has(prefix + rel) })
       if (next.note) removed += ` ${rel}:${next.note}`
       diff.push({ op: ' ', text: `── ${rel} ${now ? '(바뀜)' : '(새 파일)'}` })
       if (nextText !== null && now) diff.push(...textDiff(toText(now), nextText))
@@ -441,15 +443,24 @@ function automationText(a: { bot: string | null; rrule: string | null; timezone:
 
 function planAutomations(bundle: ReadBundle, local: LocalState, mapped: BotMap): Planned[] {
   const names = new Map(local.bots.map((b) => [b.id, b.name]))
+  const botOf = (a: RawFullAutomation) => (a.bot?.botId ? (names.get(a.bot.botId) ?? null) : null)
+  // 이름이 같은 자동화가 봇마다 있을 수 있어 담당 봇까지 같은 것끼리, 그것도 여럿이면 차례대로 짝지음
+  const paired = new Set<RawFullAutomation>()
+  const seen = new Map<string, number>()
   return bundle.office.automations.map((spec): Planned => {
-    const key = `automation:${spec.name}`
-    const removed = removedIn(bundle, promptLabel(spec.name))
-    const here = local.automations.find((a) => a.name === spec.name)
+    const base = `automation:${spec.bot ?? ''}:${spec.name}`
+    const nth = (seen.get(base) ?? 0) + 1
+    seen.set(base, nth)
+    const key = nth === 1 ? base : `${base}:${nth}`
+    const removed = removedIn(bundle, promptLabel(spec.name, spec.bot)) || removedIn(bundle, promptLabel(spec.name))
+    const owner = spec.bot ? mapped(spec.bot).name : null
+    const here = spec.bot && !owner ? undefined : local.automations.find((a) => !paired.has(a) && a.name === spec.name && botOf(a) === owner)
+    if (here) paired.add(here)
     const after = automationText({ ...spec, bot: spec.bot ? (mapped(spec.bot).name ?? spec.bot) : null })
     if (here) {
       const setup = here.bot?.agentSetup ?? null
       const now = {
-        bot: here.bot?.botId ? (names.get(here.bot.botId) ?? null) : null,
+        bot: botOf(here),
         rrule: here.rrule ?? null,
         timezone: here.timezone ?? null,
         agent: setup?.agent ?? here.agentId ?? null,
@@ -487,6 +498,8 @@ function planAutomations(bundle: ReadBundle, local: LocalState, mapped: BotMap):
     const runsIn = spec.runsIn && spec.runsIn.startsWith('chat:') ? 'chat' : (spec.runsIn ?? 'new')
     const agent = runsIn === 'new' && spec.agent && spec.agent !== bot.agent ? spec.agent : null
     const notes = ['두 컴퓨터에서 같은 일이 두 번 돌지 않게 꺼진 상태로 만듭니다. 켤지는 주인이 정합니다.']
+    const others = [...new Set(local.automations.filter((a) => a.name === spec.name).map((a) => botOf(a) ?? '프로젝트'))]
+    if (others.length > 0) notes.push(`이름이 같은 자동화가 이미 있습니다(담당: ${others.join(', ')}). 담당을 옮긴 것이면 고르지 마세요.`)
     if (runsIn !== spec.runsIn) notes.push('특정 채팅에서 돌던 자동화라 봇의 채팅(chat)에서 돌게 만듭니다.')
     return {
       item: item({ key, group: '자동화', name: spec.name, what: '자동화', status: 'new', before: '없음', after: `${after} · 꺼짐`, diff: textDiff('', spec.prompt), note: notes.join(' ') + removedNote(removed) }),
@@ -710,10 +723,10 @@ export type Applied = { name: string; ok: boolean; message: string; steps: Resto
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-export async function guardedWrite(ctx: Pick<ApplyContext, 'fs' | 'botsDir' | 'botIds'>, path: string, data: Uint8Array): Promise<void> {
+export async function guardedWrite(ctx: Pick<ApplyContext, 'fs' | 'botsDir' | 'botIds'>, path: string, data: Uint8Array, executable = false): Promise<void> {
   const why = await botFileRefusal(ctx.fs, path, ctx.botsDir, ctx.botIds)
   if (why) throw new Error(why)
-  await ctx.fs.write(path, data)
+  await ctx.fs.write(path, data, executable)
 }
 
 export function automationCreateArgs(a: { spec: BackupAutomation; runsIn: string; agent: string | null }): string[] {
@@ -771,7 +784,7 @@ export async function applyOne(p: Planned, ctx: ApplyContext): Promise<Applied> 
           original = `originals/${Date.now().toString(36)}-${(originalSeq++).toString(36)}`
           await ctx.fs.write(join(ctx.pointDir, ...original.split('/')), now)
         }
-        await guardedWrite(ctx, path, f.data)
+        await guardedWrite(ctx, path, f.data, f.executable)
         steps.push({ type: 'file', bot: a.bot, path, rel: f.rel, existed: now !== null, beforeHash: hashOf(now), afterHash: hashBytes(f.data), original })
       }
       return { name, ok: true, message: `파일 ${a.files.length}개를 썼습니다.`, steps }
@@ -794,15 +807,18 @@ export async function applyOne(p: Planned, ctx: ApplyContext): Promise<Applied> 
       // 빼는 줄은 Orca 명령으로만(파일에서 그냥 지우면 Orca가 되살림)
       const removed: string[] = []
       for (const line of a.remove) {
-        await ctx.run(['bot', 'memory', 'forget', '--bot', ctx.botRef(a.bot), '--fact', line], { purpose: 'memory' })
-        removed.push(line)
+        const result = (await ctx.run(['bot', 'memory', 'forget', '--bot', ctx.botRef(a.bot), '--fact', line], { purpose: 'memory' })) as { forgot?: boolean } | null
+        if (result?.forgot === true) removed.push(line)
       }
+      const left = a.remove.length - removed.length
       const after = await ctx.fs.read(path)
       const add = missingLines(after ? toText(after) : '', a.add.join('\n'))
       const next = toBytes(appendLines(after ? toText(after) : '', add))
       if (add.length > 0) await guardedWrite(ctx, path, next)
       steps.push({ type: 'memory', bot: a.bot, path, added: add, removed, afterHash: hashBytes(add.length > 0 ? next : (after ?? next)), original })
-      return { name, ok: true, message: `MEMORY.md를 백업 내용으로 맞췄습니다(${add.length}줄 더함, ${removed.length}줄 뺌).`, steps }
+      const counts = `${add.length}줄 더함, ${removed.length}줄 뺌`
+      if (left > 0) return { name, ok: false, message: `MEMORY.md에서 ${left}줄을 Orca가 빼지 못해 남아 있습니다(${counts}).`, steps }
+      return { name, ok: true, message: `MEMORY.md를 백업 내용으로 맞췄습니다(${counts}).`, steps }
     }
     if (a.type === 'automation') {
       const result = (await ctx.run(automationCreateArgs({ ...a, spec: { ...a.spec, bot: a.spec.bot && ctx.botRef(a.spec.bot) } }), { purpose: 'restore' })) as { automation?: { id?: string } } | null

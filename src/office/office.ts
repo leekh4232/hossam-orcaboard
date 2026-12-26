@@ -85,7 +85,7 @@ function toolOf(bot: string | null, raw: RawMcp): { tool: BackupTool; removed: n
 }
 
 /** 뺀 곳의 이름. 복원이 같은 이름으로 찾아 알림 */
-export const promptLabel = (automation: string) => `자동화 「${automation}」 프롬프트`
+export const promptLabel = (automation: string, bot: string | null = null) => `자동화 「${automation}」${bot ? `(${bot})` : ''} 프롬프트`
 
 /** removed는 뺀 곳의 이름 → 수 */
 export function buildOffice(input: OfficeInput): { office: Office; removed: Record<string, number> } {
@@ -96,14 +96,16 @@ export function buildOffice(input: OfficeInput): { office: Office; removed: Reco
   const names = new Map(input.bots.map((b) => [b.id, b.name]))
   const workspacePath = new Map(input.workspaces.filter((w) => w.worktreeId && w.path).map((w) => [w.worktreeId!, w.path!]))
 
+  const sameName = (name: string) => input.automations.filter((a) => a.name === name).length > 1
   const automations: BackupAutomation[] = input.automations.map((a) => {
     const setup = a.bot?.agentSetup ?? null
     const prompt = input.raw ? { text: a.prompt ?? '', removed: 0 } : cleanText(a.prompt ?? '')
-    count(promptLabel(a.name), prompt.removed)
+    const bot = a.bot?.botId ? (names.get(a.bot.botId) ?? null) : null
+    count(promptLabel(a.name, sameName(a.name) ? bot : null), prompt.removed)
     const ws = a.workspaceId ? workspacePath.get(a.workspaceId) : undefined
     return {
       name: a.name,
-      bot: a.bot?.botId ? (names.get(a.bot.botId) ?? null) : null,
+      bot,
       rrule: a.rrule ?? null,
       timezone: a.timezone ?? null,
       eventOnly: !a.rrule,

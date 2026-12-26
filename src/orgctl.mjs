@@ -62,6 +62,17 @@ function parse(args) {
   return { command, target, flags }
 }
 
+/** 메모장이나 PowerShell이 저장한 글(BOM, UTF-16)도 읽는다 @param {string} path */
+function readText(path) {
+  const data = readFileSync(path)
+  const encoding = data[0] === 0xff && data[1] === 0xfe ? 'utf-16le' : data[0] === 0xfe && data[1] === 0xff ? 'utf-16be' : 'utf-8'
+  try {
+    return new TextDecoder(encoding, { fatal: true }).decode(data)
+  } catch {
+    throw new Error(`UTF-8 글이 아니라 읽지 못했습니다: ${path}`)
+  }
+}
+
 /** @param {ReturnType<typeof parse>} parsed */
 function inputOf({ command, target, flags }) {
   if (command === 'apply') return { plan: target }
@@ -70,14 +81,14 @@ function inputOf({ command, target, flags }) {
   if (command !== 'preview') return { ...input, soul: flags['--soul'] === true }
   if (flags['--purpose'] !== undefined && flags['--purpose-file'] !== undefined) throw new Error('--purpose와 --purpose-file은 하나만 씁니다.')
   const role = flags['--role']
-  const purpose = flags['--purpose-file'] === undefined ? flags['--purpose'] : readFileSync(String(flags['--purpose-file']), 'utf8')
+  const purpose = flags['--purpose-file'] === undefined ? flags['--purpose'] : readText(String(flags['--purpose-file']))
   return {
     ...input,
     set: {
       role: role === '없음' ? 'none' : (role ?? null),
       // 하는 일은 SOUL.md에서 한 줄이다
       purpose: purpose === undefined ? null : String(purpose).replace(/\s*\r?\n\s*/g, ' ').trim(),
-      soul: flags['--soul-file'] === undefined ? null : readFileSync(String(flags['--soul-file']), 'utf8'),
+      soul: flags['--soul-file'] === undefined ? null : readText(String(flags['--soul-file'])),
       model: flags['--model'] ?? null,
       effort: flags['--effort'] ?? null
     }
@@ -101,7 +112,11 @@ async function ask(dir, command, input) {
     const text = await readFile(answer, 'utf8').catch(() => null)
     if (text === null) continue
     await rm(answer, { force: true })
-    return JSON.parse(text)
+    try {
+      return JSON.parse(text)
+    } catch {
+      return { ok: false, error: { message: 'OrcaBoard의 답을 읽지 못했습니다. apply였다면 바뀌었는지 show로 확인해 주세요.' } }
+    }
   }
   // 나중에 켜진 플러그인이 뒤늦게 실행하지 않게 지운다
   await rm(request, { force: true })

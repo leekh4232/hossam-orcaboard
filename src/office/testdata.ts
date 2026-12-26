@@ -55,10 +55,11 @@ export const CLI_ANSWERS: Record<string, unknown> = {
       { id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra', efforts: [{ value: 'medium' }, { value: 'high' }] }
     ]
   },
+  'bot memory': { forgot: true },
   'plugin list': { plugins: [{ pluginKey: 'local.hossam-office-manager' }] }
 }
 
-/** 허용 목록을 거치는 가짜 run. 부른 명령을 calls에 남긴다. automations edit는 show 답을 바꿈 */
+/** 허용 목록을 거치는 가짜 run. 부른 명령을 calls에 남긴다. 답이 함수면 인자를 넘겨 부른다. automations edit는 show 답을 바꿈 */
 export function fakeOrca(answers: Record<string, unknown> = CLI_ANSWERS): { run: Run; calls: string[][] } {
   const calls: string[][] = []
   const autos = new Map<string, { [key: string]: unknown; bot?: { agentSetup?: unknown } }>(
@@ -82,7 +83,8 @@ export function fakeOrca(answers: Record<string, unknown> = CLI_ANSWERS): { run:
       auto.agentId = agent && agent !== 'bot' ? agent : 'codex'
       return { automation: auto }
     }
-    return answers[key] ?? {}
+    const answer = answers[key]
+    return (typeof answer === 'function' ? answer(args) : answer) ?? {}
   })
   return { run, calls }
 }
@@ -97,7 +99,7 @@ export function slashed<T extends Record<string, any>>(fs: T): T {
 
 // 패널 시험·check용 워커 답(워커를 거치지 않고 화면만 볼 때)
 /** 글 파일만 담는 메모리 Fs. files 맵을 그대로 쓰므로 시험이 내용을 바로 보고 고칠 수 있음 */
-export function memoryFs(files: Map<string, string>, dirs: Set<string> = new Set(), locked: string[] = []): Fs {
+export function memoryFs(files: Map<string, string>, dirs: Set<string> = new Set(), locked: string[] = [], executables: Set<string> = new Set()): Fs {
   const enc = new TextEncoder()
   const dec = new TextDecoder('utf-8', { fatal: true })
   // 글로 돌아오지 않는 내용(zip 등)은 따로 둠. files에는 글 파일만 보임
@@ -134,8 +136,12 @@ export function memoryFs(files: Map<string, string>, dirs: Set<string> = new Set
     async read(path) {
       return get(path)
     },
-    async write(path, data) {
+    async write(path, data, executable) {
       put(path, data)
+      if (executable) executables.add(path)
+    },
+    async executable(path) {
+      return executables.has(path)
     },
     async mkdirNew(path) {
       if (has(path) || isDir(path)) throw new Error(`EEXIST ${path}`)

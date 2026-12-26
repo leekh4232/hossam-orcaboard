@@ -25,7 +25,7 @@ import { buildCleanupRows, performCleanup, type RawWorkerRow, type RawWorkspaceR
 import { buildOffice, cleanDetail, type RawFullAutomation, type RawGoogle, type RawMcp, type RawPlugin } from './office'
 import { cleanJson } from './secrets'
 import { orgFileText } from './orgfile'
-import { applyOne, GUIDES_REL, guardedWrite, planRestore, type LocalState, type Planned } from './restore'
+import { applyOne, GUIDES_REL, guardedWrite, planRestore, type FileWrite, type LocalState, type Planned } from './restore'
 import { choiceProblems, defaultChoices, recommendTarget, type BotChoice } from './pairing'
 import { scanFolders } from './folders'
 import { buildGuides } from './guides'
@@ -62,6 +62,7 @@ import type {
   SettingValue,
   FolderCandidate,
   Folders,
+  GuideRole,
   SoulRole,
   JournalAction,
   JournalEntry,
@@ -101,7 +102,8 @@ import {
 } from './soul'
 import { NO_POLICY, readProfile, type GuideSection, type OfficePolicy, type OfficeProfile } from './profile'
 import { buildUsage, countLiveWorkers, newAlerts, statusText, type RawAccount } from './usage'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
+import { replaceFile } from './safewrite'
 import { nodeDirFs, settleDataDir, type DataDir } from './datadir'
 import { homedir, hostname } from 'node:os'
 import { nodeLeftoverFs, removeSyncLeftovers } from './syncleftover'
@@ -191,6 +193,8 @@ export type Deps = {
   remoteTick?: (tick: () => Promise<void>) => void
   /** 시험용: 0.9.37 지침이 바뀌었는지 보는 30초 주기 일을 받음 */
   autoTick?: (tick: () => Promise<void>) => void
+  /** 시험용: 1시간 주기 일(미사용 프로젝트 확인, 자동 내보내기)을 받음 */
+  hourTicks?: (ticks: { idle: () => Promise<void>; export: () => Promise<void> }) => void
   /** 0.9.40 총괄 팀장의 조직 설정 명령(src/office/orginbox.ts)을 켬. 없으면(시험) 명령 처리 함수를 orgCommand로만 받음 */
   startOrgCommands?: (dir: string, handle: OrgCommand, active: () => boolean) => Promise<() => void>
   orgCommand?: (handle: OrgCommand) => void
@@ -259,6 +263,8 @@ type Settings = {
   autoReapply: boolean
   /** 지침 문안(guides.json). null이면 일반 예시 문안 */
   sections: GuideSection[] | null
+  /** guides.json이 있으나 읽지 못한 까닭. 이때는 예시 문안을 쓰지 않음 */
+  guidesError: string | null
   policy: OfficePolicy
 }
 
@@ -298,7 +304,16 @@ export function activateWith(deps: Deps) {
     const readLaunches = async () => settleLaunches(await deps.state.launches(), pendingSets)
 
     const settings = async (): Promise<Settings> => {
-      const [all, profile] = (await Promise.all([orca.settings.get(), deps.profile?.() ?? null])) as [Record<string, unknown>, OfficeProfile | null]
+      let guidesError: string | null = null
+      const readGuidesFile = async () => {
+        try {
+          return (await deps.profile?.()) ?? null
+        } catch (error) {
+          guidesError = error instanceof Error ? error.message : String(error)
+          return null
+        }
+      }
+      const [all, profile] = (await Promise.all([orca.settings.get(), readGuidesFile()])) as [Record<string, unknown>, OfficeProfile | null]
       return {
         warn5h: num(all.warn5h, 80),
         warnWeekly: num(all.warnWeekly, 90),
@@ -314,8 +329,25 @@ export function activateWith(deps: Deps) {
         receiveOrg: all.receiveOrg !== false,
         autoReapply: all.autoReapplyGuides !== false,
         sections: profile?.sections ?? null,
+        guidesError,
         policy: profile?.policy ?? NO_POLICY
       }
+    }
+
+    /** 모든 워커 기록. Orca는 한 번에 100개까지만 줘서 끝까지 이어 읽음 */
+    const readWorkers = async <T>(): Promise<T[]> => {
+      const all: T[] = []
+      const seen = new Set<string>()
+      let cursor: string | null = null
+      do {
+        const page = (await deps.run(['orchestration', 'worker-list', ...(cursor ? ['--cursor', cursor] : [])])) as { workers?: T[]; nextCursor?: string | null }
+        all.push(...(page.workers ?? []))
+        cursor = page.nextCursor ?? null
+        // 읽은 자리를 다시 주면 멈춤
+        if (cursor && seen.has(cursor)) break
+        if (cursor) seen.add(cursor)
+      } while (cursor)
+      return all
     }
 
     const unregisterEnabled = () => VERIFY0.passed && orca.api.major === VERIFY0.apiMajor
@@ -326,7 +358,7 @@ export function activateWith(deps: Deps) {
         deps.run(['repo', 'list']) as Promise<{ repos: RawRepo[] }>,
         deps.run(['worktree', 'list']) as Promise<{ worktrees: RawWorktree[] }>,
         deps.run(['worktree', 'ps']) as Promise<{ worktrees: RawPs[] }>,
-        deps.run(['orchestration', 'worker-list']) as Promise<{ workers: RawWorker[] }>,
+        readWorkers<RawWorker>(),
         deps.run(['automations', 'list']) as Promise<{ automations: RawProjectAutomation[] }>
       ])
       const enabled = unregisterEnabled()
@@ -334,7 +366,7 @@ export function activateWith(deps: Deps) {
         repos: repos.repos ?? [],
         worktrees: worktrees.worktrees ?? [],
         ps: ps.worktrees ?? [],
-        workers: workers.workers ?? [],
+        workers,
         automations: automations.automations ?? [],
         now: deps.now(),
         idleHours: s.idleHours,
@@ -413,6 +445,12 @@ export function activateWith(deps: Deps) {
 
     orca.panels.handle('office.usage.read', () => readUsage())
 
+    /** 고른 역할의 지침 구간. 지침 문안 파일을 읽지 못했으면 예시 문안으로 쓰지 않고 던짐 */
+    const blockFor = (role: GuideRole, s: Settings) => {
+      if (s.guidesError) throw new Error(`지침 문안 파일(${PROFILE_NAME})을 읽지 못해 지침을 바꾸지 않습니다: ${s.guidesError}`)
+      return soulBlock(role, s)
+    }
+
     const guides = async () => buildGuides(await settings())
 
     orca.panels.handle('guides.read', () => guides())
@@ -451,7 +489,7 @@ export function activateWith(deps: Deps) {
     const readBots = async () => ((await deps.run(['bot', 'list'])) as { bots: RawBot[] }).bots ?? []
     const readAutos = async () => ((await deps.run(['automations', 'list'])) as { automations: RawAutomation[] }).automations ?? []
     /** 0.9.5 이 컴퓨터 봇마다 SOUL.md의 사무실 지침 구간. 다른 컴퓨터 봇과 읽지 못한 봇은 넣지 않는다(직책을 모름) */
-    const readGuides = async (bots: RawBot[]) => {
+    const readGuides = async (bots: RawBot[], unread: RawBot[] = []) => {
       const guides = new Map<string, SoulRole | 'broken' | null>()
       await Promise.all(
         bots
@@ -460,7 +498,9 @@ export function activateWith(deps: Deps) {
             try {
               const home = await deps.soul.home(b.id)
               if (home) guides.set(b.id, guideRoleOf(await deps.soul.read(join(home, 'SOUL.md'))))
-            } catch {}
+            } catch {
+              unread.push(b)
+            }
           })
       )
       return guides
@@ -475,9 +515,12 @@ export function activateWith(deps: Deps) {
      */
     const refuseSecondChief = async (botId: string) => {
       const bots = await readBots()
-      const guides = await readGuides(bots)
+      const unread: RawBot[] = []
+      const guides = await readGuides(bots, unread)
       const other = bots.find((b) => b.id !== botId && roleFromGuide(guides.get(b.id)) === '총괄 팀장')
       if (other) throw new Error(`「${other.name}」 봇이 이미 총괄 팀장입니다. 총괄 팀장은 한 명만 둘 수 있어 저장하지 않았습니다. 그 봇의 지침을 먼저 바꿔 주세요.`)
+      const unknown = unread.find((b) => b.id !== botId)
+      if (unknown) throw new Error(`「${unknown.name}」 봇의 SOUL.md를 읽지 못해 총괄 팀장이 이미 있는지 확인하지 못했습니다. 총괄 팀장은 한 명만 둘 수 있어 저장하지 않았습니다.`)
     }
 
     // ── 봇·자동화·새 폴더 미리보기 ─────────────────────────────
@@ -625,7 +668,7 @@ export function activateWith(deps: Deps) {
       if (role === '총괄 팀장') await refuseSecondChief(bot.id)
       const path = join(await homeOf(bot.id), 'SOUL.md')
       const before = await deps.soul.read(path)
-      const { next, mode } = applyBlock(before, soulBlock(role, await settings()))
+      const { next, mode } = applyBlock(before, blockFor(role, await settings()))
       const plan: SoulPlan = {
         id: newId('s'),
         bot: name,
@@ -678,7 +721,7 @@ export function activateWith(deps: Deps) {
         rows.push(row)
         // 드롭다운(nextSoul)과 같은 까닭: 문안 파일이 없는 컴퓨터에서 구간을 예시 문안으로 덮지 않는다
         if (!s.sections) {
-          row.reason = `이 컴퓨터에 지침 문안 파일(${PROFILE_NAME})이 없어 다시 적용하지 않습니다.`
+          row.reason = s.guidesError ? `지침 문안 파일(${PROFILE_NAME})을 읽지 못해 다시 적용하지 않습니다: ${s.guidesError}` : `이 컴퓨터에 지침 문안 파일(${PROFILE_NAME})이 없어 다시 적용하지 않습니다.`
           continue
         }
         try {
@@ -845,11 +888,12 @@ export function activateWith(deps: Deps) {
     }
 
     /** 그 서버의 기록에서 기다리는 요청의 결과 줄을 찾아 반영함. 결과가 오면 알림 한 번 */
+    const WAITING = new Set<RemoteReapply['state']>(['sent', 'timeout'])
     const settleAsks = (on: string, lines: string[]) => {
       for (const line of lines) {
         const done = parseDone(line)
         const ask = done ? remoteAsks.get(done.id) : undefined
-        if (!done || !ask || ask.on !== on || ask.to !== done.from || ask.state !== 'sent') continue
+        if (!done || !ask || ask.on !== on || ask.to !== done.from || !WAITING.has(ask.state)) continue
         Object.assign(ask, { state: done.state, outcomes: done.outcomes })
         const failed = done.outcomes.filter((o) => !o.ok).length
         void notify('지침 다시 적용', `${ask.computer}: ${DONE_TEXT[done.state]}${done.state === 'done' && failed > 0 ? ` 실패·제외 ${failed}건이 있습니다.` : ''}`)
@@ -1239,8 +1283,8 @@ export function activateWith(deps: Deps) {
         if (guide === '총괄 팀장') await refuseSecondChief(botId)
         const s = await settings()
         // 사람마다 다른 문안은 guides.json에 있다. 그 파일이 없는 컴퓨터에서 이미 있는 구간을 예시 문안으로 조용히 덮지 않는다.
-        if (!s.sections && findBlock(next)) throw new Error(`이 컴퓨터에 지침 문안 파일(${PROFILE_NAME})이 없어 이미 있는 지침 구간을 예시 문안으로 바꾸지 않습니다. 파일을 두거나 SOUL.md 칸에서 직접 고쳐 주세요.`)
-        next = applyBlock(next, soulBlock(guide, s)).next
+        if (!s.sections && !s.guidesError && findBlock(next)) throw new Error(`이 컴퓨터에 지침 문안 파일(${PROFILE_NAME})이 없어 이미 있는 지침 구간을 예시 문안으로 바꾸지 않습니다. 파일을 두거나 SOUL.md 칸에서 직접 고쳐 주세요.`)
+        next = applyBlock(next, blockFor(guide, s)).next
       }
       return next
     }
@@ -1277,6 +1321,9 @@ export function activateWith(deps: Deps) {
       const failed: BotSaveResult['failed'] = []
       const changedFiles: NonNullable<BotSaveResult['changed']> = []
       const { bot, ids, home, ref } = await botHome(name)
+      const path = join(home, 'SOUL.md')
+      // 읽지 못하면 모델만 바뀐 채 끝나지 않게 먼저 읽음
+      const before = await deps.soul.read(path)
       const rec = await currentModel(bot.id, name)
       const wantModel = model ?? rec?.model ?? null
       const wantEffort = effort ?? rec?.effort ?? null
@@ -1297,8 +1344,6 @@ export function activateWith(deps: Deps) {
           if (!entry.ok) failed.push('model')
         }
       }
-      const path = join(home, 'SOUL.md')
-      const before = await deps.soul.read(path)
       let next = before
       const wantsSoul = typeof soul === 'string' || (purpose !== null && purpose.trim() !== '') || guide !== 'keep'
       if (wantsSoul && soulHash && hashText(before) !== soulHash) {
@@ -1432,7 +1477,7 @@ export function activateWith(deps: Deps) {
       const nowSoul = await fs.read(join(home, 'SOUL.md'))
       planned.push(mk('SOUL.md', { type: 'files', bot: name, home, files: [{ rel: 'SOUL.md', data: toBytes(soul), beforeHash: nowSoul ? hashBytes(nowSoul) : null }] }))
       for (const skill of form.skills) {
-        const files: { rel: string; data: Uint8Array; beforeHash: string | null }[] = []
+        const files: FileWrite[] = []
         const walkSkill = async (dir: string, rel: string) => {
           for (const e of await fs.list(dir)) {
             if (e.kind === 'link' || e.name === '.DS_Store') continue
@@ -1442,7 +1487,7 @@ export function activateWith(deps: Deps) {
               if (!data) continue
               const now = await fs.read(join(home, ...`${rel}/${e.name}`.split('/')))
               if (now && hashBytes(now) === hashBytes(data)) continue
-              files.push({ rel: `${rel}/${e.name}`, data, beforeHash: now ? hashBytes(now) : null })
+              files.push({ rel: `${rel}/${e.name}`, data, beforeHash: now ? hashBytes(now) : null, executable: await fs.executable(join(dir, e.name)) })
             }
           }
         }
@@ -1460,10 +1505,10 @@ export function activateWith(deps: Deps) {
     // ── 0.3.0 워커 정리 ──────────────────────────────────────
     const readCleanup = async (): Promise<CleanupRow[]> => {
       const [workers, ps] = await Promise.all([
-        deps.run(['orchestration', 'worker-list']) as Promise<{ workers: RawWorkerRow[] }>,
+        readWorkers<RawWorkerRow>(),
         deps.run(['worktree', 'ps']) as Promise<{ worktrees: RawWorkspaceRow[] }>
       ])
-      return buildCleanupRows(workers.workers ?? [], ps.worktrees ?? [])
+      return buildCleanupRows(workers, ps.worktrees ?? [])
     }
 
     orca.panels.handle('cleanup.read', () => readCleanup())
@@ -1542,6 +1587,7 @@ export function activateWith(deps: Deps) {
       const files = new Map<string, Uint8Array>()
       const removed: Record<string, number> = {}
       const skipped: string[] = []
+      const executable: string[] = []
       const botFiles = new Map<string, { folder: string; files: string[] }>()
       const bots = allBots.filter(isLocalBot)
       const folders = botFolders(bots.map((b) => b.name))
@@ -1557,6 +1603,7 @@ export function activateWith(deps: Deps) {
           }
           for (const [rel, n] of Object.entries(got.removed)) removed[`bots/${folder}/${rel}`] = n
           skipped.push(...got.skipped.map((x) => `bots/${folder}/${x}`))
+          executable.push(...got.executable.map((x) => `bots/${folder}/${x}`))
         }
         botFiles.set(bot.id, { folder, files: names })
       }
@@ -1602,6 +1649,7 @@ export function activateWith(deps: Deps) {
         at,
         removed,
         skipped,
+        executable,
         raw
       })
       let bytes = 0
@@ -1877,7 +1925,8 @@ export function activateWith(deps: Deps) {
           }
         }
       }
-      await fs.write(join(pointDir, 'steps.json'), toBytes(JSON.stringify(steps, null, 2) + '\n'))
+      // 이 기록을 못 남겨도 이미 적용한 결과는 보여야 함
+      await fs.write(join(pointDir, 'steps.json'), toBytes(JSON.stringify(steps, null, 2) + '\n')).catch((error) => orca.log(`적용 기록(steps.json)을 쓰지 못함: ${error}`))
       // 0.9.2 변경 기록이 없어져, 되돌리는 방법(복구 지점 가져오기)을 결과 줄로 알림
       const secret = shared ? '복구 지점이 백업·동기화 폴더 안에 있어 비밀값처럼 보이는 줄은 뺐습니다. ' : '복구 지점에는 비밀값도 원본 그대로 있으니 공유 폴더로 옮기지 마세요. '
       if (steps.length > 0) outcomes.push({ name: '복구 지점', ok: true, message: `${secret}되돌리려면 백업 탭 「가져오기」에서 이 폴더를 고릅니다: ${pointBundle}` })
@@ -1900,6 +1949,7 @@ export function activateWith(deps: Deps) {
     })
 
     // 1시간마다 확인해 설정한 주기가 지났으면 백업 폴더로 내보냄(기본 꺼짐, AI를 부르지 않음)
+    let exportError = ''
     const tickExport = async () => {
       // 업데이트를 설치하는 중이면 다음 차례(1시간 뒤)로 넘김
       if (busy.locked()) return
@@ -1913,8 +1963,10 @@ export function activateWith(deps: Deps) {
         if (deps.now() - last < s.autoExportHours * 3_600_000) return
         const { bundle } = await collectOffice()
         const entry = await doExport(checkDir(s.backupDir), bundle, 'auto')
-        await orca.storage.set('autoExport', { version: 1, at: deps.now() })
-        if (!entry.ok) await notify('사무실 자동 내보내기 실패', entry.message)
+        // 실패하면 시각을 적지 않아 다음 확인(1시간 뒤) 때 다시 하고, 같은 까닭은 한 번만 알림
+        if (entry.ok) await orca.storage.set('autoExport', { version: 1, at: deps.now() })
+        else if (entry.message !== exportError) await notify('사무실 자동 내보내기 실패', entry.message)
+        exportError = entry.ok ? '' : entry.message
         changed()
       } catch (error) {
         orca.log(`자동 내보내기 실패: ${error}`)
@@ -1946,9 +1998,9 @@ export function activateWith(deps: Deps) {
       const s = await settings()
       const [account, workers] = await Promise.all([
         deps.run(['account', 'list']) as Promise<RawAccount>,
-        deps.run(['orchestration', 'worker-list']) as Promise<{ workers: RawWorker[] }>
+        readWorkers<RawWorker>()
       ])
-      lastUsage = buildUsage(account, countLiveWorkers(workers.workers ?? []), s, deps.now())
+      lastUsage = buildUsage(account, countLiveWorkers(workers), s, deps.now())
       return lastUsage
     }
 
@@ -1989,7 +2041,8 @@ export function activateWith(deps: Deps) {
         const fresh = candidates.filter((r) => !known.includes(r.id))
         await orca.storage.set('idleNotified', { version: 1, ids: candidates.map((r) => r.id) })
         if (s.autoUnregister && projects.unregisterEnabled) {
-          const runnable = candidates.filter((r) => r.unregisterBlocks.length === 0)
+          // 숨긴 프로젝트는 주인이 두기로 한 것으로 보고 저절로 해제하지 않음
+          const runnable = candidates.filter((r) => !r.hidden && r.unregisterBlocks.length === 0)
           if (runnable.length > 0) {
             const outcomes = await run('unregister', runnable, 'auto')
             const done = outcomes.filter((o) => o.ok).map((o) => o.name)
@@ -2104,6 +2157,7 @@ export function activateWith(deps: Deps) {
     deps.started?.(startup)
     deps.remoteTick?.(tickRemoteGuide)
     deps.autoTick?.(tickAutoReapply)
+    deps.hourTicks?.({ idle: tickIdle, export: tickExport })
     /**
      * 원격 요청을 먼저 처리한 뒤 자동 적용. 받은 요청으로 guides.json이 바뀌면 같은 차례에 나머지 봇도 맞춤(이미 쓴 봇은 이미 같음).
      * 한 차례가 30초를 넘기면 다음 차례는 건너뜀(같은 문안을 두 번 쓰지 않게)
@@ -2189,7 +2243,7 @@ export function activateOffice(
       backup: async (bot, at, text) => {
         const soulDir = join(await dir(), 'backups', 'soul')
         await mkdir(soulDir, { recursive: true })
-        await writeFile(join(soulDir, `${safeName(bot)}-${at}.md`), text, 'utf8')
+        await replaceFile(join(soulDir, `${safeName(bot)}-${at}.md`), toBytes(text))
       }
     },
     backup: {
@@ -2204,7 +2258,7 @@ export function activateOffice(
     writeOrgFile: async (text) => {
       const d = await dir()
       await mkdir(d, { recursive: true })
-      await writeFile(join(d, 'org.json'), text, 'utf8')
+      await replaceFile(join(d, 'org.json'), toBytes(text))
     },
     data,
     timers: true,

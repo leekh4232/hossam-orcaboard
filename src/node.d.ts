@@ -9,6 +9,7 @@ declare module 'node:child_process' {
       maxBuffer?: number
       windowsHide?: boolean
       signal?: AbortSignal
+      windowsVerbatimArguments?: boolean
     },
     callback: (error: Error | null, stdout: string, stderr: string) => void
   ): { stdin: { end(text: string, encoding: 'utf8'): void } | null }
@@ -31,7 +32,10 @@ declare module 'node:child_process' {
 declare module 'node:fs' {
   export function existsSync(path: string): boolean
   export function readFileSync(path: string, encoding: 'utf8'): string
-  export function writeFileSync(path: string, data: string): void
+  export function readFileSync(path: string): Uint8Array
+  export function writeFileSync(path: string, data: string | Uint8Array): void
+  export function mkdirSync(path: string): void
+  export function symlinkSync(target: string, path: string): void
   export function mkdtempSync(prefix: string): string
   export function rmSync(path: string, options?: { recursive?: boolean; force?: boolean }): void
 }
@@ -44,14 +48,18 @@ declare module 'node:fs/promises' {
     path: string,
     options: { withFileTypes: true }
   ): Promise<{ name: string; isDirectory(): boolean; isFile(): boolean; isSymbolicLink(): boolean }[]>
-  export function stat(path: string): Promise<{ mtimeMs: number; size: number; isDirectory(): boolean }>
+  export function stat(path: string): Promise<{ mtimeMs: number; size: number; mode: number; isDirectory(): boolean }>
   export function access(path: string): Promise<void>
   export function writeFile(path: string, data: string): Promise<void>
   export function writeFile(path: string, data: string, encoding: 'utf8'): Promise<void>
   export function writeFile(path: string, data: Uint8Array): Promise<void>
+  /** 새 파일(있으면 EEXIST)에 쓰고 디스크까지 내려 보냄 */
+  export function open(path: string, flags: 'wx'): Promise<{ writeFile(data: Uint8Array): Promise<void>; sync(): Promise<void>; close(): Promise<void> }>
   /** 0.9.40 조직 설정 명령의 요청·답 파일과 실행 파일 */
   export function writeFile(path: string, data: string, options: { mode: number }): Promise<void>
   export function chmod(path: string, mode: number): Promise<void>
+  export function mkdtemp(prefix: string): Promise<string>
+  export function symlink(target: string, path: string): Promise<void>
   export function rm(path: string, options: { force: true }): Promise<void>
   export function appendFile(path: string, data: string, encoding: 'utf8'): Promise<void>
   export function lstat(path: string): Promise<{ isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean; size: number }>
@@ -60,7 +68,6 @@ declare module 'node:fs/promises' {
   export function rmdir(path: string): Promise<void>
   /** 0.9.14 동기화가 남긴 폴더 지우기 */
   export function rm(path: string, options: { recursive: true }): Promise<void>
-  export function writeFile(path: string, data: Uint8Array, options: { flag: 'wx' }): Promise<void>
   export function open(path: string, flags: 'w'): Promise<{ fd: number; close(): Promise<void> }>
   export function open(
     path: string,
@@ -84,6 +91,7 @@ declare module 'node:os' {
 }
 declare const Buffer: {
   from(bytes: Uint8Array): { toString(encoding: 'base64'): string }
+  from(data: string, encoding: 'utf16le'): Uint8Array
   from(data: string, encoding: 'base64'): Uint8Array & { toString(encoding?: 'base64'): string }
   concat(list: Uint8Array[]): Uint8Array
 }

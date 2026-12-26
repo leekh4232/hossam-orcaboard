@@ -45,6 +45,10 @@ export function parseProfile(text: string): OfficeProfile | null {
 }
 
 export async function readProfile(path: string): Promise<OfficeProfile | null> {
-  const text = await readFile(path, 'utf8').catch(() => null)
+  // 읽지 못한 것을 없는 것으로 보면 예시 문안으로 덮을 수 있어 던진다
+  const text = await readFile(path, 'utf8').catch((error) => {
+    if ((error as { code?: string })?.code === 'ENOENT') return null
+    throw error
+  })
   return text === null ? null : parseProfile(text)
 }

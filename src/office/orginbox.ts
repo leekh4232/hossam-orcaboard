@@ -68,26 +68,32 @@ export function cmdLauncher({ file, script, dataDir, home }: Launcher): string {
 export async function startOrgCommands({ dataDir, handle, active, log }: { dataDir: string; handle: Handle; active: () => boolean; log: (line: string) => void }): Promise<() => void> {
   const dir = join(dataDir, 'org-control')
   const bin = join(dataDir, 'bin')
-  await mkdir(dir, { recursive: true, mode: 0o700 })
-  await mkdir(bin, { recursive: true })
   const target = { file: nodeCommand(), script: fileURLToPath(new URL('../orgctl.mjs', import.meta.url)), dataDir, home: homedir() }
   const windows = process.platform === 'win32'
   const launcher = join(bin, windows ? 'orcaboard-org.cmd' : 'orcaboard-org')
 
   let written = false
+  let reported = ''
   let running = false
   const tick = async () => {
     if (running || !active()) return
     running = true
     try {
+      // 켜 둔 동안 폴더가 지워져도 다시 만들어 이어서 받는다
+      await mkdir(dir, { recursive: true, mode: 0o700 })
       if (!written) {
+        await mkdir(bin, { recursive: true })
         await writeFile(launcher, windows ? cmdLauncher(target) : shLauncher(target), 'utf8')
         if (!windows) await chmod(launcher, 0o755)
         written = true
       }
       await answerRequests(dir, handle, Date.now())
+      reported = ''
     } catch (error) {
-      log(`조직 설정 명령 처리 실패: ${error}`)
+      // 2초마다 같은 줄을 남기면 다른 컴퓨터가 읽는 기록(최근 200줄)이 밀려난다
+      const line = `조직 설정 명령 처리 실패: ${error}`
+      if (line !== reported) log(line)
+      reported = line
     } finally {
       running = false
     }

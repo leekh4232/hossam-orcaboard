@@ -83,12 +83,25 @@ function failureOf(error: Failure | null): string {
 
 export const runOrca: RunOrca = (args, signal) => runWith(orcaCommand(), args, signal)
 
+/** 윈도우가 명령 한 줄로 받는 가장 긴 글자 수(CreateProcess) */
+const WINDOWS_LINE = 32_767
+
+/** 윈도우에서 넘길 수 없게 긴 명령이면 까닭. 빈칸과 따옴표 때문에 늘어나는 길이는 넉넉히 잡는다 */
+export function tooLong(words: string[], platform: string): string | null {
+  if (platform !== 'win32') return null
+  const length = words.reduce((sum, word) => sum + word.length + (word.match(/["\\]/g)?.length ?? 0) + 3, 0)
+  return length < WINDOWS_LINE ? null : '글이 너무 길어 Orca에 넘기지 않았습니다. 윈도우는 한 번에 약 3만 자까지 넘길 수 있으니 글을 나누거나 줄여 주세요.'
+}
+
 /** 실행 파일과 앞 인자를 정해 CLI를 실행한다. 인자는 셸을 거치지 않고 그대로 넘어간다(시험은 가짜 CLI로 이것을 확인) */
 export function runWith({ file, prefix, env }: OrcaCommand, args: string[], signal?: AbortSignal, timeout = 15_000): Promise<unknown> {
+  const words = [...prefix, ...args, '--json']
+  const why = tooLong([file, ...words], process.platform)
+  if (why) return Promise.reject(new Error(why))
   return new Promise((resolve, reject) => {
     execFile(
       file,
-      [...prefix, ...args, '--json'],
+      words,
       {
         env,
         timeout,

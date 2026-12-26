@@ -149,6 +149,8 @@ export type Manifest = {
   files: Record<string, string>
   /** 비밀값을 빼지 않은 원본인지. 이 컴퓨터에만 두는 복구 지점만 true */
   raw?: boolean
+  /** 실행 권한이 있던 파일(files의 경로). 윈도우에서 만든 백업과 0.9.48까지의 백업에는 없음 */
+  executable?: string[]
   /** 비밀값처럼 보여 뺀 곳의 수(파일·자동화·도구마다)와, 담지 않은 파일 */
   filtered: { lines: number; byFile: Record<string, number>; skippedFiles: string[] }
 }

@@ -62,8 +62,19 @@ export function choiceProblems(choices: BotChoice[], sources: string[], localNam
   return problems
 }
 
-/** 글 안에 적힌 봇 자기 이름을 대상 이름으로. 이름이 같으면 그대로 */
+/** 이름 바로 뒤에 붙어도 이름이 끝난 것으로 보는 말 */
+const PARTICLES =
+  '(?:님|께서는|께서|에게서|에게|한테|으로서|으로써|으로|로서|로써|로|에서|에는|에도|에|이라고|라고|이라는|라는|이라면|라면|이라|이랑|랑|이나|나|이며|며|이고|이다|입니다|이|가|은|는|을|를|의|와|과|도|만|께|까지|부터|처럼|보다|마다|조차|밖에)'
+const WORD = '[\\p{L}\\p{N}_]'
+
+/**
+ * 글 안에 적힌 봇 자기 이름을 대상 이름으로. 이름이 같으면 그대로.
+ * 다른 낱말의 일부(「조교」와 「조교장」·조교_v2·조교-2)는 바꾸지 않고, 뒤에 조사가 붙은 것은 바꿈
+ */
 export function renameSelf(text: string, from: string, to: string): string {
   if (!from || from === to) return text
-  return text.split(from).join(to)
+  const name = from.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')
+  const before = new RegExp(`^${WORD}`, 'u').test(from) ? `(?<!${WORD}|${WORD}-)` : ''
+  const after = new RegExp(`${WORD}$`, 'u').test(from) ? `(?=${PARTICLES}{0,3}(?!${WORD}|-${WORD}))` : ''
+  return text.replace(new RegExp(`${before}${name}${after}`, 'gu'), () => to)
 }

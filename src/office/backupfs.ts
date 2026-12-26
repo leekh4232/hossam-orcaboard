@@ -1,9 +1,10 @@
 // 백업 zip 파일 만들기와 백업(zip 파일·옛 폴더) 읽기, 봇 파일 모으기. 파일 접근은 넘겨받은 Fs로만 한다(시험에서는 메모리 Fs).
 // 지우는 동작은 없다. 쓰기는 새로 만든 백업 zip 파일·복구 지점 폴더 안과, 허용 검사를 통과한 봇 홈 파일에만 한다.
 import { createHash } from 'node:crypto'
-import { chmod, lstat, mkdir, open, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, open, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { BACKUP_PREFIX, FORMAT, FORMAT_VERSION, isSecretFile, OLD_BACKUP_PREFIX, type Manifest, type Office } from './backup'
+import { createFile, replaceFile } from './safewrite'
 import { cleanText } from './secrets'
 import { makeZip, unzip, zipEntries, zipRead, type ZipSource } from './zip'
 
@@ -14,8 +15,10 @@ export type Fs = {
   list(dir: string): Promise<Entry[]>
   /** 파일이 없으면 null */
   read(path: string): Promise<Uint8Array | null>
-  /** 부모 폴더를 만들고 씀 */
-  write(path: string, data: Uint8Array): Promise<void>
+  /** 부모 폴더를 만들고 씀. 있던 파일의 권한은 지키고, executable이면 실행 권한을 더함 */
+  write(path: string, data: Uint8Array, executable?: boolean): Promise<void>
+  /** 실행 권한이 있는 파일인지. 윈도우에는 없음 */
+  executable(path: string): Promise<boolean>
   /** 새 폴더 만들기. 이미 있으면 실패 */
   mkdirNew(path: string): Promise<void>
   /** 새 파일 쓰기(부모 폴더는 만듦). 이미 있으면 EEXIST로 실패 */
@@ -66,6 +69,8 @@ export type Collected = {
   files: Map<string, Uint8Array>
   removed: Record<string, number>
   skipped: string[]
+  /** files 가운데 실행 권한이 있던 것 */
+  executable: string[]
 }
 
 async function walk(fs: Fs, dir: string, rel: string, out: { rel: string; path: string }[], skipped: string[]): Promise<void> {
@@ -94,13 +99,18 @@ async function walk(fs: Fs, dir: string, rel: string, out: { rel: string; path: 
 export async function collectBot(fs: Fs, home: string, raw = false): Promise<Collected> {
   const picked: { rel: string; path: string }[] = []
   const skipped: string[] = []
-  for (const name of ['SOUL.md', 'MEMORY.md', 'avatar.png']) picked.push({ rel: name, path: join(home, name) })
+  const links = new Set((await fs.list(home)).filter((e) => e.kind === 'link').map((e) => e.name))
+  for (const name of ['SOUL.md', 'MEMORY.md', 'avatar.png', 'memory', 'skills']) {
+    if (links.has(name)) skipped.push(`${name} (심볼릭 링크)`)
+    else if (name.includes('.')) picked.push({ rel: name, path: join(home, name) })
+  }
   const notes: { rel: string; path: string }[] = []
-  await walk(fs, join(home, 'memory'), 'memory', notes, skipped)
+  if (!links.has('memory')) await walk(fs, join(home, 'memory'), 'memory', notes, skipped)
   picked.push(...notes.filter((n) => n.rel.toLowerCase().endsWith('.md')))
-  await walk(fs, join(home, 'skills'), 'skills', picked, skipped)
+  if (!links.has('skills')) await walk(fs, join(home, 'skills'), 'skills', picked, skipped)
   const files = new Map<string, Uint8Array>()
   const removed: Record<string, number> = {}
+  const executable: string[] = []
   for (const { rel, path } of picked) {
     const data = await fs.read(path)
     if (!data) continue
@@ -108,6 +118,7 @@ export async function collectBot(fs: Fs, home: string, raw = false): Promise<Col
       skipped.push(`${rel} (${Math.round(data.length / 1024 / 1024)}MB, 너무 큼)`)
       continue
     }
+    if (rel.startsWith('skills/') && (await fs.executable(path))) executable.push(rel)
     const text = raw || rel === 'avatar.png' ? null : utf8Text(data)
     if (text === null) {
       if (raw || rel === 'avatar.png' || !hasForeignSecret(data)) files.set(rel, data)
@@ -118,7 +129,7 @@ export async function collectBot(fs: Fs, home: string, raw = false): Promise<Col
     if (clean.removed > 0) removed[rel] = clean.removed
     files.set(rel, toBytes(clean.text))
   }
-  return { files, removed, skipped }
+  return { files, removed, skipped, executable: executable.filter((rel) => files.has(rel)) }
 }
 
 export type Bundle = { folder: string; manifest: Manifest; office: Office; files: Map<string, Uint8Array> }
@@ -128,7 +139,7 @@ export function makeBundle(
   folder: string,
   office: Office,
   botFiles: Map<string, Uint8Array>,
-  meta: { hom: string; orca: string; computer: string; os: string; at: number; removed: Record<string, number>; skipped: string[]; raw?: boolean }
+  meta: { hom: string; orca: string; computer: string; os: string; at: number; removed: Record<string, number>; skipped: string[]; raw?: boolean; executable?: string[] }
 ): Bundle {
   const files = new Map<string, Uint8Array>([['office.json', toBytes(JSON.stringify(office, null, 2) + '\n')], ...botFiles])
   const hashes: Record<string, string> = {}
@@ -144,6 +155,7 @@ export function makeBundle(
     createdAtMs: meta.at,
     files: hashes,
     ...(meta.raw ? { raw: true } : {}),
+    ...(meta.executable?.length ? { executable: meta.executable } : {}),
     filtered: { lines: Object.values(meta.removed).reduce((a, b) => a + b, 0), byFile: meta.removed, skippedFiles: meta.skipped }
   }
   return { folder, manifest, office, files }
@@ -179,7 +191,7 @@ const manifestBytes = (bundle: Bundle) => toBytes(JSON.stringify(bundle.manifest
  */
 export async function writeZip(fs: Fs, parent: string, bundle: Bundle): Promise<string> {
   for (const rel of bundle.files.keys()) if (rel.split('/').some((p) => p === '..' || p === '')) throw new Error(`잘못된 파일 경로: ${rel}`)
-  const data = makeZip([['manifest.json', manifestBytes(bundle)], ...bundle.files], bundle.manifest.createdAtMs)
+  const data = makeZip([['manifest.json', manifestBytes(bundle)], ...bundle.files], bundle.manifest.createdAtMs, new Set(bundle.manifest.executable))
   for (let n = 1; n < 100; n++) {
     const candidate = join(parent, `${n === 1 ? bundle.folder : `${bundle.folder}-${n}`}.zip`)
     try {
@@ -190,6 +202,14 @@ export async function writeZip(fs: Fs, parent: string, bundle: Bundle): Promise<
     }
   }
   throw new Error('백업 파일 이름을 정하지 못했습니다.')
+}
+
+function parseJson(data: Uint8Array, name: string): unknown {
+  try {
+    return JSON.parse(toText(data))
+  } catch {
+    throw new Error(`백업의 ${name}이 깨져 읽지 못했습니다. 다른 백업을 골라 주세요.`)
+  }
 }
 
 export type ReadBundle = Bundle & { dir: string; problems: string[]; extra: string[] }
@@ -233,8 +253,8 @@ export async function readBundle(fs: Fs, dir: string): Promise<ReadBundle> {
   const src = isZipPath(dir) ? await zipSource(fs, dir) : folderSource(fs, dir)
   const raw = await src.read('manifest.json')
   if (!raw) throw new Error('manifest.json이 없습니다. 사무실 관리 백업(zip 파일이나 옛 백업 폴더)을 골라 주세요.')
-  const manifest = JSON.parse(toText(raw)) as Manifest
-  if (manifest.format !== FORMAT || typeof manifest.files !== 'object') throw new Error('사무실 관리 백업이 아닙니다(manifest.json 형식이 다름).')
+  const manifest = parseJson(raw, 'manifest.json') as Manifest | null
+  if (manifest?.format !== FORMAT || !manifest.files || typeof manifest.files !== 'object') throw new Error('사무실 관리 백업이 아닙니다(manifest.json 형식이 다름).')
   const files = new Map<string, Uint8Array>()
   const problems: string[] = []
   for (const [rel, hash] of Object.entries(manifest.files)) {
@@ -251,7 +271,7 @@ export async function readBundle(fs: Fs, dir: string): Promise<ReadBundle> {
   const extra = all.filter((rel) => rel !== 'manifest.json' && !(rel in manifest.files) && !rel.endsWith('.DS_Store'))
   const officeBytes = files.get('office.json')
   if (!officeBytes) throw new Error(`office.json을 읽지 못했습니다. ${problems.join(', ')}`)
-  const office = JSON.parse(toText(officeBytes)) as Office
+  const office = parseJson(officeBytes, 'office.json') as Office
   return { folder: dir, dir, manifest, office, files, problems, extra }
 }
 
@@ -351,9 +371,12 @@ export const nodeFs: Fs = {
       throw error
     }
   },
-  async write(path, data) {
+  async write(path, data, executable) {
     await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, data)
+    await replaceFile(path, data, executable)
+  },
+  async executable(path) {
+    return process.platform !== 'win32' && ((await stat(path)).mode & 0o111) !== 0
   },
   async mkdirNew(path) {
     await mkdir(dirname(path), { recursive: true })
@@ -372,7 +395,7 @@ export const nodeFs: Fs = {
   },
   async writeNew(path, data) {
     await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, data, { flag: 'wx' })
+    await createFile(path, data)
   },
   async size(path) {
     try {

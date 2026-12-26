@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { runWith } from './cli'
+import { runWith, tooLong } from './cli'
 import { replyHead, replyText, sendReply, type Replying } from './reply'
 
 const BOT = '11111111-2222-3333-4444-555555555555'
@@ -165,4 +165,12 @@ test('까닭 없이 끝난 명령은 종료 코드만 알린다', async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('윈도우가 받지 못할 만큼 긴 글은 보내기 전에 까닭을 알리고, 맥에서는 막지 않는다', () => {
+  assert.equal(tooLong(['orca', '가'.repeat(30_000)], 'win32'), null)
+  assert.match(tooLong(['orca', '가'.repeat(33_000)], 'win32') ?? '', /글이 너무 길어/)
+  // 따옴표는 \\"로 늘어난다
+  assert.match(tooLong(['orca', '"'.repeat(17_000)], 'win32') ?? '', /글이 너무 길어/)
+  assert.equal(tooLong(['orca', '가'.repeat(100_000)], 'darwin'), null)
 })

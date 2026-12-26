@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { applyBlock, compactDiff, diffLines, END, EXAMPLE_SECTIONS, FOLLOW_UP_LINE, HANDOFF_LINE, findBlock, guideRoleOf, guideText, NOTICE, OLD_END, OLD_NOTICES, OLD_START, outside, reapplyBlock, refreshNotice, removeBlock, renameMarkers, soulBlock, soulRefusal, START } from './soul'
+import { applyBlock, compactDiff, diffLines, END, EXAMPLE_SECTIONS, FOLLOW_UP_LINE, HANDOFF_LINE, findBlock, guideRoleOf, guideText, NOTICE, OLD_END, OLD_NOTICES, OLD_START, outside, reapplyBlock, refreshNotice, removeBlock, renameMarkers, setSoulPurpose, soulBlock, soulPurpose, soulRefusal, START } from './soul'
 
 const N = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }
 
@@ -217,4 +217,10 @@ test('지침 다시 적용: 저장된 역할 그대로 구간만 새 문안으�
   assert.match(skip(`${START}\n- 역할 없는 구간\n${END}\n`), /역할이 적혀 있지 않습니다/)
   assert.match(skip(old('팀장')), /옛 역할\(팀장\)/)
   assert.match(skip(old('비서실장')), /옛 역할\(비서실장\)/)
+})
+
+test('BOM이 있는 SOUL.md도 제목과 하는 일을 바로 읽고, 고쳐도 제목과 BOM이 남음', () => {
+  const text = '\uFEFF# 봇\r\n\r\n옛 일\r\n\r\n뒤 글\r\n'
+  assert.equal(soulPurpose(text), '옛 일')
+  assert.equal(setSoulPurpose(text, '새 일'), '\uFEFF# 봇\r\n\r\n새 일\r\n\r\n뒤 글\r\n')
 })

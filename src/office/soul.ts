@@ -1,10 +1,12 @@
 // 봇 SOUL.md의 사무실 지침 관리 구간. 구간 밖 주인 글은 한 글자도 바꾸지 않는다.
 // 파일 쓰기는 이 파일의 writeSoul 한 곳에서만 하고, 봇 홈의 SOUL.md가 아니면 거부한다.
 import { createHash } from 'node:crypto'
-import { readdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { readdir, readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DiffLine, GuideRole, SoulRole } from './protocol'
 import type { GuideSection } from './profile'
+import { utf8Text } from './backupfs'
+import { replaceFile } from './safewrite'
 
 /** 구간 표시(0.8.9~). 쓸 때는 늘 이것 */
 export const START = '<!-- 사무실 지침 시작 -->'
@@ -181,19 +183,26 @@ export async function soulRefusal(path: string, botsDir: string, botIds: Set<str
   return null
 }
 
+/** 파일이 없으면 빈 글. 읽지 못했거나 UTF-8이 아니면 던진다(빈 글이나 깨진 글로 보고 덮어쓰지 않게) */
 export async function readSoul(path: string): Promise<string> {
+  let data: Uint8Array
   try {
-    return await readFile(path, 'utf8')
-  } catch {
-    return ''
+    data = await readFile(path)
+  } catch (error) {
+    const { code } = error as { code?: string }
+    if (code === 'ENOENT') return ''
+    throw new Error(`SOUL.md를 읽지 못했습니다(${code ?? '까닭 모름'}). 파일 권한이나 다른 앱이 열고 있는지 봐 주세요.`)
   }
+  const text = utf8Text(data)
+  if (text === null) throw new Error('SOUL.md가 UTF-8 글이 아니라 읽지 않았습니다. 편집기에서 UTF-8로 다시 저장해 주세요.')
+  return text
 }
 
 /** SOUL.md 쓰기. 허용 검사를 통과해야만 씀 */
 export async function writeSoul(path: string, text: string, guard: { botsDir: string; botIds: Set<string> }): Promise<void> {
   const why = await soulRefusal(path, guard.botsDir, guard.botIds)
   if (why) throw new Error(why)
-  await writeFile(path, text, 'utf8')
+  await replaceFile(path, new TextEncoder().encode(text))
 }
 
 // ── 지침 문안 ───────────────────────────────────────────────
@@ -289,7 +298,7 @@ export function soulBlock(role: GuideRole, n: GuideNumbers): string {
 
 /** SOUL.md의 하는 일: 맨 위 `# 제목` 다음 첫 문단(bot list의 specialty와 같음) */
 export function soulPurpose(text: string): string {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  const lines = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n')
   let i = 0
   while (i < lines.length && (lines[i].trim() === '' || lines[i].startsWith('# '))) i++
   const out: string[] = []
@@ -300,7 +309,9 @@ export function soulPurpose(text: string): string {
 /** 하는 일 문단만 바꾼 새 글. 문단이 없으면 제목 다음에 넣음. 나머지는 그대로 */
 export function setSoulPurpose(text: string, purpose: string): string {
   const eol = text.includes('\r\n') ? '\r\n' : '\n'
-  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  // 메모장이 넣은 BOM은 떼고 보고, 쓸 때 돌려놓는다
+  const bom = text.startsWith('\uFEFF') ? '\uFEFF' : ''
+  const lines = text.slice(bom.length).replace(/\r\n?/g, '\n').split('\n')
   const p = purpose.replace(/\s*\n\s*/g, ' ').trim()
   let i = 0
   while (i < lines.length && lines[i].trim() === '') i++
@@ -316,7 +327,7 @@ export function setSoulPurpose(text: string, purpose: string): string {
       : titled
         ? [...lines.slice(0, i), p, '', ...lines.slice(i)]
         : [p, '', ...lines]
-  return next.join(eol)
+  return bom + next.join(eol)
 }
 
 /** SOUL.md 안 사무실 지침 구간의 역할. 구간이 없으면 null, 표시가 깨졌으면 'broken'. 옛 제목(비서실장·팀장)은 그대로 돌려줌 */

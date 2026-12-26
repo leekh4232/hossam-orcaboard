@@ -144,7 +144,8 @@ export function createOrgControl(deps: OrgControlDeps) {
     states.set(on, state)
     for (const packet of packetsFor(lines, ORG_DONE_TAG, state.self, me)) {
       const ask = asks.get(packet.id)
-      if (!ask || ask.state !== 'sent' || ask.on !== on || ask.to !== packet.from) continue
+      // 기다리는 시간을 넘겨 온 결과도 받는다
+      if (!ask || !['sent', 'timeout'].includes(ask.state) || ask.on !== on || ask.to !== packet.from) continue
       const done = parseDoneBody(packet.value) ?? doneBody('invalid')
       if (done.soul !== null) souls.set(ask.botId, done.soul)
       Object.assign(ask, done)
