@@ -269,13 +269,16 @@ async function showLate(opening) {
   else if (opening && late.running.length) showResult('진행 중', { name: late.running.join(', '), ok: true, message: '앞에 시킨 일이 아직 끝나지 않았습니다. 끝나면 결과를 여기에 보입니다.' })
 }
 
+/** 맡긴 일의 답을 받았다고 알림. 알리지 않은 결과는 다음에 연 화면이 다시 보인다 */
+const seen = () => void orca.plugin.request('office.seen').catch(() => undefined)
+
 /** 워커에 일을 맡기고 결과를 위 상자에 보임 */
 async function act(title, ask, after) {
   state.busy = true
   result.hidden = true
   draw()
   try {
-    showResult(title, await ask())
+    showResult(title, await ask().finally(seen))
     await after?.()
   } catch (error) {
     showResult(title, { name: title, ok: false, message: errorText(error) })
@@ -1026,7 +1029,7 @@ async function saveBot() {
   state.menu = null
   draw()
   try {
-    const res = await orca.plugin.request('bot.save', saveRequest(d, e), LONG)
+    const res = await orca.plugin.request('bot.save', saveRequest(d, e), LONG).finally(seen)
     if (shown()) state.saveResult = resultLines(res.outcomes)
     // 저장하는 동안 다른 화면으로 갔으면 그 화면은 두고 결과만 위 상자에 보인다
     else showResult(`${d.name} 저장`, res.outcomes)

@@ -499,6 +499,8 @@ declare module 'orca' {
     'org.read': { output: Org }
     /** 아직 도는 쓰기와, 화면이 받지 못한 채 끝난 쓰기의 결과. 읽으면 비운다 */
     'office.late': { output: LateResults }
+    /** 이 화면이 쓰기의 결과를 받았음 */
+    'office.seen': { output: null }
     'projects.read': { output: Projects }
     'projects.preview': { input: { action: Action; ids: string[] }; output: Plan }
     'projects.apply': { input: { planId: string }; output: Outcome[] }

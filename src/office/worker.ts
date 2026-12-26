@@ -224,8 +224,8 @@ export const WRITE_HANDLERS = new Map([
   ['backup.apply', '복원']
 ])
 
-/** 화면이 답을 기다리는 시간(2분)에 가까운 값. 이보다 오래 걸린 일의 결과는 화면이 받지 못한다 */
-const ANSWER_MS = 115_000
+/** 화면이 결과를 받았다고 알리기를 기다리는 시간 */
+const SEEN_MS = 3000
 
 /** 쓰기 결과에서 화면에 보일 줄 */
 function outcomesOf(result: unknown): Outcome[] {
@@ -235,20 +235,22 @@ function outcomesOf(result: unknown): Outcome[] {
 
 /**
  * 쓰기 요청 처리기를 busy로 감싼 orca. 나머지는 그대로.
- * 화면이 기다리다 그만뒀거나 닫힌 뒤에 끝난 일의 결과는 기억해 두었다가 office.late로 준다
+ * 화면이 기다리다 그만뒀거나 닫힌 뒤에 끝난 일의 결과는 기억해 두었다가 office.late로 준다.
+ * Orca는 화면이 닫혀도 signal로 알리지 않으므로, 받은 화면이 office.seen으로 알린 것만 지운다
  */
 function withBusy(orca: OrcaWorkerApi, busy: Busy, now: () => number): OrcaWorkerApi {
   const panels = orca.panels
   type Handler = (input: unknown, context: unknown) => unknown
   const raw = panels.handle as unknown as (name: string, handler: Handler) => { dispose(): void }
   const running: string[] = []
-  let done: LateResults['done'] = []
+  let done: (LateResults['done'][number] & { panel?: string })[] = []
+  const panelOf = (context: unknown) => (context as { panel?: { id: string } } | undefined)?.panel?.id
   const write = (title: string, handler: Handler): Handler => async (input, context) => {
-    const at = now()
     const keep = (outcomes: Outcome[]) => {
-      if (!(context as { signal?: AbortSignal } | undefined)?.signal?.aborted && now() - at < ANSWER_MS) return
-      done = [...done, { title, outcomes }].slice(-5)
-      panels.post('office.late', { at: now() })
+      const one = { title, outcomes, panel: panelOf(context) }
+      done = [...done, one].slice(-5)
+      const timer = setTimeout(() => done.includes(one) && panels.post('office.late', { at: now() }), SEEN_MS)
+      ;(timer as unknown as { unref?: () => void }).unref?.()
     }
     running.push(title)
     try {
@@ -267,9 +269,13 @@ function withBusy(orca: OrcaWorkerApi, busy: Busy, now: () => number): OrcaWorke
     return raw.call(panels, name, title ? write(title, handler) : handler)
   }) as unknown as OrcaWorkerApi['panels']['handle']
   handle('office.late', async () => {
-    const late: LateResults = { running: [...running], done }
+    const late: LateResults = { running: [...running], done: done.map(({ title, outcomes }) => ({ title, outcomes })) }
     done = []
     return late
+  })
+  handle('office.seen', async (_input, context) => {
+    done = done.filter((one) => one.panel !== panelOf(context))
+    return null
   })
   return { ...orca, panels: { ...panels, handle, post: panels.post.bind(panels) } }
 }

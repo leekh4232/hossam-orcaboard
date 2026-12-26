@@ -1648,12 +1648,11 @@ test('워커 정리: 답을 기다리는 에이전트가 있으면 두고, 봇�
   assert.deepEqual(calls.find((c) => c[1] === 'ps')?.slice(2, 4), ['--limit', '10000'])
 })
 
-test('화면이 기다리는 시간을 넘긴 일의 결과는 다시 열어도 한 번 보임', async () => {
-  let clock = NOW
-  const answers = { ...CLI_ANSWERS, 'bot tools': (args: string[]) => ((clock += args[2] === 'add' ? 130_000 : 0), {}) }
-  const { worker } = await start([], answers, undefined, undefined, undefined, undefined, { deps: { now: () => clock } })
+test('화면이 받았다고 알리지 않은 결과는 다시 연 화면에 한 번 보임', async () => {
+  const { worker } = await start([], { ...CLI_ANSWERS, 'bot tools': {} })
   await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '팀원' })
-  assert.deepEqual((await worker.request('office.late')).done.map((one) => one.title), [])
+  await worker.request('office.seen')
+  assert.deepEqual((await worker.request('office.late')).done, [])
   await worker.request('bot.tools.add', { bot: '개발팀장', source: 'npx x', name: null })
   const late = await worker.request('office.late')
   assert.deepEqual([late.running, late.done.map((one) => [one.title, one.outcomes.length])], [[], [['도구 더하기', 1]]])
