@@ -182,7 +182,7 @@
 - 이름: `<머리말>-<컴퓨터>-<YYYYMMDD-HHMM>.zip`. 머리말은 `src/office/backup.ts`의 `BACKUP_PREFIX`(`orcaboard-backup`) 한 곳에만 있음. 같은 이름이 있으면 `-2`, `-3`…을 붙이고 덮어쓰지 않음(`wx`로 새 파일만 씀)
 - 안의 모양은 0.8.7까지의 백업 폴더와 같음: 맨 위에 `manifest.json`, `office.json`, `bots/<봇>/…`, `settings/guides.json`. 담는 것도 같고, `manifest.json`의 `format`(`hom-backup`)·`formatVersion`(1)·해시도 같음. 그래서 비교·복원은 폴더와 zip을 같은 코드로 읽음(`readBundle`)
 - 만들기·읽기는 `src/office/zip.ts`에서 직접 함. 운영체제 명령(zip·unzip·ditto·tar)을 부르지 않고 `node:zlib`의 deflate만 써서 맥·윈도우에서 같게 동작함. 저장소가 의존성을 설치본에 묶어 보내지 않아(node_modules 없음, Orca가 저장소 파일을 그대로 씀) 라이브러리를 더하지 않았음. 새 권한은 필요 없음
-- 쓸 때: 파일 항목만 담고(폴더 항목 없음) 이름은 UTF-8 표시(일반 목적 플래그 비트 11)를 켬. 만든 곳은 유닉스, 권한은 `rw-r--r--`로 적음(MS-DOS로 적으면 맥·리눅스의 `unzip`이 한글 이름을 깨뜨림). 압축해도 줄지 않는 파일(avatar.png 등)은 그대로 담음
+- 쓸 때: 파일 항목만 담고(폴더 항목 없음) 이름은 UTF-8 표시(일반 목적 플래그 비트 11)를 켬. 만든 곳은 유닉스, 권한은 `rw-r--r--`로 적음(MS-DOS로 적으면 맥·리눅스의 `unzip`이 한글 이름을 깨뜨림). 압축해도 줄지 않는 파일(avatar.png 등)은 그대로 담음. 실행 권한이 있던 스킬 파일은 `rwxr-xr-x`로 적고 `manifest.json`의 `executable`에 경로를 둠
 - 읽을 때: 풀어서 임시 폴더에 쓰지 않고 메모리에서만 읽음. 방식 0(그대로)·8(deflate)만 받고, zip64·암호·겹친 이름·`..`·절대 경로(`/`, `C:`)·`\`가 든 이름이 있으면 zip 전체를 열지 않고 까닭을 적음. 항목마다 CRC와 크기를 맞춰 보고, 256MB보다 크다고 적힌 항목은 풀지 않음
 - 「찾은 백업」(`listBundles`): 백업 폴더 안의 `orcaboard-backup-*.zip`과 옛 `hom-backup-*` 폴더. zip은 파일 끝의 목록과 `manifest.json` 항목만 범위로 읽어(`Fs.readPart`) 동기화 폴더의 큰 파일을 통째로 읽지 않음
 - 옛 백업(0.8.7까지의 `hom-backup-*` 폴더)은 계속 목록에 보이고 비교·복원됨. 옛 백업을 지우거나 이름을 바꾸거나 zip으로 바꾸지 않음
@@ -227,7 +227,7 @@
 - 구간 첫 줄 안내는 「Hossam OrcaBoard 조직 탭에서 봇을 눌러 바꾸세요」(0.9.6. 0.9.5까지는 `hossam-orcaboard`). HOM이 넣은 옛 안내와 0.9.5까지의 안내(`soul.ts`의 `OLD_NOTICES`)는 안내만 다르면 바뀐 것으로 치지 않고, 그 봇의 SOUL.md나 지침을 저장할 때 함께 새 안내로 바뀜. 구간은 시작·끝 표시로만 찾으므로 안내가 달라도 구간이 둘로 생기지 않음. 0.9.5 이하 컴퓨터는 새 안내를 모르므로, 그 컴퓨터에서 지침을 저장하면 옛 안내로 다시 씀
 - 「지침 다시 적용」: 드롭다운은 같은 역할을 다시 고르면 쓰지 않아(`nextSoul`), `guides.json` 문안을 고친 뒤 구간을 맞추는 길을 따로 둠. 조직 탭 머리(모든 봇)와 봇 상세 「사무실 지침」 옆(그 봇)이 같은 요청 `guide.reapply.preview`·`guide.reapply.apply`를 씀. 구간에 적힌 역할 그대로 `soulBlock`으로 구간만 다시 씀(`soul.ts`의 `reapplyBlock`). 미리보기에서 다시 쓸 봇·이미 같은 봇(`applyBlock`의 `same`, 쓰지도 백업하지도 않음)·쓰지 않는 봇(다른 컴퓨터 봇, 구간 표시 없음·깨짐, 역할 없음, 옛 역할, `guides.json` 없음)을 까닭과 함께 보이고, 확인해야 씀. 쓰기는 드롭다운 저장과 같은 `writeSoulWithRecord`(해시 확인·`backups/soul/` 사본·기록). 쓰기 직전 구간 밖 글이 같은지 다시 봄. 0.9.36부터 판단과 쓰기는 `planLocalReapply`·`writeReapply`로 빼서 다른 컴퓨터에서 온 요청도 같은 함수로 씀(이 컴퓨터 봇의 동작은 그대로)
 - 다른 컴퓨터 봇의 「지침 다시 적용」(0.9.36, `src/remotereapply.ts`): Orca CLI·플러그인 API에는 다른 컴퓨터의 플러그인을 부르거나 파일을 쓰는 길이 없어(`plugin dev request`는 개발판만) 원격 그림·사용량과 같은 기록 통로를 씀. 세 가지 줄을 자기 기록에 남기고 상대가 `plugin logs <자기 key> --environment <서버>`로 읽음. 원격 쓰기 명령은 쓰지 않고 허용 목록도 그대로임(`plugin logs` 용도 avatar)
-  - 상태 줄 `orcaboard-guide/1`: `{at, self, receive, numbers, bots, reads}`. self는 이 설치의 번호(플러그인 저장소 `guideSelf`, 16자리 hex, 처음 한 번 만듦). bots는 이 컴퓨터 봇마다 id·이름·역할·지금 구간 해시(`blockHash`: 구간을 `refreshNotice`하고 CRLF를 LF로 바꾼 sha256 앞 16자리) 또는 다시 쓰지 않는 까닭(`reapplyBlock`의 skip). numbers는 경고 기준 세 값. reads는 45분 안에 상태 줄을 읽은 다른 설치의 self. 바뀌었거나 30분(`STATE_BEAT_MS`)이 지났거나 10분마다 자기 기록에서 사라진 것을 보면 다시 남김. 8000자를 넘으면 까닭 글을 300·120·40자로 줄임
+  - 상태 줄 `orcaboard-guide/1`: `{at, self, receive, numbers, bots, reads}`. self는 이 설치의 번호(플러그인 저장소 `guideSelf`, 16자리 hex, 처음 한 번 만듦). bots는 이 컴퓨터 봇마다 id·이름·역할·지금 구간 해시(`blockHash`: 구간을 `refreshNotice`하고 CRLF를 LF로 바꾼 sha256 앞 16자리) 또는 다시 쓰지 않는 까닭(`reapplyBlock`의 skip). numbers는 경고 기준 세 값. reads는 45분 안에 상태 줄을 읽은 다른 설치의 self. 바뀌었거나 30분(`STATE_BEAT_MS`)이 지났거나 10분마다 자기 기록에서 사라진 것을 보면 다시 남김. 8000자를 넘으면 까닭 글을 300·120·40자로 줄임. 봇이 64개를 넘거나 그래도 한 줄에 들지 않으면 `orcaboard-guide/2`로 최대 8줄에 나누고(`stateLines`), 받는 쪽은 조각이 다 모인 것만 씀(`newestState`). 옛 판은 `/2`를 읽지 않아 전처럼 「옛 판」으로 보임
   - 미리보기(보내는 쪽): `guide.reapply.preview`가 다른 컴퓨터 봇을 서버마다 묶어 그 서버의 가장 새 상태 줄을 읽음. 읽지 못하면 「연결 안 됨」, 상태 줄이 없으면 「옛 판」, reads에 자기 self가 없으면 「연결 안 됨(한쪽 연결)」, receive가 거짓이면 「받기 꺼짐」으로 그 서버 봇을 모두 skip. 그 밖에는 `expectedHash`(이 컴퓨터 sections + 그 컴퓨터 numbers로 만든 `soulBlock`의 해시)와 받은 해시를 견줘 same·change를 정함. 상태 줄이 45분 넘게 오래됐으면 까닭에 붙임. 입력 `remoteId`(다른 컴퓨터 봇 화면)는 그 봇 하나. 보내는 문안은 미리보기 때 읽은 sections
   - 요청 줄 `orcaboard-reapply/1`: `{id, at, from, to, bots, sha, part, parts, sections}`. id는 `r-…`, to는 받을 설치의 self, bots는 change인 봇 id, sha는 sections 전체의 해시. 한 줄 8000자 안에 들게 절 단위로 나눠 최대 8줄(`MAX_PARTS`), 넘거나 한 절이 한 줄에 안 들면 보내지 않음. 보낸 요청은 worker 메모리(`remoteAsks`, 최근 20개)에만 둠
   - 받는 쪽: 사무실 worker가 30초마다(`REMOTE_GUIDE_MS`, 같은 컴퓨터에 둘 켜졌으면 맡은 쪽만) `bot list`의 서버마다 기록을 읽어 자기 self로 온 요청을 모음(`asksFor`: 조각이 다 와야 처리, 머리가 섞이거나 해시·형식이 틀리면 invalid). 처리 번호 최근 100개와 적용한 가장 새 요청 시각을 저장소 `guideReceived`에 둠. 받기 꺼짐(설정 `receiveGuides`, 기본 켜짐)이면 off, 30분(`ASK_TTL_MS`)이 지났으면 expired, 틀렸으면 invalid, 더 새 요청을 이미 적용했으면 older로 답하고 쓰지 않음. 그 밖에는 `guides.json`의 sections만 받은 문안으로 바꾸고(같으면 쓰지 않음, 바꾸기 전 파일은 `backups/guides/guides-<시각>.json`, sections 밖 키는 그대로, 파일이 없으면 `{version: 1, sections}`로 만듦) `planLocalReapply`·`writeReapply`로 요청의 봇만 다시 씀. 받은 문안은 제어 문자와 `<!--`·`-->`가 없고 절 60개·절마다 줄 100개·줄 2000자 이하여야 함
@@ -243,7 +243,7 @@
 - 처리: `src/office/orgcontrol.ts`. 명령과 조직 탭의 다른 컴퓨터 봇 화면이 같은 미리보기·적용을 씀. 쓰기는 봇 상세 저장과 같은 `saveBot`(`worker.ts`) 하나라 해시 확인·`backups/soul/`·총괄 팀장 한 명 규칙이 같음. 총괄 팀장 역할은 `orgSetOf`가 값으로 받지 않고, 지금 총괄 팀장인 봇의 역할 변경은 `roleRefusal`이 막음
 - 요청자 확인: `requireChief`. 이 컴퓨터에서 구간 역할이 총괄 팀장인 봇이 정확히 한 명이고, 명령이 보낸 `ORCA_AGENT_SESSION_ID`가 그 봇의 `bot chats`에 열린 대화로 있어야 함. 세션 번호는 비밀값이 아니라 같은 사용자 계정의 다른 프로그램이 흉내 낼 수 있음. `ORCA_BOT_TOOLS_TOKEN`은 Codex 봇 프로세스에 없어 쓰지 못함
 - 명령 통로: `src/office/orginbox.ts`. 포트를 열지 않고 `<자료 폴더>/org-control/`(0700)의 `req-<16자리 16진수>.json`을 2초마다 읽어 지운 뒤 `res-….json`으로 답함. 2분 지난 요청은 실행하지 않음. 명령 본체는 `src/orgctl.mjs`이고, 켤 때마다 `<자료 폴더>/bin/`에 지금 설치 폴더를 가리키는 실행 파일을 다시 씀. 실행 파일은 `nodeCommand`(`src/cli.ts`)가 고름: worker가 Bun이면 스크립트를 받지 않아 같은 앱의 Orca를 `ELECTRON_RUN_AS_NODE=1`로 부름
-- 다른 컴퓨터: `src/orgremote.ts`. 지침 다시 적용과 같은 기록 통로와 30초 주기를 씀. 상태 줄 `orcaboard-org/1`은 `{at, self, receive, guides, bots: [{id, role, hash, model, effort}], reads}`이고 SOUL.md 원문이 없음. 요청 `orcaboard-org-ask/1`과 결과 `orcaboard-org-done/1`은 JSON을 3500자씩 최대 16조각으로 나눈 `{id, at, from, to, sha, part, parts, data}`임
+- 다른 컴퓨터: `src/orgremote.ts`. 지침 다시 적용과 같은 기록 통로와 30초 주기를 씀. 상태 줄 `orcaboard-org/1`은 `{at, self, receive, guides, bots: [{id, role, hash, model, effort}], reads}`이고 SOUL.md 원문이 없음. 요청 `orcaboard-org-ask/1`과 결과 `orcaboard-org-done/1`은 JSON을 3500자씩 최대 16조각으로 나눈 `{id, at, from, to, sha, part, parts, data}`임. 상태가 한 줄에 들지 않으면 지침 상태 줄과 같은 방법으로 `orcaboard-org/2`에 나눔
 - 받는 쪽: 형식·길이·제어 문자 검사, 30분 유효, 요청 번호를 저장소 `orgReceived`에 먼저 적고 한 번만 처리, 설정 `receiveOrg`, 지금 해시·모델·강도가 보낸 쪽이 본 값(`base`)과 같은지 확인한 뒤 `saveBot`으로 씀. 보낸 컴퓨터의 누가 시켰는지는 확인하지 못하고 연결된 설치의 요청이라는 것까지만 앎
 - 옛 판과 섞임: 0.9.39 이하는 상태 줄이 없어 역할을 모르고, 보내는 쪽이 요청을 만들지 않음
 
@@ -297,6 +297,8 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 
 - orca CLI는 `src/office/cli.ts`의 허용 목록으로만 부름. `worktree rm`, `repo delete`, `automations remove`, `bot create`, `gh`, 파일 삭제는 부를 수 없음. 0.9.0 동기화용으로 열었던 `drive list`·`drive read`·`drive mkdir`·`drive upload`(용도 `sync`)는 0.9.13에서 동기화와 함께 닫음. 0.9.1 원격 봇 그림용으로 `plugin logs`를 용도 `avatar`에서 실행 중인 자기 설치 key에만, 인자는 `--environment` 하나만 열었음. 0.9.2 원격 사용량도 같은 항목과 같은 읽기 결과를 씀(허용 목록은 그대로). 쓰기 명령은 정한 적용 경로에서 정한 인자만 받음(복원의 `automations create`는 `--disabled`가 꼭 있어야 함)
 - 봇 홈 파일 쓰기는 `~/.orca/bots/<폴더>/`의 SOUL.md·MEMORY.md·`memory/*.md`·`skills/**`·avatar.png만, 그 폴더 `bot.json`의 id가 봇 목록에 있고 심볼릭 링크가 아닐 때만. AGENTS.md·CLAUDE.md·bot.json은 쓰지 않음
+- 파일은 `src/office/safewrite.ts`로만 씀. 같은 폴더의 임시 파일에 다 쓴 뒤 이름을 바꿔, 디스크가 차거나 꺼져도 앞 내용이 남음. 있던 파일의 권한을 지키고, 링크면 가리키는 파일을 바꿈
+- 쓰기 요청(`WRITE_HANDLERS`)이 115초를 넘기거나 화면이 닫힌 뒤 끝나면 결과를 worker 메모리에 두고 `office.late`로 한 번 돌려줌
 - 봇 모델·강도와 진행 중 항목 수는 CLI에 읽는 명령이 없어 Orca 자료 파일(`profile-state.db`, `bot-items.sqlite`)을 읽기 전용으로 읽음
 
 ## 구조
@@ -351,3 +353,5 @@ orca plugin test .
 orca plugin check .
 orca plugin validate .
 ```
+
+윈도우의 자동 시험은 `ci/`로 시작하는 가지에 올리면 GitHub Actions(`.github/workflows/windows-test.yml`)가 돌립니다. 시험만 하고 배포하지 않습니다.

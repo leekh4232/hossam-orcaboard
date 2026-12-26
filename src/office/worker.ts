@@ -376,9 +376,9 @@ export function activateWith(deps: Deps) {
       }
     }
 
-    /** 모든 워커 기록. Orca는 한 번에 100개까지만 줘서 끝까지 이어 읽음 */
-    /** 정하지 않으면 200줄까지만 와서 나머지 워크스페이스의 보호가 풀린다 */
+    /** worktree list·ps는 줄 수를 정하지 않으면 200줄까지만 와서 나머지 워크스페이스의 보호가 풀린다 */
     const ALL_ROWS = ['--limit', '10000']
+    /** 모든 워커 기록. Orca는 한 번에 100개까지만 줘서 끝까지 이어 읽음 */
     const readWorkers = async <T>(): Promise<T[]> => {
       const all: T[] = []
       const seen = new Set<string>()
