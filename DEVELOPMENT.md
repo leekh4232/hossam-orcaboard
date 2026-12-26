@@ -300,7 +300,7 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
   - 끝과 성공: 끝은 `terminal wait --for exit`(20초씩, 모두 15분), 성공은 계정 목록에 새 id가 생겼는지로 판단. 주소와 코드가 있는 터미널 글은 읽지 않음
   - 다시 로그인: Orca 1.4.320에 전용 명령 없음. Claude는 같은 계정의 `add`를 거절해 `rm` 뒤 `add`, Codex는 같은 계정을 하나 더 만들고 바로 골라 `add` 뒤 옛 등록 `rm`과 쓰던 계정 복원
   - 상태는 패널 이벤트 `account.flow`로 알리고, 하는 동안은 `busy`로 세어 업데이트 설치를 미룸
-- `panel/help.js`: 「도움말」(0.9.44). 패널 단추(`help.open`)와 Orca 명령 `help`가 `src/worker.ts`의 `HELP_PAGE`를 `openUrl`로 엶. 새 권한 없음
+- `panel/help.js`: 「도움말」(0.9.44, 명령을 뺀 것은 0.9.45). 패널 단추(`help.open`)가 `src/worker.ts`의 `HELP_PAGE`를 `openUrl`로 엶. 매니페스트에 명령·패널·단축키를 더하면 권한이 그대로여도 `orca plugin update`가 `approval_required`로 멈춰(0.9.44의 Orca 명령 `help`에서 확인) 명령은 두지 않음
 - `src/feedback.ts`, `src/github.ts`, `src/credential.ts`: 「불편한 점 보내기」. 동작과 문구는 여러 Hossam 앱의 [공통 규격](https://github.com/leekh4232/hossam-repo-sync/blob/main/docs/feedback-spec.md)을 따름
   - `github.ts`: 기기 로그인, 토큰 갱신, 이슈 등록과 오류별 처리. 등록할 저장소는 코드에 고정. 리디렉션 미추적, 자동 재전송 없음
   - `credential.ts`: `Bun.secrets`로 macOS 키체인·윈도우 자격 증명 관리자 호출. 항목 이름은 서비스 `kr.hossam.orcaboard.feedback`, 계정은 설치 key. worker가 Bun이 아니면 켜 둔 동안만 기억. Orca의 `secrets:own` 권한은 더하면 기존 설치가 그 판으로 올릴 때 직접 승인해야 해서 쓰지 않음. 항목이 Orca 공용 실행 파일(`orca-runtime`) 이름으로 만들어져, 같은 Orca에서 도는 다른 trusted-worker 플러그인이 허용 창 없이 읽을 가능성 있음(미확인)

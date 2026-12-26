@@ -306,15 +306,13 @@ export function activateAll(
   orca.panels.handle('feedback.visit', ({ page }) => feedback.visit(page))
   orca.panels.handle('feedback.copy', () => feedback.copy())
 
-  // 0.9.44 「도움말」. 맨 위 단추와 Orca 명령이 같은 사용법 페이지를 연다
-  const openHelp = async () => {
+  // 「도움말」. Orca 명령으로는 두지 않는다. 명령이 늘면 이미 설치한 사람의 업데이트가 승인 필요로 멈춘다(0.9.44)
+  orca.panels.handle('help.open', async () => {
     await openUrl(HELP_PAGE).catch(() => {
       throw new Error(`브라우저를 열지 못했습니다. 이 주소를 직접 열어 주세요: ${HELP_PAGE}`)
     })
     return null
-  }
-  orca.panels.handle('help.open', openHelp)
-  orca.commands.register('help', openHelp)
+  })
 
   const readAvatar = createAvatarReader(BOTS_DIR, findAssets())
   // 이 컴퓨터에서 찾지 못하면(원격 봇) 그 컴퓨터가 남긴 기록에서 찾는다(0.9.1). id로만 찾아 이름이 같은 봇과 섞이지 않는다
