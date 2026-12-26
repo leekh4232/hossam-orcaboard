@@ -273,6 +273,7 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 
 - 맡긴 워커가 있는 카드(남은 작업·답 대기)에 「워커 n · 작업 중 n · 끝남 n · 실패 n」 한 줄. 누르면 카드 안에서 펼침(`aria-expanded`). 펼친 카드는 패널이 기억해 자동 갱신 뒤에도 펼쳐 둠
 - 워커마다 두 줄: 이름·상태·시간 / AI·모델·작업 공간. 읽지 못한 값은 그 칸만 뺌
+- 상태(0.9.50): 결과가 적히지 않은 워커는 `worker-show`의 `projection.liveness.verdict`(`worker-list`의 `liveness`와 같은 값)가 `exited`면 멈춤, 아니면 작업 중(`src/detail.ts`의 `outcomeOf`). 시작을 확인하지 못한 채 꺼진 워커(`start_unknown`)는 Orca가 `completedAt`을 적지 않으므로 상태 값만으로 가리면 끝나지 않는 것으로 보임. `start_unknown`은 살아 있는 워커에서도 잠깐 나왔다가 `ready`가 되므로 이 값만으로 멈춤으로 보지 않고, `starting`은 붙은 프로세스가 아직 없을 수 있어 늘 작업 중으로 봄. `observation.status`는 끝난 워커에도 `live`가 나와 쓰지 않음
 - 줄을 누르면 `worker.open`: 살아 있는 터미널 워커(대화형이 아니고 끝나지 않았으며 터미널을 놓지 않음)는 `terminal.focus`, 아니면 `workspace.open`. 둘 다 `workspace:write` 권한. 대화형 워커의 대화 탭은 앞으로 가져오는 공식 방법이 없음
 - 열 수 있는 것은 이 컴퓨터의 워커 가운데 작업 공간을 아는 것. 아니면 줄 누름과 `↗`를 뺌
 - 줄 끝 아이콘은 `task.open`에 `worker`를 넘겨 대시보드에서 그 워커 막대를 강조하고 한 번 스크롤함. 아이콘 누름은 줄 누름으로 번지지 않음
