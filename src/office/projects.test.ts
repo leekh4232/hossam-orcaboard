@@ -115,8 +115,10 @@ test('경로 비교: ~, 끝 /, macOS /private/tmp를 맞춤', () => {
   assert.equal(normalizePath('/private/tmp/x', HOME), '/tmp/x')
   assert.equal(homePath('/home/me/workspace/my-app', HOME), '~/workspace/my-app')
   assert.equal(homePath('/opt/x', HOME), '/opt/x')
-  // 대소문자는 윈도우 경로에서만 가리지 않음
-  assert.notEqual(pathKey('/home/me/App', HOME), pathKey('/home/me/app', HOME))
+  // 대소문자와 한글 자소 분리(NFD)는 어느 운영체제에서나 가리지 않음(보호하는 쪽으로 틀림)
+  assert.equal(pathKey('/home/me/App', HOME), pathKey('/home/me/app', HOME))
+  assert.equal(pathKey('/home/me/작업'.normalize('NFD'), HOME), pathKey('/home/me/작업', HOME))
+  assert.equal(homePath('/Users/홍길동/작업/A'.normalize('NFD'), '/users/홍길동'), `~/${'작업'.normalize('NFD')}/A`)
   assert.equal(homePath('c:/users/홍길동/workspace/My-App', 'C:\\Users\\홍길동'), '~/workspace/My-App')
 })
 
@@ -125,4 +127,21 @@ test('보호 목록: 윈도우에서는 \\ 구분자와 대소문자가 달라�
   const reasons = (path: string) => protectionsOf(repo, input({ home: 'C:\\Users\\홍길동', protectedPaths: [path] }))
   for (const path of ['~\\workspace\\My-App', '~\\Workspace', '~/workspace/my-app/', 'c:\\users\\홍길동\\WORKSPACE\\my-app']) assert.deepEqual(reasons(path), ['보호 목록'], path)
   for (const path of ['~\\workspace\\My', 'D:\\Users\\홍길동\\workspace']) assert.deepEqual(reasons(path), [], path)
+})
+
+test('보호 목록: 한글 자소 분리(NFD)와 대소문자가 달라도 지키고 정리 후보로 삼지 않음', () => {
+  const HOME_MAC = '/Users/홍길동'
+  const rowOf = (path: string, protectedPaths: string[]) =>
+    buildRows(input({ home: HOME_MAC, protectedPaths, repos: [{ id: 'a', path, displayName: 'a', addedAt: 5 }], worktrees: [] }))[0]
+  for (const [path, guard] of [
+    ['/Users/홍길동/작업/자료'.normalize('NFD'), '/Users/홍길동/작업/자료'],
+    ['/Users/홍길동/작업/자료', '~/작업'.normalize('NFD')],
+    ['/Users/홍길동/Work/a', '/Users/홍길동/work'],
+    ['/users/홍길동/work/a', '~/Work/A/']
+  ]) {
+    const made = rowOf(path, [guard])
+    assert.deepEqual([made.candidate, made.protections], [false, ['보호 목록']], `${path} ${guard}`)
+  }
+  assert.deepEqual(rowOf('/Users/홍길동/.Orca/bots/x', []).protections, ['Orca 폴더(봇 홈 등)'])
+  assert.deepEqual(rowOf('/Users/홍길동/작업실/a', ['~/작업']).protections, [])
 })

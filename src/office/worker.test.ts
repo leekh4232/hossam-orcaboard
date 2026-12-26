@@ -33,7 +33,9 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
   const orgFiles: string[] = []
   const writes: string[] = []
   const backups: string[] = []
-  const fs = memoryFs(files)
+  /** 본인만 읽게 바꾼 폴더 */
+  const locked: string[] = []
+  const fs = memoryFs(files, new Set(), locked)
   // 봇 id → 홈. 시험에서 봇을 더할 수 있게 돌려줌
   const homes = new Map([['b2', '/home/me/.orca/bots/bot-1']])
   const activate = activateWith({
@@ -74,7 +76,7 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
   const worker = await mountWorker({ default: activate }, { host })
   // 켤 때 하는 일(자료 폴더 알림·구간 표시 바꾸기)이 끝난 뒤 시험을 시작함
   await ready
-  return { worker, host, calls: orca.calls, copied, files, writes, backups, orgFiles, fs, homes }
+  return { worker, host, calls: orca.calls, copied, files, writes, backups, orgFiles, fs, homes, locked }
 }
 
 type Worker = Awaited<ReturnType<typeof start>>['worker']
@@ -453,7 +455,7 @@ test('백업: 내보내기(비밀값 줄 뺌) → 비교 → 고른 것 적용(�
   assert.match(plan.folder, /^orcaboard-backup-test-mac-\d{8}-\d{4}\.zip$/)
   assert.equal(done.name, plan.folder)
   const dir = `/home/me/Dropbox/hom/${plan.folder}`
-  assert.equal(slash(done.message), `내보냈습니다: ${dir} (비밀값처럼 보인 1줄 뺌)`)
+  assert.equal(slash(done.message), `내보냈습니다: ${dir} (비밀값처럼 보인 1곳 뺌)`)
   assert.equal([...files.keys()].filter((k) => k.startsWith('/home/me/Dropbox/hom/')).length, 0)
   const inside = await unzip((await fs.read(dir))!)
   const exported = [...inside.keys()]
@@ -1202,4 +1204,211 @@ test('0.9.40 원격 조직 설정(받는 쪽): 받기 꺼짐·늦은 요청·다
   for (const one of [off, late, moved, boss]) assert.deepEqual(one.writes, [])
   const read = await orgReceiver(SOUL_TEXT, () => ({ kind: 'read', bot: 'b2' }))
   assert.equal(read.done[0].soul, SOUL_TEXT)
+})
+
+// ── 백업·복구 지점의 비밀값과 이름이 같은 봇 ────────────────────────
+// 비밀값은 모두 지어낸 것
+
+const DROPBOX = '/home/me/Dropbox/hom'
+const REMOTE_TWIN = { id: 'b9', name: '개발팀장', agent: 'codex', server: { name: 'Studio', on: 'env-1' } }
+const withBots = (...bots: object[]) => ({ ...CLI_ANSWERS, 'bot list': { bots } })
+const LOCAL_BOTS = (CLI_ANSWERS['bot list'] as { bots: object[] }).bots
+const decode = (data: Uint8Array) => new TextDecoder().decode(data)
+
+/** 내보내고 zip 경로와 안의 글을 돌려줌 */
+async function exportZip({ worker, fs }: Pick<Awaited<ReturnType<typeof start>>, 'worker' | 'fs'>) {
+  const plan = await worker.request('backup.previewExport', { dir: DROPBOX })
+  const [done] = await worker.request('backup.export', { planId: plan.id })
+  assert.equal(done.ok, true, done.message)
+  const path = `${DROPBOX}/${done.name}`
+  const inside = new Map([...(await unzip((await fs.read(path))!))].map(([rel, data]) => [rel, decode(data)]))
+  return { plan, done, path, inside, office: JSON.parse(inside.get('office.json')!) }
+}
+
+const inspectAll = async (worker: Worker, path: string, mode: 'append' | 'overwrite' = 'overwrite') => confirmBots(worker, await worker.request('backup.inspect', { path }), mode)
+const applyAll = async (worker: Worker, restore: { id: string; items: { key: string; selectable: boolean; group: string }[] }) =>
+  worker.request('backup.apply', { planId: restore.id, keys: restore.items.filter((i) => i.selectable && i.group !== '자동화').map((i) => i.key) })
+
+test('백업의 비밀값: 나뉜 도구 인자·주소·한국어 줄·지침 문안·프롬프트의 값이 zip과 미리보기에 남지 않고, 뺀 곳을 알림', async () => {
+  const secrets = ['Zq8vN2mK4xW7', 'Hj5tR9pL3cY6', 'Pd7wB3nV8kM2', 'Qr4sF6gT1zX9', 'Wm9bC5yH2jN7', 'Lk3xD8vP6tR4', 'Vn6cJ1qS9wF5', 'Tb2hG7mZ4rK8', 'Xy1uE9aB5oQ3']
+  const answers = {
+    ...CLI_ANSWERS,
+    'mcp list': {
+      servers: [
+        { name: 'split', command: 'npx', args: ['srv', '--api-key', secrets[0], '--port', '8080'] },
+        { name: 'path', url: `https://user:${secrets[1]}@mcp.example.com/v1/s/${secrets[2]}/mcp?key=${secrets[3]}` }
+      ]
+    },
+    'bot tools': { own: [{ name: 'joined', detail: `npx srv --token ${secrets[4]}` }] },
+    'automations list': { automations: [{ id: 'a1', name: '점검', prompt: `아침 점검\n관리자 암호는 ${secrets[5]}입니다\n끝`, bot: { botId: 'b2', runsIn: 'new' } }] }
+  }
+  const s = await start([], answers)
+  s.files.set(SOUL_PATH, `# 개발팀장\n\n주인 글\n- 비밀번호: ${secrets[6]}\n- 비밀번호는 묻지 않음\n`)
+  s.files.set(GUIDES_PATH, JSON.stringify({ version: 1, sections: [{ title: '접속', chief: [`토큰은 ${secrets[7]}`, '토큰은 묻지 않음'], member: [] }], policy: { notes: [`공용 암호: ${secrets[8]}`] } }))
+  const { plan, inside, office } = await exportZip(s)
+  const all = [...inside.values(), JSON.stringify(plan)].join('\n')
+  for (const secret of secrets) assert.ok(!all.includes(secret), secret)
+  assert.equal(inside.get('bots/개발팀장/SOUL.md'), '# 개발팀장\n\n주인 글\n- 비밀번호는 묻지 않음\n')
+  assert.deepEqual(JSON.parse(inside.get('settings/guides.json')!).sections[0].chief, ['토큰은 묻지 않음'])
+  assert.equal(office.automations[0].prompt, '아침 점검\n끝')
+  // 남은 인자로 무엇을 다시 넣어야 하는지 알 수 있음
+  assert.equal(office.tools[0].command, 'npx srv --api-key <값 뺌> --port 8080')
+  assert.equal(office.tools[1].url, 'https://mcp.example.com/v1/s/<값 뺌>/mcp')
+  assert.equal(plan.removedByFile['bots/개발팀장/SOUL.md'], 1)
+  assert.equal(plan.removedByFile['settings/guides.json'], 2)
+  assert.equal(plan.removedByFile['자동화 「점검」 프롬프트'], 1)
+  assert.equal(plan.removedByFile['도구 「split」'], 1)
+  assert.equal(plan.removed, Object.values(plan.removedByFile).reduce((a, b) => a + b, 0))
+})
+
+test('비밀값이 든 파일의 복원: 바뀐 것이 없으면 같음, 덮어써도 이 컴퓨터의 비밀값 줄은 남고 비교 화면에는 가려서 보임', async () => {
+  const s = await start()
+  const { worker, files } = s
+  const soul = '# 개발팀장\n\n## 접속\n\n- 비밀번호: Zq8vN2mK4xW7\n- 서버는 studio\n'
+  files.set(SOUL_PATH, soul)
+  files.set(MEMORY_PATH, '# Memory\n- 토큰: Hj5tR9pL3cY6\n- 첫 사실\n')
+  files.set(GUIDES_PATH, '{"version":1,"sections":[{"title":"접속","chief":["암호: Pd7wB3nV8kM2","한 줄"],"member":[]}]}')
+  const { path } = await exportZip(s)
+  const status = (plan: { items: { what: string; status: string }[] }, what: string) => plan.items.find((i) => i.what === what)?.status
+  const same = await inspectAll(worker, path)
+  for (const what of ['SOUL.md', 'MEMORY.md', '지침 문안·조직 정책']) assert.equal(status(same, what), 'same', what)
+
+  files.set(SOUL_PATH, soul.replace('studio', 'macbook'))
+  files.set(MEMORY_PATH, '# Memory\n- 토큰: Hj5tR9pL3cY6\n- 새 사실\n')
+  files.set(GUIDES_PATH, files.get(GUIDES_PATH)!.replace('한 줄', '고친 줄'))
+  const guides = files.get(GUIDES_PATH)
+  const changed = await inspectAll(worker, path)
+  for (const secret of ['Zq8vN2mK4xW7', 'Hj5tR9pL3cY6', 'Pd7wB3nV8kM2']) assert.ok(!JSON.stringify(changed).includes(secret), secret)
+  assert.match(changed.items.find((i) => i.what === 'SOUL.md')!.note, /비밀값.*1곳/)
+  // 줄이 빠진 guides.json은 지금 파일을 저절로 덮지 않음
+  assert.equal(status(changed, '지침 문안·조직 정책'), 'manual')
+  assert.ok((await applyAll(worker, changed)).every((o) => o.ok))
+  assert.equal(files.get(SOUL_PATH), soul)
+  assert.ok(files.get(MEMORY_PATH)!.includes('- 토큰: Hj5tR9pL3cY6'))
+  assert.equal(s.calls.some((c) => c[1] === 'memory' && c.join().includes('Hj5tR9pL3cY6')), false)
+  assert.equal(files.get(GUIDES_PATH), guides)
+})
+
+test('스킬 스크립트: 비밀값 줄이 빠진 파일은 저절로 쓰지 않고 알리며, 비밀값이 아닌 코드는 그대로 담김', async () => {
+  const s = await start()
+  const { worker, files } = s
+  const run = `${HOME1}/skills/x/run.py`
+  const ok = `${HOME1}/skills/x/ok.py`
+  const okText = 'import os\ntoken = os.environ["API_TOKEN"]\npassword = get_password()\n'
+  files.set(run, 'def go():\n    token = "Zq8vN2mK4xW7"\n    return token\n')
+  files.set(ok, okText)
+  const { inside, path } = await exportZip(s)
+  assert.equal(inside.get('bots/개발팀장/skills/x/ok.py'), okText)
+  assert.ok(!inside.get('bots/개발팀장/skills/x/run.py')!.includes('Zq8vN2mK4xW7'))
+  assert.equal((await inspectAll(worker, path)).items.find((i) => i.what === 'skills/x')!.status, 'same')
+
+  // 지금 파일이 다르거나 없으면 손으로 해야 함으로만 알리고 쓰지 않음. 온전한 파일은 그대로 복원
+  for (const now of ['token = "Hj5tR9pL3cY6"\n', null]) {
+    if (now === null) files.delete(run)
+    else files.set(run, now)
+    files.set(ok, '# 고침\n')
+    const plan = await inspectAll(worker, path)
+    const item = plan.items.find((i) => i.what === 'skills/x/run.py')!
+    assert.deepEqual([item.status, item.selectable], ['manual', false])
+    assert.match(item.note, /비밀값/)
+    assert.ok((await applyAll(worker, plan)).every((o) => o.ok))
+    assert.equal(files.get(run) ?? null, now)
+    assert.equal(files.get(ok), okText)
+  }
+})
+
+test('복구 지점: 원본 그대로 되돌아가고 본인만 읽는 폴더에 두며, 백업 폴더 안이면 비밀값을 뺌', async () => {
+  const s = await start()
+  const { worker, files } = s
+  const { path } = await exportZip(s)
+  const soul = '# 개발팀장\r\n\r\n- 비밀번호: Zq8vN2mK4xW7\r\n- 고친 글\r\n'
+  const script = 'token = "Hj5tR9pL3cY6"\r\nrun(token)\r\n'
+  files.set(SOUL_PATH, soul)
+  files.set(`${HOME1}/skills/x/run.sh`, script)
+  const out = await applyAll(worker, await inspectAll(worker, path))
+  assert.equal(files.get(SOUL_PATH), SOUL_TEXT.replace(/\n/g, '\r\n'))
+  const point = slash(out.at(-1)!.message.split(': ').at(-1)!)
+  assert.ok(s.locked.some((dir) => point.startsWith(dir)), JSON.stringify(s.locked))
+  files.set(`${HOME1}/skills/x/run.sh`, '망가짐\n')
+  const back = await inspectAll(worker, point)
+  assert.ok(!JSON.stringify(back).includes('Zq8vN2mK4xW7'))
+  assert.ok((await applyAll(worker, back)).every((o) => o.ok))
+  assert.equal(files.get(SOUL_PATH), soul)
+  assert.equal(files.get(`${HOME1}/skills/x/run.sh`), script)
+
+  // 자료 폴더가 백업 폴더 안에 있으면 복구 지점도 함께 올라가므로 비밀값을 뺌
+  await worker.request('backup.setDir', { dir: '/home/me/.orca' })
+  files.set(SOUL_PATH, soul + '- 또 고침\r\n')
+  const shared = await applyAll(worker, await inspectAll(worker, path))
+  const inShared = slash(shared.at(-1)!.message.split(': ').at(-1)!)
+  assert.match(shared.at(-1)!.message, /비밀값.*뺐습니다/)
+  assert.ok([...files].filter(([k]) => k.startsWith(`${inShared}/`)).every(([, v]) => !v.includes('Zq8vN2mK4xW7')))
+})
+
+test('이름이 같은 다른 컴퓨터 봇이 있어도 이 컴퓨터 봇의 파일을 백업·복원하고, Orca에는 id로 가리킴', async () => {
+  const s = await start([], withBots(...LOCAL_BOTS, REMOTE_TWIN))
+  const { worker, files, calls } = s
+  files.set(MEMORY_PATH, '# Memory\n- 첫 사실\n- 빠질 사실\n')
+  const { office, path } = await exportZip(s)
+  assert.deepEqual(office.bots.map((b: { name: string; folder: string }) => [b.name, b.folder]), [['비서실장', '비서실장'], ['개발팀장', '개발팀장']])
+  assert.ok(office.bots[1].files.includes('SOUL.md'))
+  files.set(SOUL_PATH, '# 바뀐 글\n')
+  files.set(MEMORY_PATH, '# Memory\n- 첫 사실\n- 새 사실\n')
+  const plan = await inspectAll(worker, path)
+  assert.ok((await applyAll(worker, plan)).every((o) => o.ok))
+  assert.equal(files.get(SOUL_PATH), SOUL_TEXT)
+  assert.deepEqual(calls.filter((c) => c[1] === 'memory').at(-1), ['bot', 'memory', 'forget', '--bot', 'b2', '--fact', '- 새 사실'])
+  await worker.request('bot.save', { bot: '개발팀장', model: 'claude-opus-5-5', effort: 'high', purpose: null, guide: 'keep' })
+  assert.deepEqual(calls.filter((c) => c[1] === 'set').at(-1)!.slice(0, 4), ['bot', 'set', '--bot', 'b2'])
+  // 원격 봇이 목록에서 먼저 나와도 같음
+  const first = await start([], withBots(REMOTE_TWIN, ...LOCAL_BOTS))
+  assert.ok((await exportZip(first)).inside.has('bots/개발팀장/SOUL.md'))
+})
+
+test('0.9.47까지의 백업: 이름이 겹쳐 파일을 잃은 봇도 zip 안의 파일을 찾아 복원하고 알림', async () => {
+  const { worker, fs, files } = await start()
+  const text = (value: string) => new TextEncoder().encode(value)
+  const bot = (over: object) => ({ name: '개발팀장', folder: '개발팀장-2', agent: 'claude', model: null, effort: null, files: [], ...over })
+  const settings = { warn5h: 80, warnWeekly: 90, workerLimit: 0, idleHours: 24, autoUnregister: false, autoRegister: false, protectedPaths: [] }
+  const office = { formatVersion: 1, settings, policy: [], guides: [], bots: [bot({}), bot({ agent: 'codex' })], automations: [], projects: [], plugins: [], tools: [{ bot: null, name: 'old', url: null, command: 'npx srv --token Zq8vN2mK4xW7', transport: null }], connectors: [] }
+  const old = makeBundle('hom-backup-old-20261201-0900', office as never, new Map([['bots/개발팀장/SOUL.md', text('# 개발팀장\n\n옛 글\n')]]), { hom: '0.3.0', orca: '', computer: 'old', os: 'darwin', at: NOW, removed: {}, skipped: [] })
+  const plan = await inspectAll(worker, await writeBundle(fs, DROPBOX, old))
+  assert.deepEqual(plan.bots.map((b) => [b.source, b.agent, b.target]), [['개발팀장', 'claude', '개발팀장']])
+  assert.match(plan.versions.join(), /개발팀장.*이름이 같은/)
+  assert.ok(!JSON.stringify(plan).includes('Zq8vN2mK4xW7'))
+  assert.ok((await applyAll(worker, plan)).every((o) => o.ok))
+  assert.equal(files.get(SOUL_PATH), '# 개발팀장\n\n옛 글\n')
+})
+
+test('다른 컴퓨터로 가는 글: SOUL.md 보기에서는 비밀값 줄을 빼고 알리며, 비밀값이 든 글과 지침 문안은 보내지 않음', async () => {
+  const read = await orgReceiver(`${SOUL_TEXT}- 비밀번호: Zq8vN2mK4xW7\n`, () => ({ kind: 'read', bot: 'b2' }))
+  assert.equal(read.done[0].soul, SOUL_TEXT)
+  assert.match(read.done[0].outcomes[0].message, /비밀값.*1개를 빼고/)
+  assert.ok(!read.worker.logs.join('\n').includes('Zq8vN2mK4xW7'))
+
+  const { call } = await chief(ORG_B)
+  const blocked = await call('preview', { bot: '원격봇', set: { purpose: '서버 암호는 Hj5tR9pL3cY6' } })
+  assert.equal(blocked.plan, null)
+  assert.match(blocked.problems.join(), /비밀값/)
+})
+
+test('UTF-8이 아닌 파일: 바이트 그대로 돌아오고, 비밀값이 있으면 담지 않고 알림. 옛 백업의 깨진 글자는 쓰지 않음', async () => {
+  const s = await start()
+  const { worker, fs } = s
+  // 「가나」를 CP949로 적은 글
+  const korean = new Uint8Array([0x23, 0x20, 0xb0, 0xa1, 0xb3, 0xaa, 0x0a])
+  const utf16 = new Uint8Array([0xff, 0xfe, ...new Uint8Array(new Uint16Array([...'password=Zq8vN2mK4xW7\n'].map((c) => c.charCodeAt(0))).buffer)])
+  await fs.write(`${HOME1}/skills/x/old.bat`, korean)
+  await fs.write(`${HOME1}/skills/x/key.txt`, utf16)
+  const { plan, path } = await exportZip(s)
+  assert.match(plan.skipped.join(), /skills\/x\/key\.txt \(비밀값/)
+  await fs.write(`${HOME1}/skills/x/old.bat`, new TextEncoder().encode('바뀜\n'))
+  assert.ok((await applyAll(worker, await inspectAll(worker, path))).every((o) => o.ok))
+  assert.deepEqual([...(await fs.read(`${HOME1}/skills/x/old.bat`))!], [...korean])
+
+  const { office } = await exportZip(s)
+  const broken = new Map([['bots/개발팀장/skills/x/old.bat', new TextEncoder().encode('# \uFFFD\uFFFD\n')]])
+  const old = makeBundle('hom-backup-old-20261201-0900', office, broken, { hom: '0.3.0', orca: '', computer: 'old', os: 'darwin', at: NOW, removed: {}, skipped: [] })
+  const item = (await inspectAll(worker, await writeBundle(fs, DROPBOX, old))).items.find((i) => i.what === 'skills/x/old.bat')!
+  assert.deepEqual([item.status, item.selectable], ['manual', false])
 })

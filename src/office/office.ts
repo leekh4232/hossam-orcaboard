@@ -1,8 +1,7 @@
 // orca CLI가 돌려준 자료를 office.json 모양으로 모은다. 순수 함수만 둔다.
 // 비밀값(토큰·env·headers·로그인 정보)은 읽어도 옮기지 않는다.
+import { cleanCommand, cleanText, cleanUrl, stripCredentials } from './secrets'
 import {
-  cleanText,
-  stripCredentials,
   toHomePath,
   type BackupAutomation,
   type BackupConnector,
@@ -48,7 +47,7 @@ export type OfficeInput = {
   guides: { id: string; title: string; text: string }[]
   bots: RawBot[]
   records: BotRecords | null
-  /** 봇 이름 → bots/ 아래 폴더 이름과 담은 파일 */
+  /** 봇 id → bots/ 아래 폴더 이름과 담은 파일 */
   botFiles: Map<string, { folder: string; files: string[] }>
   automations: RawFullAutomation[]
   workspaces: RawWorkspace[]
@@ -57,44 +56,50 @@ export type OfficeInput = {
   remotes: Map<string, string | null>
   plugins: RawPlugin[]
   mcp: RawMcp[]
+  /** 봇 id → 그 봇의 도구 */
   botTools: Map<string, RawMcp[]>
   google: RawGoogle | null
+  /** 자동화 프롬프트의 비밀값을 빼지 않음(이 컴퓨터에만 두는 복구 지점). 도구의 값은 되돌리는 데 쓰지 않아 늘 뺌 */
+  raw?: boolean
 }
 
-/** 프롬프트처럼 긴 글에도 비밀값 줄이 섞이면 뺌. 뺀 줄 수를 removed에 더함 */
-function clean(text: string, removed: { n: number }): string {
-  const c = cleanText(text)
-  removed.n += c.removed
-  return c.text
+/** 비교 화면에서도 쓰는, 비밀값을 뺀 도구의 주소와 명령 */
+export function cleanTool<T extends Pick<BackupTool, 'url' | 'command'>>(tool: T): { tool: T; removed: number } {
+  const url = tool.url === null ? null : cleanUrl(tool.url)
+  const command = tool.command === null ? null : cleanCommand(tool.command)
+  return { tool: { ...tool, url: url?.text ?? null, command: command?.text ?? null }, removed: (url?.removed ?? 0) + (command?.removed ?? 0) }
 }
 
-/** `env A=1 B=2 cmd`처럼 명령에 섞인 환경 변수는 이름만 남기고 값을 뺌(MCP env 값은 담지 않음) */
-export function hideEnvValues(command: string): string {
-  return command.replace(/(^|\s)([A-Za-z_][A-Za-z0-9_]*)=(?:"[^"]*"|'[^']*'|\S+)/g, '$1$2=<값 뺌>')
+const isUrl = (text: string) => /^https?:\/\//i.test(text)
+
+/** 도구 목록의 한 줄(주소나 실행 파일과 인자)에서 비밀값을 뺀 글 */
+export const cleanDetail = (detail: string) => (isUrl(detail) ? cleanUrl(detail) : cleanCommand(detail)).text
+
+function toolOf(bot: string | null, raw: RawMcp): { tool: BackupTool; removed: number } {
+  const url = raw.url ?? (raw.detail && isUrl(raw.detail) ? raw.detail : null)
+  const line = raw.command ?? (raw.detail && !url ? raw.detail : null)
+  // 인자는 빈칸이 든 값도 하나로 보아야 해서 명령과 잇기 전에 거름
+  const command = line === null ? null : cleanCommand(line, raw.args)
+  const { tool, removed } = cleanTool({ bot, name: raw.name ?? '이름 없음', url, command: null, transport: raw.transport ?? (url ? 'http' : command ? 'stdio' : null) })
+  return { tool: { ...tool, command: command?.text ?? null }, removed: removed + (command?.removed ?? 0) }
 }
 
-function tool(bot: string | null, raw: RawMcp): BackupTool {
-  // 명령 인자에 토큰이 섞일 수 있어 인자는 비밀값 검사를 거친 것만 붙임
-  const args = (raw.args ?? []).filter((a) => !cleanText(a).removed)
-  const detail = raw.detail && !cleanText(raw.detail).removed ? raw.detail : undefined
-  const url = raw.url ?? (detail && /^https?:\/\//i.test(detail) ? detail : undefined)
-  const command = raw.command ?? (detail && !url ? detail : undefined)
-  return {
-    bot,
-    name: raw.name ?? '이름 없음',
-    url: url ? stripCredentials(url.split('?')[0]) : null,
-    command: command ? hideEnvValues([command, ...args].join(' ')) : null,
-    transport: raw.transport ?? (url ? 'http' : command ? 'stdio' : null)
+/** 뺀 곳의 이름. 복원이 같은 이름으로 찾아 알림 */
+export const promptLabel = (automation: string) => `자동화 「${automation}」 프롬프트`
+
+/** removed는 뺀 곳의 이름 → 수 */
+export function buildOffice(input: OfficeInput): { office: Office; removed: Record<string, number> } {
+  const removed: Record<string, number> = {}
+  const count = (label: string, n: number) => {
+    if (n > 0) removed[label] = (removed[label] ?? 0) + n
   }
-}
-
-export function buildOffice(input: OfficeInput): { office: Office; removed: number } {
-  const removed = { n: 0 }
   const names = new Map(input.bots.map((b) => [b.id, b.name]))
   const workspacePath = new Map(input.workspaces.filter((w) => w.worktreeId && w.path).map((w) => [w.worktreeId!, w.path!]))
 
   const automations: BackupAutomation[] = input.automations.map((a) => {
     const setup = a.bot?.agentSetup ?? null
+    const prompt = input.raw ? { text: a.prompt ?? '', removed: 0 } : cleanText(a.prompt ?? '')
+    count(promptLabel(a.name), prompt.removed)
     const ws = a.workspaceId ? workspacePath.get(a.workspaceId) : undefined
     return {
       name: a.name,
@@ -102,7 +107,7 @@ export function buildOffice(input: OfficeInput): { office: Office; removed: numb
       rrule: a.rrule ?? null,
       timezone: a.timezone ?? null,
       eventOnly: !a.rrule,
-      prompt: clean(a.prompt ?? '', removed),
+      prompt: prompt.text,
       agent: setup?.agent ?? a.agentId ?? null,
       model: setup?.launch?.model ?? null,
       effort: setup?.launch?.options?.effort ?? null,
@@ -133,10 +138,10 @@ export function buildOffice(input: OfficeInput): { office: Office; removed: numb
       bundled: p.bundled === true || p.source?.kind === 'bundled'
     }))
 
-  const tools: BackupTool[] = [
-    ...input.mcp.map((m) => tool(null, m)),
-    ...[...input.botTools].flatMap(([bot, list]) => list.map((m) => tool(bot, m)))
-  ]
+  const tools = [...input.mcp.map((m) => toolOf(null, m)), ...[...input.botTools].flatMap(([id, list]) => list.map((m) => toolOf(names.get(id) ?? id, m)))].map(({ tool, removed: n }) => {
+    count(`도구 「${tool.bot ? `${tool.bot} · ` : ''}${tool.name}」`, n)
+    return tool
+  })
 
   const connectors: BackupConnector[] = input.google
     ? [
@@ -154,11 +159,12 @@ export function buildOffice(input: OfficeInput): { office: Office; removed: numb
       ...input.settings,
       protectedPaths: input.settings.protectedPaths.map((p) => toHomePath(p, input.home) ?? p)
     },
-    policy: input.policy,
-    guides: input.guides,
+    // 둘 다 guides.json에서 온 글이라 뺀 수는 그 파일에서만 셈
+    policy: input.policy.filter((note) => cleanText(note).removed === 0),
+    guides: input.guides.map((g) => ({ ...g, text: cleanText(g.text).text })),
     bots: input.bots.map((b) => {
       const record = input.records?.bots[b.name] ?? null
-      const files = input.botFiles.get(b.name)
+      const files = input.botFiles.get(b.id)
       return { name: b.name, folder: files?.folder ?? '', agent: b.agent, model: record?.model ?? null, effort: record?.effort ?? null, files: files?.files ?? [] }
     }),
     automations,
@@ -167,5 +173,5 @@ export function buildOffice(input: OfficeInput): { office: Office; removed: numb
     tools,
     connectors
   }
-  return { office, removed: removed.n }
+  return { office, removed }
 }

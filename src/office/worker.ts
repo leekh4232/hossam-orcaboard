@@ -19,17 +19,18 @@ import {
 } from './changes'
 import { browse, nodeBrowseFs, type BrowseFs } from './browse'
 import { copyText } from './clipboard'
-import { backupFolderName, computerName, HOM_VERSION, stamp, remoteOf, safeName as safeFolderName, versionNotes, type BackupSettings } from './backup'
+import { backupFolderName, botFolders, computerName, HOM_VERSION, splitSameNames, stamp, remoteOf, versionNotes, type BackupSettings } from './backup'
 import { collectBot, hashBytes, listBundles, makeBundle, nodeFs, readBundle, toBytes, toText, writeBundle, writeZip, type Bundle, type Fs, type ReadBundle } from './backupfs'
 import { buildCleanupRows, performCleanup, type RawWorkerRow, type RawWorkspaceRow } from './cleanup'
-import { buildOffice, type RawFullAutomation, type RawGoogle, type RawMcp, type RawPlugin } from './office'
+import { buildOffice, cleanDetail, type RawFullAutomation, type RawGoogle, type RawMcp, type RawPlugin } from './office'
+import { cleanJson } from './secrets'
 import { orgFileText } from './orgfile'
 import { applyOne, GUIDES_REL, guardedWrite, planRestore, type LocalState, type Planned } from './restore'
 import { choiceProblems, defaultChoices, recommendTarget, type BotChoice } from './pairing'
 import { scanFolders } from './folders'
 import { buildGuides } from './guides'
 import { baseEntry, perform } from './journal'
-import { buildOrg, botModel, roleFromGuide, scheduleText, settleLaunches, setupEffort, setupModel, type BotRecords, type PendingSet, type RawAutomation, type RawBot } from './org'
+import { buildOrg, botModel, botRef, isLocalBot, localAutomations, localBot, roleFromGuide, scheduleText, settleLaunches, setupEffort, setupModel, type BotRecords, type PendingSet, type RawAutomation, type RawBot } from './org'
 import { createOrcaState, type OrcaState } from './orcastate'
 import { computerName as screenName } from '../board'
 import {
@@ -38,6 +39,7 @@ import {
   pathKey,
   planRows,
   VERIFY0,
+  within,
   type RawProjectAutomation,
   type RawPs,
   type RawRepo,
@@ -483,7 +485,7 @@ export function activateWith(deps: Deps) {
     const rowsOf = async (pending: Pending) => {
       if (pending.kind === 'bot') {
         const [bots, recs, cat] = await Promise.all([readBots(), records(), catalog()])
-        return [botRow(bots.find((b) => b.name === pending.name), pending.name, pending.want, recs, cat)]
+        return [botRow(localBot(bots, pending.name), pending.name, pending.want, recs, cat)]
       }
       if (pending.kind === 'automation') {
         const [autos, cat] = await Promise.all([readAutos(), catalog()])
@@ -558,13 +560,14 @@ export function activateWith(deps: Deps) {
       const outcomes: Outcome[] = []
       const pending = saved.pending
       if (pending.kind === 'bot' && runnable.length > 0) {
-        const bot = (await readBots()).find((b) => b.name === pending.name)
+        const bots = await readBots()
+        const bot = localBot(bots, pending.name)
         const before = bot ? await currentModel(bot.id, bot.name) : null
         const entry = await performBotSet(deps.run, pending.name, pending.want, before, {
           source: 'panel',
           now: deps.now(),
           id: newId('j')
-        })
+        }, botRef(bots, pending.name))
         if (entry.ok) await saveBotRecord(entry)
         outcomes.push({ name: pending.name, ok: entry.ok, message: entry.message })
       } else if (pending.kind === 'automation') {
@@ -596,7 +599,7 @@ export function activateWith(deps: Deps) {
       await orca.storage.set('botRecords', recs)
       // 저장소의 「바꾸기 전 값」은 앞서 기억한 것이 있으면 그 값(저장소가 아직 그대로라서)
       const change = entry.change
-      const bot = (await readBots()).find((b) => b.name === change.bot)
+      const bot = localBot(await readBots(), change.bot)
       const before = bot ? (pendingSets.get(bot.id)?.before ?? change.before) : null
       if (bot && before) pendingSets.set(bot.id, { before: { model: before.model ?? null, effort: before.effort ?? null }, after: change.after })
     }
@@ -606,9 +609,9 @@ export function activateWith(deps: Deps) {
     // 패널이 봇 id와 컴퓨터로 골라 guide.ask(src/remoteguide.ts)로 부탁 글을 보낸다
     const botByName = async (name: string) => {
       const bots = await readBots()
-      const bot = bots.find((b) => b.name === name && !b.server)
+      const bot = localBot(bots, name)
       if (!bot) throw new Error(`봇을 찾지 못했습니다: ${name}`)
-      return { bot, ids: new Set(bots.map((b) => b.id)) }
+      return { bot, ids: new Set(bots.map((b) => b.id)), ref: botRef(bots, name) }
     }
 
     const homeOf = async (botId: string) => {
@@ -747,6 +750,10 @@ export function activateWith(deps: Deps) {
         }
         if (!s.sections) {
           skipAll(`이 컴퓨터에 지침 문안 파일(${PROFILE_NAME})이 없어 보낼 문안이 없습니다.`)
+          continue
+        }
+        if (cleanJson(JSON.stringify(s.sections)).removed > 0) {
+          skipAll('지침 문안에 비밀값처럼 보이는 줄이 있어 다른 컴퓨터로 보내지 않습니다. 그 줄을 문안에서 빼 주세요.')
           continue
         }
         let state: GuideState | null
@@ -1125,18 +1132,18 @@ export function activateWith(deps: Deps) {
     // ── 0.3.0 조직: 봇 설정 ──────────────────────────────────
     const fs = deps.backup.fs
     const botHome = async (name: string) => {
-      const { bot, ids } = await botByName(name)
-      return { bot, ids, home: await homeOf(bot.id) }
+      const found = await botByName(name)
+      return { ...found, home: await homeOf(found.bot.id) }
     }
 
     const skillsOf = async (home: string) => (await fs.list(join(home, 'skills'))).filter((e) => e.kind === 'dir').map((e) => e.name).sort()
 
     /** 봇 자신의 도구와 받은 도구 수(orca bot tools). 읽지 못하면 null */
-    const readTools = async (name: string): Promise<BotDetail['tools']> => {
+    const readTools = async (ref: string): Promise<BotDetail['tools']> => {
       try {
-        const r = (await deps.run(['bot', 'tools', '--bot', name])) as { own?: { name?: string; detail?: string }[]; inherited?: unknown[] }
+        const r = (await deps.run(['bot', 'tools', '--bot', ref])) as { own?: { name?: string; detail?: string }[]; inherited?: unknown[] }
         return {
-          own: (r.own ?? []).filter((t) => typeof t.name === 'string').map((t) => ({ name: t.name!, detail: t.detail ?? '' })),
+          own: (r.own ?? []).filter((t) => typeof t.name === 'string').map((t) => ({ name: t.name!, detail: cleanDetail(t.detail ?? '') })),
           inherited: Array.isArray(r.inherited) ? r.inherited.length : 0
         }
       } catch {
@@ -1145,7 +1152,7 @@ export function activateWith(deps: Deps) {
     }
 
     const botDetail = async (name: string): Promise<BotDetail> => {
-      const { bot, home } = await botHome(name)
+      const { bot, home, ref } = await botHome(name)
       const path = join(home, 'SOUL.md')
       const soul = await deps.soul.read(path)
       const [launches, recs, autos, items, memory, tools] = await Promise.all([
@@ -1154,7 +1161,7 @@ export function activateWith(deps: Deps) {
         deps.run(['automations', 'list']) as Promise<{ automations: (RawAutomation & { rrule?: string | null })[] }>,
         deps.state.openItems(),
         fs.read(join(home, 'MEMORY.md')),
-        readTools(name)
+        readTools(ref)
       ])
       const memoryText = memory ? toText(memory) : null
       const now = botModel(bot.id, name, launches, recs)
@@ -1197,11 +1204,11 @@ export function activateWith(deps: Deps) {
     // 「Orca에서 열기」: 패널의 openExternal은 http·https·mailto만 받아 orca://bot/<id>를 못 씀 → 봇 Home 대화를 --focus로 엶
     orca.panels.handle('bot.open', async ({ bot: name }) => {
       try {
-        await botByName(name)
-        const { chats } = (await deps.run(['bot', 'chats', '--bot', name], { purpose: 'open-bot' })) as { chats?: { id: string; title?: string }[] }
+        const { ref } = await botByName(name)
+        const { chats } = (await deps.run(['bot', 'chats', '--bot', ref], { purpose: 'open-bot' })) as { chats?: { id: string; title?: string }[] }
         const chat = chats?.find((c) => c.title === 'Home') ?? chats?.[0]
         if (!chat) return { name, ok: false, message: '열 대화가 없습니다. Orca 왼쪽 봇 목록에서 여세요.' }
-        await deps.run(['bot', 'chats', 'open', chat.id, '--bot', name, '--focus'], { purpose: 'open-bot' })
+        await deps.run(['bot', 'chats', 'open', chat.id, '--bot', ref, '--focus'], { purpose: 'open-bot' })
         return { name, ok: true, message: `Orca에서 ${name}의 ${chat.title ?? ''} 대화를 열었습니다. 봇 설정은 그 화면의 봇 메뉴에 있습니다.` }
       } catch (error) {
         return { name, ok: false, message: error instanceof Error ? error.message : String(error) }
@@ -1269,7 +1276,7 @@ export function activateWith(deps: Deps) {
       const outcomes: Outcome[] = []
       const failed: BotSaveResult['failed'] = []
       const changedFiles: NonNullable<BotSaveResult['changed']> = []
-      const { bot, ids, home } = await botHome(name)
+      const { bot, ids, home, ref } = await botHome(name)
       const rec = await currentModel(bot.id, name)
       const wantModel = model ?? rec?.model ?? null
       const wantEffort = effort ?? rec?.effort ?? null
@@ -1284,7 +1291,7 @@ export function activateWith(deps: Deps) {
             source: 'panel',
             now: deps.now(),
             id: newId('j')
-          })
+          }, ref)
           if (entry.ok) await saveBotRecord(entry)
           outcomes.push({ name: `${name} · 모델`, ok: entry.ok, message: entry.message })
           if (!entry.ok) failed.push('model')
@@ -1313,7 +1320,7 @@ export function activateWith(deps: Deps) {
       const forgetLines = (forget ?? []).filter((l) => l.trim() !== '')
       const addLines = (add ?? []).map((l) => l.replace(/\r?\n/g, ' ').trim()).filter((l) => l !== '')
       if (forgetLines.length > 0 || addLines.length > 0) {
-        const out = await editMemory(name, home, ids, memoryHash, forgetLines, addLines)
+        const out = await editMemory(name, ref, home, ids, memoryHash, forgetLines, addLines)
         outcomes.push(out.outcome)
         if (!out.outcome.ok) failed.push('memory')
         if (out.changed) changedFiles.push('memory')
@@ -1330,7 +1337,7 @@ export function activateWith(deps: Deps) {
      * MEMORY.md 줄 지우기·더하기. 지우기는 Orca 명령(bot memory forget)으로만 한다(다른 방법으로 지운 줄은 Orca가 되살림).
      * 화면에 띄운 뒤 밖에서 바뀌었으면 아무것도 하지 않는다. 되돌리기는 하지 않고 기록만 남긴다
      */
-    const editMemory = async (name: string, home: string, ids: Set<string>, memoryHash: string | undefined, forgetLines: string[], addLines: string[]) => {
+    const editMemory = async (name: string, ref: string, home: string, ids: Set<string>, memoryHash: string | undefined, forgetLines: string[], addLines: string[]) => {
       const entry = baseSoulEntry('memory-edit', name, null)
       const file = join(home, 'MEMORY.md')
       const label = `${name} · MEMORY.md`
@@ -1346,7 +1353,7 @@ export function activateWith(deps: Deps) {
           throw new Error('화면에 띄운 뒤 MEMORY.md가 밖에서 바뀌어 저장하지 않았습니다. 새로 읽은 글을 띄웠습니다.')
         }
         for (const line of forgetLines) {
-          const r = (await deps.run(['bot', 'memory', 'forget', '--bot', name, '--fact', line], { purpose: 'memory' })) as { forgot?: boolean } | null
+          const r = (await deps.run(['bot', 'memory', 'forget', '--bot', ref, '--fact', line], { purpose: 'memory' })) as { forgot?: boolean } | null
           if (r?.forgot !== true) throw new Error(`이 줄을 지우지 못했습니다: ${line}`)
           done.push(`지움: ${line}`)
         }
@@ -1368,17 +1375,17 @@ export function activateWith(deps: Deps) {
     }
 
     orca.panels.handle('bot.tools.add', async ({ bot: name, source, name: toolName }) => {
-      await botByName(name)
+      const { ref } = await botByName(name)
       const src = source.trim()
       if (!src) throw new Error('더할 도구의 주소나 명령을 적어 주세요.')
-      const args = ['bot', 'tools', 'add', src, '--bot', name]
+      const args = ['bot', 'tools', 'add', src, '--bot', ref]
       if (toolName && toolName.trim()) args.push('--name', toolName.trim())
-      return simpleBotWrite('tool-add', name, `${name} · 도구`, args, 'tools', `도구를 더했습니다: ${toolName?.trim() || src}`)
+      return simpleBotWrite('tool-add', name, `${name} · 도구`, args, 'tools', `도구를 더했습니다: ${toolName?.trim() || cleanDetail(src)}`)
     })
 
     orca.panels.handle('bot.tools.rm', async ({ bot: name, name: toolName }) => {
-      await botByName(name)
-      return simpleBotWrite('tool-rm', name, `${name} · 도구`, ['bot', 'tools', 'rm', toolName, '--bot', name], 'tools', `도구를 뺐습니다: ${toolName}`)
+      const { ref } = await botByName(name)
+      return simpleBotWrite('tool-rm', name, `${name} · 도구`, ['bot', 'tools', 'rm', toolName, '--bot', ref], 'tools', `도구를 뺐습니다: ${toolName}`)
     })
 
     /** Orca 명령 하나로 끝나는 봇 설정 쓰기. 되돌리기 없이 기록만 남김 */
@@ -1408,7 +1415,7 @@ export function activateWith(deps: Deps) {
       if (!name) throw new Error('새 봇 이름을 적어 주세요.')
       if (name === form.source) throw new Error('고른 봇과 다른 이름이어야 합니다.')
       const bots = await readBots()
-      const target = bots.find((b) => b.name === name)
+      const target = localBot(bots, name)
       if (!target) throw new Error(`「${name}」 봇이 아직 없습니다. Orca에서 이 이름으로 봇을 먼저 만든 뒤 다시 누르세요.`)
       const { home: srcHome } = await botHome(form.source)
       const { home } = await botHome(name)
@@ -1504,10 +1511,24 @@ export function activateWith(deps: Deps) {
       protectedPaths: s.protectedPaths
     })
 
-    /** 이 컴퓨터의 사무실을 백업 묶음으로 모음. 읽기만 함 */
-    const collectOffice = async (): Promise<{ bundle: Bundle; stats: Omit<ExportPlan, 'id' | 'dir' | 'createdAt'> }> => {
+    /** 봇 id → 그 봇의 도구. 읽지 못한 봇은 뺌 */
+    const readBotTools = async (bots: RawBot[], all: RawBot[]) => {
+      const tools = new Map<string, RawMcp[]>()
+      for (const bot of bots) {
+        try {
+          tools.set(bot.id, ((await deps.run(['bot', 'tools', '--bot', botRef(all, bot.name)])) as { own?: RawMcp[] }).own ?? [])
+        } catch {}
+      }
+      return tools
+    }
+
+    /**
+     * 이 컴퓨터의 사무실(이 컴퓨터 봇만)을 백업 묶음으로 모음. 읽기만 함.
+     * raw면 비밀값을 빼지 않음: 이 컴퓨터에만 두는 복구 지점에만 씀
+     */
+    const collectOffice = async ({ raw = false } = {}): Promise<{ bundle: Bundle; stats: Omit<ExportPlan, 'id' | 'dir' | 'createdAt'> }> => {
       const s = await settings()
-      const [bots, recs, autos, ps, repos, plugins, mcp, google, orcaV] = await Promise.all([
+      const [allBots, recs, autos, ps, repos, plugins, mcp, google, orcaV] = await Promise.all([
         readBots(),
         records(),
         deps.run(['automations', 'list']) as Promise<{ automations: RawFullAutomation[] }>,
@@ -1522,16 +1543,14 @@ export function activateWith(deps: Deps) {
       const removed: Record<string, number> = {}
       const skipped: string[] = []
       const botFiles = new Map<string, { folder: string; files: string[] }>()
-      const used = new Set<string>()
-      const botTools = new Map<string, RawMcp[]>()
-      for (const bot of bots) {
-        let folder = safeFolderName(bot.name)
-        for (let n = 2; used.has(folder.toLowerCase()); n++) folder = `${safeFolderName(bot.name)}-${n}`
-        used.add(folder.toLowerCase())
+      const bots = allBots.filter(isLocalBot)
+      const folders = botFolders(bots.map((b) => b.name))
+      for (const [i, bot] of bots.entries()) {
+        const folder = folders[i]
         const home = await deps.soul.home(bot.id)
         const names: string[] = []
         if (home) {
-          const got = await collectBot(fs, home)
+          const got = await collectBot(fs, home, raw)
           for (const [rel, data] of got.files) {
             files.set(`bots/${folder}/${rel}`, data)
             names.push(rel)
@@ -1539,20 +1558,22 @@ export function activateWith(deps: Deps) {
           for (const [rel, n] of Object.entries(got.removed)) removed[`bots/${folder}/${rel}`] = n
           skipped.push(...got.skipped.map((x) => `bots/${folder}/${x}`))
         }
-        botFiles.set(bot.name, { folder, files: names })
-        try {
-          botTools.set(bot.name, ((await deps.run(['bot', 'tools', '--bot', bot.name])) as { own?: RawMcp[] }).own ?? [])
-        } catch {}
+        botFiles.set(bot.id, { folder, files: names })
       }
+      const botTools = await readBotTools(bots, allBots)
       // 지침 문안·조직 정책(guides.json). 컴퓨터마다 경로가 달라 백업 안에서는 settings/guides.json에 둠
       const guides = await fs.read(join(await dataDir(), PROFILE_NAME))
-      if (guides) files.set(GUIDES_REL, guides)
+      if (guides) {
+        const clean = raw ? null : cleanJson(toText(guides))
+        files.set(GUIDES_REL, clean?.removed ? toBytes(clean.text) : guides)
+        if (clean?.removed) removed[GUIDES_REL] = clean.removed
+      }
       const remotes = new Map<string, string | null>()
       for (const r of repos.repos ?? []) {
         const config = await fs.read(join(r.path, '.git', 'config'))
         remotes.set(r.path, config ? remoteOf(toText(config)) : null)
       }
-      const { office, removed: promptRemoved } = buildOffice({
+      const { office, removed: officeRemoved } = buildOffice({
         home: deps.home,
         settings: backupSettings(s),
         guides: buildGuides(s),
@@ -1560,16 +1581,18 @@ export function activateWith(deps: Deps) {
         bots,
         records: recs,
         botFiles,
-        automations: autos.automations ?? [],
+        automations: localAutomations(autos.automations ?? [], allBots),
         workspaces: ps.worktrees ?? [],
         repos: repos.repos ?? [],
         remotes,
         plugins: plugins.plugins ?? [],
         mcp: mcp.servers ?? [],
         botTools,
-        google
+        google,
+        raw
       })
-      if (promptRemoved > 0) removed['office.json'] = promptRemoved
+      // 원본 그대로인 복구 지점에서 뺀 것은 되돌리는 데 쓰지 않는 도구의 값뿐이라 세지 않음
+      if (!raw) Object.assign(removed, officeRemoved)
       const at = deps.now()
       const bundle = makeBundle(backupFolderName(deps.backup.hostname, at), office, files, {
         hom: HOM_VERSION,
@@ -1578,7 +1601,8 @@ export function activateWith(deps: Deps) {
         os: deps.backup.platform,
         at,
         removed,
-        skipped
+        skipped,
+        raw
       })
       let bytes = 0
       for (const data of bundle.files.values()) bytes += data.length
@@ -1657,7 +1681,7 @@ export function activateWith(deps: Deps) {
         entry.target.path = file
         entry.change = { kind: 'export', dir: file, files: bundle.files.size + 1, removed: bundle.manifest.filtered.lines }
         entry.ok = true
-        entry.message = `내보냈습니다: ${file}${bundle.manifest.filtered.lines > 0 ? ` (비밀값처럼 보인 ${bundle.manifest.filtered.lines}줄 뺌)` : ''}`
+        entry.message = `내보냈습니다: ${file}${bundle.manifest.filtered.lines > 0 ? ` (비밀값처럼 보인 ${bundle.manifest.filtered.lines}곳 뺌)` : ''}`
       } catch (error) {
         entry.message = error instanceof Error ? error.message : String(error)
       }
@@ -1688,7 +1712,7 @@ export function activateWith(deps: Deps) {
 
     const localState = async (): Promise<LocalState> => {
       const s = await settings()
-      const [bots, recs, autos, repos, plugins, mcp, google] = await Promise.all([
+      const [allBots, recs, autos, repos, plugins, mcp, google] = await Promise.all([
         readBots(),
         records(),
         deps.run(['automations', 'list']) as Promise<{ automations: RawFullAutomation[] }>,
@@ -1698,13 +1722,10 @@ export function activateWith(deps: Deps) {
         (deps.run(['google', 'status']) as Promise<RawGoogle>).catch(() => null)
       ])
       const botHomes = new Map<string, string | null>()
-      const botTools = new Map<string, RawMcp[]>()
-      for (const b of bots) {
-        botHomes.set(b.name, await deps.soul.home(b.id))
-        try {
-          botTools.set(b.name, ((await deps.run(['bot', 'tools', '--bot', b.name])) as { own?: RawMcp[] }).own ?? [])
-        } catch {}
-      }
+      // 0.9.0 복구 대상은 이 컴퓨터의 봇만
+      const bots = allBots.filter(isLocalBot)
+      for (const b of bots) botHomes.set(b.id, await deps.soul.home(b.id))
+      const botTools = await readBotTools(bots, allBots)
       const { office } = buildOffice({
         home: deps.home,
         settings: backupSettings(s),
@@ -1726,11 +1747,10 @@ export function activateWith(deps: Deps) {
         home: deps.home,
         platform: deps.backup.platform,
         settings: backupSettings(s),
-        // 0.9.0 복구 대상은 이 컴퓨터의 봇만(bot list에는 연결된 컴퓨터의 봇도 server와 함께 나옴)
-        bots: bots.filter((b) => !b.server),
+        bots,
         records: recs,
         botHomes,
-        automations: autos.automations ?? [],
+        automations: localAutomations(autos.automations ?? [], allBots),
         repos: repos.repos ?? [],
         plugins: plugins.plugins ?? [],
         tools: office.tools,
@@ -1763,7 +1783,9 @@ export function activateWith(deps: Deps) {
     orca.panels.handle('backup.inspect', async ({ path }) => {
       const dir = checkDir(path.trim())
       const bundle = await readBundle(fs, dir)
-      const versions = versionNotes(bundle.manifest, { hom: HOM_VERSION, orca: await orcaVersion() })
+      const named = splitSameNames(bundle.office.bots, bundle.files.keys())
+      bundle.office.bots = named.bots
+      const versions = [...versionNotes(bundle.manifest, { hom: HOM_VERSION, orca: await orcaVersion() }), ...named.notes]
       const [local, all] = await Promise.all([localState(), readBots()])
       // 0.9.0 봇은 이름으로 바로 짝짓지 않음. 추천 대상을 미리 골라 두고 주인이 확인해야 적용함
       const choices = defaultChoices(bundle.office.bots.map((b) => b.name), local.bots.map((b) => b.name))
@@ -1776,7 +1798,8 @@ export function activateWith(deps: Deps) {
           versions,
           problems: bundle.problems,
           extra: bundle.extra,
-          removed: bundle.manifest.filtered?.lines ?? 0
+          removed: bundle.manifest.filtered?.lines ?? 0,
+          removedByFile: bundle.manifest.filtered?.byFile ?? {}
         },
         bundle,
         local,
@@ -1796,15 +1819,29 @@ export function activateWith(deps: Deps) {
       return restorePlan({ ...base, id: newId('r') }, saved.bundle, local, all.map((b) => b.name), choices, true)
     })
 
+    /** 다른 컴퓨터로 함께 올라가는 폴더(설정한 백업 폴더, 잘 알려진 동기화 폴더) 안인지. 링크를 따라간 실제 경로로 봄 */
+    const isShared = async (dir: string) => {
+      const real = async (path: string) => pathKey((await fs.real(path)) ?? path, deps.home)
+      const here = await real(dir)
+      if (/\/(?:dropbox|onedrive|google ?drive|cloudstorage|mobile documents|icloud ?drive)(?:[ (-][^/]*)?(?:\/|$)/.test(here)) return true
+      const { backupDir } = await settings()
+      return backupDir !== '' && within(here, await real(checkDir(backupDir)))
+    }
+
     /** 고른 항목 적용. 적용 직전 이 컴퓨터 상태를 복구 지점(가져오기로 다시 읽는 백업 모양)으로 남김 */
     async function applyPlanned(planned: Planned[], title: string, action: 'restore' | 'bot-copy', target: string, backupDir: string): Promise<Outcome[]> {
       const at = deps.now()
-      const pointDir = join(await dataDir(), 'restore-points', `${computerName(deps.backup.hostname)}-${stamp(at)}-${newId('p')}`)
+      const points = join(await dataDir(), 'restore-points')
+      const pointDir = join(points, `${computerName(deps.backup.hostname)}-${stamp(at)}-${newId('p')}`)
       const outcomes: Outcome[] = []
       let pointBundle = ''
+      let shared = false
       try {
-        // 복구 지점: 지금 이 컴퓨터의 사무실(가져오기로 다시 읽을 수 있는 백업 모양). pointDir 아래 백업 폴더 하나로 씀
-        const { bundle } = await collectOffice()
+        // 복구 지점: 지금 이 컴퓨터의 사무실(가져오기로 다시 읽을 수 있는 백업 모양). pointDir 아래 백업 폴더 하나로 씀.
+        // 원본 그대로 되돌리려고 비밀값을 빼지 않으므로 본인만 읽는 폴더에 둠. 함께 쓰는 폴더 안이면 백업처럼 뺌
+        await fs.lock(points)
+        shared = await isShared(points)
+        const { bundle } = await collectOffice({ raw: !shared })
         pointBundle = await writeBundle(fs, pointDir, bundle)
       } catch (error) {
         return [{ name: title, ok: false, message: `복구 지점을 만들지 못해 아무것도 바꾸지 않았습니다: ${error instanceof Error ? error.message : String(error)}` }]
@@ -1820,6 +1857,7 @@ export function activateWith(deps: Deps) {
         botIds: new Set(bots.map((b) => b.id)),
         pointDir,
         guidesPath: join(await dataDir(), PROFILE_NAME),
+        botRef: (name: string) => botRef(bots, name),
         setSetting: (key: string, value: SettingValue) => orca.settings.set(key, value),
         knownRepoIds: new Set((repos ?? []).map((r) => r.id)),
         botRecord: (bot: string) => {
@@ -1841,7 +1879,8 @@ export function activateWith(deps: Deps) {
       }
       await fs.write(join(pointDir, 'steps.json'), toBytes(JSON.stringify(steps, null, 2) + '\n'))
       // 0.9.2 변경 기록이 없어져, 되돌리는 방법(복구 지점 가져오기)을 결과 줄로 알림
-      if (steps.length > 0) outcomes.push({ name: '복구 지점', ok: true, message: `되돌리려면 백업 탭 「가져오기」에서 이 폴더를 고릅니다: ${pointBundle}` })
+      const secret = shared ? '복구 지점이 백업·동기화 폴더 안에 있어 비밀값처럼 보이는 줄은 뺐습니다. ' : '복구 지점에는 비밀값도 원본 그대로 있으니 공유 폴더로 옮기지 마세요. '
+      if (steps.length > 0) outcomes.push({ name: '복구 지점', ok: true, message: `${secret}되돌리려면 백업 탭 「가져오기」에서 이 폴더를 고릅니다: ${pointBundle}` })
       orca.log(`${title}(${action}, ${target}, ${backupDir}): ${outcomes.length}줄. 복구 지점 ${pointDir}`)
       return outcomes
     }
