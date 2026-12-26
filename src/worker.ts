@@ -51,7 +51,7 @@ const FILES: Files = {
   read: (path) => readFile(path, 'utf8')
 }
 /** 「도움말」이 여는 사용법 페이지 */
-const HELP_PAGE = 'https://orcaboard.hossam.kr/manual.html'
+const HELP_PAGE = 'https://hossam.kr/apps/hossam-orcaboard/manual.html'
 const BOTS_DIR = join(homedir(), '.orca', 'bots')
 /** 이 컴퓨터 봇의 그림이 바뀌었는지 보는 간격(0.9.2). bot.json과 사진의 수정 시각·크기만 보고, 바뀐 봇만 바로 남긴다 */
 const CHANGE_MS = 20_000
