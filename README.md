@@ -4,7 +4,7 @@ Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 �
 
 플러그인은 GitHub 릴리스를 보고 새 버전을 알리며, 「업데이트 확인」을 누르면 설치합니다. 스스로 설치하는 자동 업데이트는 기본 꺼짐입니다.
 
-개인이 만든 커뮤니티 플러그인이며 Orca의 공식 플러그인이 아닙니다. 소개 페이지는 <https://orcaboard.hossam.kr>, 설치부터 그림을 보며 따라 하는 사용법은 <https://orcaboard.hossam.kr/manual.html>에 있습니다.
+개인이 만든 커뮤니티 플러그인이며 Orca의 공식 플러그인이 아닙니다. 소개 페이지는 <https://hossam.kr/apps/hossam-orcaboard/>, 설치부터 그림을 보며 따라 하는 사용법은 <https://hossam.kr/apps/hossam-orcaboard/manual.html>에 있습니다.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/main-dark.webp">
@@ -42,7 +42,7 @@ Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 �
 
 ### 도움말
 
-이름·버전 줄 바로 아래 「도움말」을 누르면 [그림으로 보는 사용법](https://orcaboard.hossam.kr/manual.html)이 시스템 기본 브라우저에 열립니다(0.9.45). 어느 탭에서나 누를 수 있습니다.
+이름·버전 줄 바로 아래 「도움말」을 누르면 [그림으로 보는 사용법](https://hossam.kr/apps/hossam-orcaboard/manual.html)이 시스템 기본 브라우저에 열립니다(0.9.45). 어느 탭에서나 누를 수 있습니다.
 
 ### 불편한 점 보내기
 
@@ -481,7 +481,7 @@ Orca 설정의 「플러그인」에서 Hossam OrcaBoard를 고르면 아래 값
 
 ## 설치
 
-처음이면 [그림으로 보는 사용법](https://orcaboard.hossam.kr/manual.html)을 따라 합니다.
+처음이면 [그림으로 보는 사용법](https://hossam.kr/apps/hossam-orcaboard/manual.html)을 따라 합니다.
 
 Orca 1.4.300 이상이 필요합니다. Orca 1.4.317 이상에서는 0.9.38 이상을 씁니다. 0.9.37 이하는 「작업을 읽지 못했습니다. (Unknown command: …)」가 나올 수 있습니다.
 
