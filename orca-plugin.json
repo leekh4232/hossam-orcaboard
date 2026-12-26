@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "hossam-orcaboard",
   "name": "Hossam OrcaBoard",
-  "version": "0.9.49",
+  "version": "0.9.50",
   "description": "이 컴퓨터와 연결된 컴퓨터의 모든 봇 작업을 한 화면에서 봅니다. 진행률, 예상 종료 시각, 내 답을 기다리는 일, 오늘 끝낸 작업을 보여 주고, 「대시보드」로 작업의 시간축과 워커 사용량을, 「흐름 보기」로 남은 작업의 선후관계를 봅니다. 「AI 사용량」 탭에서는 연결된 컴퓨터의 모든 AI 계정의 남은 사용량과 쓰는 컴퓨터를 보고 계정을 바꿉니다. 사무실 관리 탭(조직·프로젝트·워커·백업·복원)에서는 봇 모델·강도·지침·SOUL.md·MEMORY.md를 바꾸고, 프로젝트 숨김·등록 해제(파일은 그대로), 끝난 워커 정리, 사무실 백업과 복원을 합니다. AI를 부르지 않습니다.",
   "author": { "name": "이광호", "url": "https://github.com/leekh4232" },
   "repository": "https://github.com/leekh4232/hossam-orcaboard",

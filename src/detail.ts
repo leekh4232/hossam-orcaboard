@@ -211,6 +211,8 @@ type Shown = {
     } | null
   } | null
   terminalResource?: { releaseState?: string | null } | null
+  /** worker-list의 liveness와 같은 값. 옛 Orca는 주지 않는다 */
+  projection?: { liveness?: { verdict?: string } | null } | null
 }
 
 type Task = { id: string; task_title: string | null; result: string | null }
@@ -221,9 +223,15 @@ function utc(value: string | null): number | null {
   return Number.isNaN(at) ? null : at
 }
 
-function outcomeOf(state: string | undefined, ended: boolean): Outcome {
+/**
+ * 결과를 남기지 못하고 꺼진 워커(start_unknown 등)는 completedAt이 끝내 비어 있어 liveness로 가린다.
+ * 쉬고 있는 대화형 워커는 live다. 시작하는 중에는 아직 붙은 프로세스가 없을 수 있어 liveness를 보지 않는다.
+ */
+function outcomeOf(shown: Shown | null): Outcome {
+  const state = shown?.worker?.state
   if (state === 'failed' || state === 'succeeded') return state
-  return ended || state === 'stopped' || state === 'abandoned' ? 'stopped' : 'running'
+  const exited = state !== 'starting' && shown?.projection?.liveness?.verdict === 'exited'
+  return exited || shown?.dispatch.completedAt || state === 'stopped' || state === 'abandoned' ? 'stopped' : 'running'
 }
 
 export function createWorkerReader(runOrca: RunOrca) {
@@ -310,7 +318,7 @@ export function createWorkerReader(runOrca: RunOrca) {
         shared: (owners.get(id)?.size ?? 0) > 1,
         startedAt: utc(dispatch?.createdAt ?? null),
         endedAt,
-        outcome: outcomeOf(worker?.state, endedAt !== null),
+        outcome: outcomeOf(shown),
         report
       }
     })

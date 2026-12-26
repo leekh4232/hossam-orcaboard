@@ -17,7 +17,8 @@ import {
   ticks,
   timeScale,
   tokenText,
-  verdict
+  verdict,
+  workerEnd
 } from './format.js'
 /** @typedef {import('../src/protocol').TaskDetail} TaskDetail */
 /** @typedef {import('../src/protocol').Spending} Spending */
@@ -236,14 +237,17 @@ function drawChart(data) {
     rows.append(row(el('span', 'muted', name), [...marks, label]))
   })
 
-  const total = workers.reduce((sum, { from, to }) => sum + (to ?? readAt) - from, 0) / 60_000
+  const total = workers.reduce((sum, worker) => sum + workerEnd(worker, readAt) - worker.from, 0) / 60_000
   lanes(workers).forEach((lane, at) => {
     const name = el('span', '', '워커 ', el('span', 'muted', `${workers.length}번 맡김, 모두 ${duration(total)}`))
-    const marks = lane.map(({ id: worker, title, from, to, outcome }) => {
+    const marks = lane.map((run) => {
+      const { id: worker, title, from, to, outcome } = run
+      const end = workerEnd(run, readAt)
       const fill = { failed: 'failed', stopped: 'stopped', succeeded: 'work', running: 'work' }[outcome]
-      const text = `${title}: ${clock(from)}~${to === null ? '' : clock(to)}, ${duration(((to ?? readAt) - from) / 60_000)}, ${outcomeText(outcome)}`
+      const took = to === null && outcome !== 'running' ? '끝난 시각 모름' : duration((end - from) / 60_000)
+      const text = `${title}: ${clock(from)}~${to === null ? '' : clock(to)}, ${took}, ${outcomeText(outcome)}`
       const focused = worker === focusWorker
-      return bar(`worker fill-${fill}${focused ? ' focus' : ''}`, from, to ?? readAt, focused ? `${text} (카드에서 고른 워커)` : text, to ?? from)
+      return bar(`worker fill-${fill}${focused ? ' focus' : ''}`, from, end, focused ? `${text} (카드에서 고른 워커)` : text, to ?? from)
     })
     rows.append(row(at ? '' : name, marks, at ? 'packed' : 'slim gap'))
   })

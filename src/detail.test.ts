@@ -200,6 +200,24 @@ test('찾지 못한 워커는 빼지 않고 모르는 채로 남긴다', async (
   assert.deepEqual([runs[0].title, runs[0].startedAt], ['지워진 일', null])
 })
 
+test('결과를 남기지 못하고 꺼진 워커는 멈춤, 시작 중이거나 쉬거나 확인할 수 없는 워커는 작업 중으로 본다', async () => {
+  const { run } = fakeWorkers()
+  const outcome = async (state: string, verdict?: string) => {
+    const read = createWorkerReader(async (args) => {
+      const answer = (await run(args)) as { worker: object }
+      return args.includes('--dispatch')
+        ? { ...answer, worker: { ...answer.worker, state }, projection: verdict && { liveness: { verdict } } }
+        : answer
+    })
+    return (await read('u1', [link('ctx_3')], new Map(), [], true)).runs.map((one) => [one.outcome, one.endedAt])[0]
+  }
+  for (const state of ['start_unknown', 'stop_unknown', 'stopping', 'ready']) {
+    assert.deepEqual(await outcome(state, 'exited'), ['stopped', null], state)
+    for (const verdict of ['live', 'unverifiable', undefined]) assert.deepEqual(await outcome(state, verdict), ['running', null], `${state} ${verdict}`)
+  }
+  assert.deepEqual(await outcome('starting', 'exited'), ['running', null])
+})
+
 test('상자와 팝업은 같은 시각에 계산한 같은 값을 쓴다', async () => {
   const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
   const item = {

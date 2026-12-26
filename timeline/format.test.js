@@ -1,6 +1,6 @@
 // @ts-check
 import { assert, test } from 'orca/testing'
-import { costParts, dollars, forecast, groupAt, groups, lanes, modelText, spendingNotes, ticks, timeScale, tokenText, verdict, workingCount } from './format.js'
+import { costParts, dollars, forecast, groupAt, groups, lanes, modelText, spendingNotes, ticks, timeScale, tokenText, verdict, workerEnd, workingCount } from './format.js'
 
 const MIN = 60_000
 const T0 = new Date(2026, 11, 14, 9, 0).getTime()
@@ -70,6 +70,15 @@ test('겹치는 워커만 다른 줄에 놓는다', () => {
   /** @type {any[]} */
   const workers = [[0, 5], [5, 9], [7, null]].map(([from, to]) => ({ from, to }))
   assert.deepEqual(lanes(workers).map((row) => row.length), [2, 1])
+})
+
+test('끝난 시각을 모르는 워커의 막대는 지금까지 자라지 않는다', () => {
+  /** @type {any[]} */
+  const [lost, busy] = ['stopped', 'running'].map((outcome) => ({ from: at(1), to: null, outcome }))
+  assert.deepEqual([workerEnd(lost, at(9)), workerEnd(busy, at(9))], [at(1), at(9)])
+  assert.deepEqual(lanes([lost, { ...busy, from: at(2) }]).map((row) => row.length), [2])
+  const timeline = [T0, at(500)].map((time) => ({ kind: 'comment', at: time, title: '', text: null, by: '봇' }))
+  assert.equal(timeScale(detail({ readAt: at(510), spans: [], timeline, workers: [lost] }), at(510)).folds.length, 1)
 })
 
 test('1분 안의 기록을 묶고 중요한 것을 앞에 세운다', () => {

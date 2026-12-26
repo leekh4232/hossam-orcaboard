@@ -1631,9 +1631,9 @@ test('워커 정리: 답을 기다리는 에이전트가 있으면 두고, 봇�
   const space = (name: string, more: object) => ({ worktreeId: at(name), repoId: 'r-old', path: `/home/me/orca/old-notes/${name}`, displayName: name, workspaceStatus: 'in-review', status: 'inactive', ...more })
   const answers = {
     ...CLI_ANSWERS,
-    'orchestration worker-list': { workers: ['w1', 'w2', 'w3', 'w4'].map(worker) },
+    'orchestration worker-list': { workers: [...['w1', 'w2', 'w3', 'w4'].map(worker), { ...worker('w5'), state: 'start_unknown' }, { ...worker('w6'), state: 'starting' }] },
     'worktree ps': {
-      worktrees: [space('w1', { status: 'permission' }), space('w2', { bot: '개발팀장' }), space('w3', { bot: '개발팀장', botHome: true }), space('w4', { bot: '개발팀장', path: '/home/me/.orca/bots/bot-1' })]
+      worktrees: [space('w1', { status: 'permission' }), space('w2', { bot: '개발팀장' }), space('w3', { bot: '개발팀장', botHome: true }), space('w4', { bot: '개발팀장', path: '/home/me/.orca/bots/bot-1' }), space('w5', {}), space('w6', {})]
     }
   }
   const { worker: app, calls } = await start([], answers)
@@ -1642,7 +1642,9 @@ test('워커 정리: 답을 기다리는 에이전트가 있으면 두고, 봇�
     ['w1', false, '답을 기다리는 에이전트'],
     ['w2', true, ''],
     ['w3', false, '봇 홈'],
-    ['w4', false, '봇 홈']
+    ['w4', false, '봇 홈'],
+    ['w5', false, '결과를 남기지 못하고 끝난 워커'],
+    ['w6', false, '일하는 워커']
   ])
   // 정하지 않으면 Orca가 200줄까지만 준다
   assert.deepEqual(calls.find((c) => c[1] === 'ps')?.slice(2, 4), ['--limit', '10000'])

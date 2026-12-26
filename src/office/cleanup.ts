@@ -50,7 +50,9 @@ export function buildCleanupRows(workers: RawWorkerRow[], workspaces: RawWorkspa
     if (!ws) continue
     if (ws.workspaceStatus === DONE_STATUS && list.every((w) => w.terminalState === 'released' || !w.terminalState)) continue
     const reasons: string[] = []
-    if (list.some((w) => w.liveness === 'live' || !SETTLED.has(w.state ?? ''))) reasons.push('일하는 워커')
+    const unsettled = list.filter((w) => w.liveness === 'live' || !SETTLED.has(w.state ?? ''))
+    if (unsettled.some((w) => w.liveness !== 'exited' || w.state === 'starting')) reasons.push('일하는 워커')
+    else if (unsettled.length) reasons.push('결과를 남기지 못하고 끝난 워커')
     if (ws.status === 'working') reasons.push('일하는 에이전트')
     if (ws.status === 'permission') reasons.push('답을 기다리는 에이전트')
     if (ws.isMainWorktree) reasons.push('주 워크스페이스')

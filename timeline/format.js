@@ -42,6 +42,12 @@ export function forecast({ readAt, task, spans, left }) {
 }
 
 /**
+ * 워커 막대의 끝. 도는 중이면 now, 끝난 시각을 모르면 시작한 때
+ * @param {TaskDetail['workers'][number]} worker @param {number} now
+ */
+export const workerEnd = ({ from, to, outcome }, now) => to ?? (outcome === 'running' ? now : from)
+
+/**
  * 가로 시간축. 한 시간 넘게 기록도 일하는 워커도 없는 구간은 접어서 나머지 막대가 보이게 한다.
  * 끝난 작업은 끝난 뒤에 달린 댓글과 그때 끝난 워커까지 보인다.
  * @param {TaskDetail} detail @param {number} end 축의 끝
@@ -57,7 +63,7 @@ export function timeScale(detail, end) {
   const after = detail.closedAt ? [...timeline.map(({ at }) => at), ...workers.map(({ to }) => to ?? 0)] : []
   const last = Math.max(end, start + MINUTE, ...after)
   const busy = [
-    ...workers.map(({ from, to }) => [from, to ?? readAt]),
+    ...workers.map((worker) => [worker.from, workerEnd(worker, readAt)]),
     ...[...timeline.map(({ at }) => at), ...waits.flatMap(({ from, to }) => [from, to ?? readAt])].map(
       (at) => [at, at]
     ),
@@ -128,7 +134,7 @@ export function lanes(workers) {
   /** @type {TaskDetail['workers'][]} */
   const rows = []
   for (const worker of workers) {
-    const row = rows.find((list) => (list[list.length - 1].to ?? Infinity) <= worker.from)
+    const row = rows.find((list) => workerEnd(list[list.length - 1], Infinity) <= worker.from)
     if (row) row.push(worker)
     else rows.push([worker])
   }

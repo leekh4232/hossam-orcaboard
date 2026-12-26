@@ -312,7 +312,7 @@ export type TaskDetail = {
   spans: (Span & { minutes: number })[]
   /** 아직 시작하지 않은 단계 */
   left: { name: string; estimate: number | null }[]
-  /** id는 dispatch id. 카드의 워커 줄에서 대시보드를 열면 그 막대를 강조한다 */
+  /** id는 dispatch id. 카드의 워커 줄에서 대시보드를 열면 그 막대를 강조한다. 도는 중이 아닌데 to가 null이면 끝난 시각을 모른다 */
   workers: { id: string; title: string; from: number; to: number | null; outcome: Outcome }[]
   issues: Issue[]
   timeline: Entry[]
