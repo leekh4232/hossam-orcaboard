@@ -342,6 +342,8 @@ export type Spending = {
   missing: { title: string; reason: string }[]
   /** 하위 에이전트 일부를 어느 일에 썼는지 몰라 덜 센 워커 수 */
   partial: number
+  /** 읽지 못한 기록 폴더와 파일 수. 이 일의 것인지는 알 수 없다 */
+  unread: number
   /** 다른 작업에도 연결된 워커 수 */
   shared: number
   models: ModelUsage[]

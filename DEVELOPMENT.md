@@ -116,7 +116,7 @@
 
 - 이 컴퓨터의 Claude Code 대화 기록(`~/.claude/projects`)에서 워커가 쓴 토큰을 셈. 꺼내는 것은 사용량 숫자, 모델 이름, 연결에 필요한 id뿐이고 대화 본문은 화면으로 보내거나 저장하지 않음
 - 워커의 작업 지시에 적힌 Orca 세션 id와 dispatch id로 어느 작업의 것인지 찾음. 응답 id로 한 번만 세고, 하위 에이전트도 넣음
-- 요금은 [Anthropic 공식 요금표](https://platform.claude.com/docs/en/about-claude/pricing)를 2026-12-14에 확인해 `src/spending.ts`에 적은 단가로 환산한 추정치이며 실제 청구액이 아님. 요금이 바뀌면 이 파일의 단가와 확인한 날을 함께 고침
+- 요금은 [Anthropic 공식 요금표](https://platform.claude.com/docs/en/about-claude/pricing)를 2026-12-26에 확인해 `src/spending.ts`에 적은 단가로 환산한 추정치이며 실제 청구액이 아님. 요금이 바뀌면 이 파일의 단가와 확인한 날을 함께 고침
 - 다른 컴퓨터의 워커, Claude가 아닌 워커, 기록을 찾지 못한 워커, 요금을 모르는 모델은 0으로 세지 않고 합계에서 빠졌다고 알림
 - 봇이 대화에서 쓴 양은 작업별로 나눌 수 없어 넣지 않음. 제목 짓기 같은 Claude Code의 보조 호출은 기록에 남지 않아 빠짐
 

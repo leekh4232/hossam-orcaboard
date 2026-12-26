@@ -3,6 +3,15 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+/**
+ * 제한 시간을 넘겨 끊은 명령. 쓰기 명령이면 이미 적용됐을 수 있으므로 실패로 단정하지 않는다
+ */
+export class OrcaTimeout extends Error {
+  constructor() {
+    super('Orca가 제시간에 답하지 않아 끝났는지 확인하지 못했습니다.')
+  }
+}
+
 export type RunOrca = (args: string[], signal?: AbortSignal) => Promise<unknown>
 
 // 실행 파일에서 위로 올라가며 같은 앱의 CLI를 찾는다.
@@ -63,29 +72,39 @@ export function nodeCommand(): string {
   return existsSync(app) ? app : 'node'
 }
 
+/** execFile의 오류. killed는 제한 시간을 넘겨 끊었을 때 참이다 */
+type Failure = Error & { code?: number | string | null; killed?: boolean }
+
+/** 종료 코드로 끝난 명령의 error.message에는 명령과 인자(보낸 글) 전체가 들어 있어 쓰지 않는다 */
+function failureOf(error: Failure | null): string {
+  if (error && typeof error.code !== 'number') return error.message
+  return `Orca 명령이 답 없이 끝났습니다(종료 코드 ${error?.code ?? 0}).`
+}
+
 export const runOrca: RunOrca = (args, signal) => runWith(orcaCommand(), args, signal)
 
 /** 실행 파일과 앞 인자를 정해 CLI를 실행한다. 인자는 셸을 거치지 않고 그대로 넘어간다(시험은 가짜 CLI로 이것을 확인) */
-export function runWith({ file, prefix, env }: OrcaCommand, args: string[], signal?: AbortSignal): Promise<unknown> {
+export function runWith({ file, prefix, env }: OrcaCommand, args: string[], signal?: AbortSignal, timeout = 15_000): Promise<unknown> {
   return new Promise((resolve, reject) => {
     execFile(
       file,
       [...prefix, ...args, '--json'],
       {
         env,
-        timeout: 15_000,
+        timeout,
         maxBuffer: 32 * 1024 * 1024,
         windowsHide: true,
         signal
       },
-      (error, stdout, stderr) => {
+      (error: Failure | null, stdout, stderr) => {
         // 실패해도 stdout에 까닭이 JSON으로 온다.
         let answer: { ok?: boolean; result?: unknown; error?: { message?: string } } | null = null
         try {
           answer = JSON.parse(stdout)
         } catch {}
         if (answer?.ok) resolve(answer.result)
-        else reject(new Error(answer?.error?.message ?? (stderr.trim() || error?.message || 'orca')))
+        else if (error?.killed) reject(new OrcaTimeout())
+        else reject(new Error(answer?.error?.message ?? (stderr.trim() || failureOf(error))))
       }
     )
   })

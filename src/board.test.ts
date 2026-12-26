@@ -1,4 +1,5 @@
 import { assert, test } from 'orca/testing'
+import { applyMarks } from './answered'
 import { askKeyOf, chatWorkTitle, createBoardReader, readAllEvents, openChat, openRemoteItem, openWorker, runnerOf, weekStart, writtenAfter, writtenProjects, type Opening, type Remote, type Talking } from './board'
 import { openCommand } from './cli'
 import type { Replying } from './reply'
@@ -1083,4 +1084,15 @@ test('읽기가 도중에 끊겨도 이미 읽은 항목의 기록은 다음 읽
   await read(NOW)
   assert.equal(shown.length, 3)
   assert.equal(new Set(shown).size, 3)
+})
+
+test('기록 읽기 시간이 다해 질문 열쇠를 모르는 작업은 「답했음」 표시를 지우지 않는다', async () => {
+  const { run } = fakeOrca({ open: [item(2, 'needs_you', { question: { eventId: 'e2', text: '긴 설명' } })] })
+  const known = (await createBoardReader(run)(NOW)).open[0]
+  assert.ok(known.askKey)
+  const board = await createBoardReader(run, undefined, undefined, undefined, undefined, undefined, 0)(NOW)
+  assert.equal(board.open[0].askKey, null)
+  const marked = applyMarks(board, { [known.id]: known.askKey })
+  assert.equal(marked.changed, false)
+  assert.equal(marked.board.open[0].answered, true)
 })

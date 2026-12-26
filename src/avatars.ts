@@ -14,6 +14,9 @@ export const DISK: Files = { list: (dir) => readdir(dir), read: (path) => readFi
 
 const PNG = [0x89, 0x50, 0x4e, 0x47]
 
+/** 국기(지역 표시 글자 두 개)와 키캡(1️⃣)은 Extended_Pictographic이 아니어서 따로 본다 */
+export const isEmoji = (value: string) => value.length <= 16 && /\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3/u.test(value)
+
 function dataUrl(type: string, bytes: Uint8Array): Avatar {
   return { image: `data:${type};base64,${Buffer.from(bytes).toString('base64')}` }
 }
@@ -35,7 +38,7 @@ export async function drawMascot(files: Pick<Files, 'list' | 'read'>, assetsDir:
   if (!name) return null
   let svg = new TextDecoder().decode(await files.read(join(assetsDir, name)))
   if (!svg.startsWith('<svg')) return null
-  if (/^#[0-9a-f]{6}$/.test(color)) {
+  if (/^#[0-9a-f]{6}$/i.test(color)) {
     svg = svg.replace(/var\(--avatar-bg,[^)]*\)/g, color)
     if (isDark(color)) svg = svg.replace(/var\(--avatar-rim,[^)]*\)/g, '1')
   }
@@ -68,7 +71,7 @@ export function createAvatarReader(botsDir: string, assetsDir: string | null, fi
       const image = await files.read(join(botsDir, folder, 'avatar.png'))
       return PNG.every((byte, at) => image[at] === byte) ? dataUrl('image/png', image) : null
     }
-    return avatar.length <= 16 && /\p{Extended_Pictographic}/u.test(avatar) ? { emoji: avatar } : null
+    return isEmoji(avatar) ? { emoji: avatar } : null
   }
 
   return async function readAvatar(id: unknown): Promise<Avatar | null> {

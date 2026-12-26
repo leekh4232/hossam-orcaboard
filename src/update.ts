@@ -28,6 +28,8 @@ export const FIRST_CHECK_MS = 60_000
 export const BUSY_WAIT_MS = 30_000
 /** 설치를 시작한 뒤 새 버전으로 켜지지 않은 채 이만큼 지나면 실패로 본다 */
 export const PENDING_STALE_MS = 30 * 60_000
+/** 설치 명령이 이만큼 지나도 끝나지 않으면 잠금을 풀고 실패로 적는다 */
+export const INSTALL_LIMIT_MS = 10 * 60_000
 /** 설치했다는 답을 받고도 워커가 다시 켜지지 않으면 이만큼 뒤에 잠금을 푼다 */
 const RESTART_WAIT_MS = 2 * 60_000
 
@@ -191,7 +193,7 @@ export function appInfo(manifest: { name: string; version: string }, state: Upda
   let detail = state.message
   switch (state.status) {
     case 'latest':
-      detail = '최신 버전입니다.'
+      detail = state.latest === null && state.checkedAt ? '공개된 릴리스를 찾지 못했습니다. 지금 버전을 그대로 씁니다.' : '최신 버전입니다.'
       break
     case 'available':
       detail =
@@ -214,7 +216,7 @@ export function appInfo(manifest: { name: string; version: string }, state: Upda
       const f = state.latest ? state.failures[state.latest] : undefined
       const next = f ? new Date(f.at + retryAfter(f.count)) : null
       const when = next ? `${next.getMonth() + 1}월 ${next.getDate()}일 ${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}` : ''
-      detail = `${v(state.latest)} 설치에 실패해 지금 버전을 그대로 씁니다. ${state.message}${when ? ` ${when} 뒤에 Orca를 켜면 다시 시도합니다.` : ''} 「업데이트 확인」을 누르면 지금 다시 시도합니다.`
+      detail = `${v(state.latest)} 설치에 실패해 지금 버전을 그대로 씁니다. ${state.message}${when && auto ? ` ${when} 뒤에 Orca를 켜면 다시 시도합니다.` : ''} 「업데이트 확인」을 누르면 지금 다시 시도합니다.`
       break
     }
     case 'waiting':
@@ -227,7 +229,7 @@ export function appInfo(manifest: { name: string; version: string }, state: Upda
       detail = `${v(state.latest)}을 설치했습니다. Orca가 새 버전으로 다시 켭니다.${state.message ? ` ${state.message}` : ''}`
       break
     case 'offline':
-      detail = '최신 릴리스를 확인하지 못했습니다. 네트워크를 확인한 뒤 다시 눌러 주세요.'
+      detail = `최신 릴리스를 확인하지 못했습니다. ${state.message || '네트워크를 확인한 뒤 다시 눌러 주세요.'}`
       break
     case 'checking':
       detail = '최신 릴리스를 확인하는 중입니다.'
@@ -279,7 +281,7 @@ export type Updater = {
 
 export function createUpdater(deps: UpdaterDeps): Updater {
   const { manifest } = deps
-  let running: Promise<AppInfo> | null = null
+  let running: { manual: boolean; result: Promise<AppInfo> } | null = null
   let cancelFirst: (() => void) | null = null
   const later =
     deps.later ??
@@ -326,11 +328,18 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     state.pending = { from: manifest.version, to: latest, at: deps.now() }
     await save(state)
     let run: UpdateRun
+    let cancelLimit = () => {}
     try {
-      run = await deps.spawnUpdate(key)
+      run = await Promise.race([
+        deps.spawnUpdate(key),
+        new Promise<UpdateRun>((resolve) => {
+          cancelLimit = later(() => resolve({ code: null, text: `설치 명령이 ${INSTALL_LIMIT_MS / 60_000}분 안에 끝나지 않았습니다.` }), INSTALL_LIMIT_MS)
+        })
+      ])
     } catch (error) {
       run = { code: null, text: error instanceof Error ? error.message : String(error) }
     }
+    cancelLimit()
     const outcome = parseRun(run, manifest.version)
     if (outcome.kind === 'installed') {
       // Orca가 곧 새 버전으로 다시 켠다. 켜지지 않으면 잠금만 풀고 기록은 새 버전이 켜질 때 남긴다
@@ -379,6 +388,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
       deps.log(`최신 릴리스 확인 실패: ${error}`)
       if (manual) {
         state.status = 'offline'
+        state.message = error instanceof GitHubRefused ? error.message : ''
         await save(state)
       }
       return info()
@@ -429,12 +439,15 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     return info()
   }
 
-  const check = (manual: boolean) => {
-    // 이미 확인·설치 중이면 그 결과를 함께 기다린다
-    running ??= checkNow(manual).finally(() => {
+  const check = (manual: boolean): Promise<AppInfo> => {
+    // 이미 확인·설치 중이면 그 결과를 함께 기다린다.
+    // 켤 때의 확인 중에 직접 눌렀으면, 그 확인은 설치하지 않고 끝날 수 있으므로 끝난 뒤 직접 확인을 이어서 한다
+    if (running) return manual && !running.manual ? running.result.catch(() => null).then((done) => (done?.status === 'installed' ? done : check(true))) : running.result
+    const result = checkNow(manual).finally(() => {
       running = null
     })
-    return running
+    running = { manual, result }
+    return result
   }
 
   /** 켤 때: 버전이 바뀌었으면(업데이트됨) 알림 한 번. 오래 켜지지 않은 설치는 실패로 봄 */
@@ -494,6 +507,13 @@ export function updateRunDir(home: string, pathJoin: (...p: string[]) => string 
   return pathJoin(home, '.orca', DATA_DIR_NAME, 'update')
 }
 
+/** GitHub가 오류 번호로 답함. 네트워크 문제가 아니므로 글을 따로 적는다 */
+export class GitHubRefused extends Error {
+  constructor(status: number) {
+    super(`${status === 403 || status === 429 ? 'GitHub가 요청 횟수를 잠시 제한했습니다' : 'GitHub가 오류로 답했습니다'}(${status}). 잠시 뒤 다시 눌러 주세요.`)
+  }
+}
+
 /** GitHub의 최신 릴리스 태그. 주인 이름·이메일·컴퓨터 이름은 보내지 않는다 */
 export async function fetchLatestRelease(): Promise<string | null> {
   const response = await fetch(LATEST_URL, {
@@ -501,7 +521,7 @@ export async function fetchLatestRelease(): Promise<string | null> {
     signal: AbortSignal.timeout(15_000)
   })
   if (response.status === 404) return null
-  if (!response.ok) throw new Error(`GitHub ${response.status}`)
+  if (!response.ok) throw new GitHubRefused(response.status)
   const body = (await response.json()) as { tag_name?: unknown }
   return typeof body.tag_name === 'string' ? body.tag_name : null
 }

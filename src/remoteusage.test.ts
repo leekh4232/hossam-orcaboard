@@ -249,3 +249,26 @@ test('줄이 길면 쓰지 않는 계정의 사용량부터 빼고, 그래도 �
   assert.ok(huge.logged[0].length <= 8000)
   assert.equal(parseUsageLine(huge.logged[0])?.accounts, undefined)
 })
+
+test("메일이나 이름에 '와 &가 있어도 그 컴퓨터의 사용량을 받는다", () => {
+  const mail = "o'neil&co@example.com"
+  const one = { agent: 'claude', id: 'c1', email: mail, org: null, provider: null, workspace: "Kim's & Co", plan: "Kim's plan", system: false, active: false, needsSignIn: false, usage: null }
+  const sent = parseUsageLine(usageLineOf({ at: NOW, ais: [claude(1, { account: mail })], accounts: [{ ...one, workspace: 'w&1' }], name: "Kwangho's Mac" }))
+  assert.equal(sent?.ais[0].account, mail)
+  assert.equal(sent?.accounts?.[0].email, mail)
+  assert.equal(sent?.name, "Kwangho's Mac")
+})
+
+test('기억해 둔 메일을 읽지 못하면 덮어쓰지 않는다', async () => {
+  let writes = 0
+  const system: AiAccount = { agent: 'claude', id: 'system', email: 'user@example.com', org: null, provider: null, workspace: null, plan: null, system: true, active: true, needsSignIn: false, usage: null }
+  const read = createRemoteUsage({
+    servers: async () => [{ name: 'win', on: 'win' }],
+    logs: async () => ({ lines: [{ line: usageLineOf({ at: NOW, ais: [claude(1)], accounts: [system] }) }] }),
+    computerName: (name) => name,
+    now: () => NOW,
+    storage: { get: async () => Promise.reject(new Error('읽기 실패')), set: async () => void writes++ }
+  })
+  assert.equal((await read())[0].state, 'ok')
+  assert.equal(writes, 0)
+})

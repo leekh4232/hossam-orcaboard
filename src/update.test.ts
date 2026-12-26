@@ -9,7 +9,7 @@ import {
   BUSY_LIMIT_MS,
   createUpdater,
   emptyState,
-  FIRST_CHECK_MS,
+  FIRST_CHECK_MS, GitHubRefused, INSTALL_LIMIT_MS,
   installedKey,
   installOf,
   parseRun,
@@ -75,7 +75,7 @@ test('다시 시도 간격은 6·12·24시간, 그 뒤로 48시간', () => {
 
 type Harness = ReturnType<typeof harness>
 
-function harness(options: { install?: Install; latest?: string | null | Error; auto?: boolean; autoError?: boolean; runs?: UpdateRun[]; state?: Partial<UpdateState>; version?: string; instance?: { active(): boolean; note(): string | null } } = {}) {
+function harness(options: { hang?: boolean; install?: Install; latest?: string | null | Error; auto?: boolean; autoError?: boolean; runs?: UpdateRun[]; state?: Partial<UpdateState>; version?: string; instance?: { active(): boolean; note(): string | null } } = {}) {
   const store = new Map<string, unknown>()
   if (options.state) store.set(STATE_KEY, { ...emptyState(), ...options.state })
   const calls = { spawn: [] as string[], notify: [] as string[], posts: 0, sleeps: 0, records: [] as string[], fetches: 0, timers: [] as { run: () => void; ms: number }[] }
@@ -108,6 +108,7 @@ function harness(options: { install?: Install; latest?: string | null | Error; a
     readInstall: async () => options.install ?? { kind: 'git', pluginKey: 'leekh4232.hossam-orcaboard' },
     spawnUpdate: async (key) => {
       calls.spawn.push(updateArgs(key).join(' '))
+      if (options.hang) return new Promise(() => {})
       return runs.shift() ?? { code: 1, text: '{"ok":false,"error":{"message":"no more"}}' }
     },
     busy,
@@ -431,4 +432,43 @@ test('0.9.4 설치 기록은 공용 임시 폴더가 아니라 자료 폴더 안
   assert.equal(updateRunDir('/Users/me', posix.join), '/Users/me/.orca/hossam-orcaboard/update')
   const win = (...p: string[]) => p.join('\\')
   assert.equal(updateRunDir('C:\\Users\\me', win), 'C:\\Users\\me\\.orca\\hossam-orcaboard\\update')
+})
+
+test('켤 때의 확인이 도는 동안 「업데이트 확인」을 누르면 이어서 설치한다', async () => {
+  const h = harness({ auto: false })
+  const first = h.updater.check(false)
+  const pressed = h.updater.check(true)
+  assert.equal((await first).status, 'available')
+  assert.equal((await pressed).status, 'installed')
+  assert.equal(spawned(h), 1)
+  // 켤 때의 확인이 이미 설치했으면 되풀이하지 않는다
+  const auto = harness({ auto: true })
+  await Promise.all([auto.updater.check(false), auto.updater.check(true)])
+  assert.equal(spawned(auto), 1)
+})
+
+test('설치 명령이 끝나지 않으면 제한 시간 뒤 잠금을 풀고 실패로 적는다', async () => {
+  const h = harness({ hang: true })
+  const checking = h.updater.check(true)
+  while (!h.calls.timers.length) await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(h.busy.locked(), true)
+  assert.equal(h.calls.timers[0].ms, INSTALL_LIMIT_MS)
+  h.calls.timers[0].run()
+  const info = await checking
+  assert.equal(info.status, 'failed')
+  assert.match(info.detail, /10분 안에 끝나지 않았습니다/)
+  assert.equal(h.busy.locked(), false)
+})
+
+test('GitHub가 요청을 제한하면 네트워크 문제로 적지 않는다', async () => {
+  const limited = await harness({ latest: new GitHubRefused(403) }).updater.check(true)
+  assert.match(limited.detail, /횟수를 잠시 제한했습니다\(403\)/)
+  assert.ok(!/네트워크/.test(limited.detail))
+  assert.match((await harness({ latest: new Error('ENOTFOUND') }).updater.check(true)).detail, /네트워크를 확인/)
+})
+
+test('자동 업데이트가 꺼져 있으면 저절로 다시 시도한다고 적지 않는다', async () => {
+  const runs = () => [{ code: 1, text: '{"ok":false,"error":{"message":"거절"}}' }]
+  assert.ok(!/Orca를 켜면 다시 시도/.test((await harness({ auto: false, runs: runs() }).updater.check(true)).detail))
+  assert.match((await harness({ auto: true, runs: runs() }).updater.check(true)).detail, /Orca를 켜면 다시 시도/)
 })

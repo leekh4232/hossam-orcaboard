@@ -46,3 +46,24 @@ test('0.9.40 계정 사용량 기억: 새 값이 오면 바꾸고, 다른 계정
   await memory.fill([], ['claude'])
   assert.equal((await memory.fill([account({ usage: null })], ['claude']))[0].usage, null)
 })
+
+test('저장소를 읽지 못하면 기억을 덮어쓰지 않고 다음에 다시 읽는다', async () => {
+  const { saved, clock, open } = memoryAt()
+  await open().fill([account()], ['claude'])
+  const before = structuredClone(saved.get(USAGE_MEMORY_KEY))
+  let broken = true
+  const memory = createUsageMemory(
+    {
+      get: async (key) => {
+        if (broken) throw new Error('읽기 실패')
+        return saved.get(key)
+      },
+      set: async (key, value) => void saved.set(key, structuredClone(value))
+    },
+    () => clock.now
+  )
+  assert.deepEqual(await memory.fill([account({ usage: null })], ['claude']), [account({ usage: null })])
+  assert.deepEqual(saved.get(USAGE_MEMORY_KEY), before)
+  broken = false
+  assert.equal((await memory.fill([account({ usage: null })], ['claude']))[0].usage?.limits[1].window?.used, 70)
+})

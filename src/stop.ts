@@ -4,8 +4,8 @@
 // 항목은 봇이 닫으므로 봇이 따르지 않으면 열린 채 남는다. 워커 멈춤이 하나라도 실패하면 봇에게 보내지 않는다.
 // 0.9.12 항목 없는 대화 작업 카드도 같다. 닫을 항목이 없어 ① 그 대화가 맡긴 살아 있는 워커만 멈추고 ② 그 대화에 종료를 알린다.
 import { readLive, readLiveWorkers } from './board'
-import type { RunOrca } from './cli'
-import { sendReply, type Replying } from './reply'
+import { OrcaTimeout, type RunOrca } from './cli'
+import { sendReply, SentUnknown, type Replying } from './reply'
 import type { Board, OpenTask } from './protocol'
 
 export type StopKind = 'done' | 'canceled'
@@ -99,11 +99,12 @@ export async function stopTask(runOrca: RunOrca, replying: Replying, id: unknown
 
   // 워커마다 따로 멈추고, 하나가 실패해도 나머지는 멈춘다
   const results = await Promise.allSettled(refs.map((ref) => runOrca(['orchestration', 'worker-stop', '--dispatch', ref, ...on])))
-  const failed = results.flatMap((result) => (result.status === 'rejected' ? [message(result.reason)] : []))
+  const failed = results.flatMap((result) => (result.status === 'rejected' ? [result.reason as unknown] : []))
   const stopped = refs.length - failed.length
   if (failed.length) {
+    const unknown = failed.some((reason) => reason instanceof OrcaTimeout)
     throw new Error(
-      `워커 ${refs.length}개 가운데 ${stopped}개를 멈췄고 ${failed.length}개는 멈추지 못했습니다. 봇에게 종료 요청은 보내지 않았습니다. (${failed[0]})`
+      `워커 ${refs.length}개 가운데 ${stopped}개를 멈췄고 ${failed.length}개는 ${unknown ? '멈췄는지 확인하지' : '멈추지'} 못했습니다. 봇에게 종료 요청은 보내지 않았습니다. (${message(failed[0])})`
     )
   }
 
@@ -112,12 +113,14 @@ export async function stopTask(runOrca: RunOrca, replying: Replying, id: unknown
     const sent = await sendReply(runOrca, replying, id, stopText(kind, target.number, stopped), async () => undefined)
     return { stopped, queued: sent.queued }
   } catch (error) {
+    if (error instanceof SentUnknown) throw new Error(`${stopped ? `워커 ${stopped}개를 멈췄습니다. ` : ''}봇에게 종료 요청을 ${message(error)}`)
     throw new Error(`${stopped ? `워커 ${stopped}개를 멈췄지만 ` : ''}봇에게 종료 요청을 보내지 못했습니다. ${message(error)}`)
   }
 }
 
 /**
  * 종료를 요청했지만 아직 열린 카드(0.9.12부터 일하는 대화 작업 카드 포함)에 「종료 요청함」을 입힌다. 이번에 읽은 남은 작업에 없는 기록(닫힘)은 지운다.
+ * 읽지 못한 컴퓨터가 있으면 닫힌 것인지 알 수 없어 지우지 않고, 다시 읽었을 때 지운다.
  * 기록은 worker 메모리에만 있어 Orca를 다시 켜면 사라진다
  */
 export function applyStopAsked(board: Board, asked: Map<string, StopKind>): Board {
@@ -135,6 +138,6 @@ export function applyStopAsked(board: Board, asked: Map<string, StopKind>): Boar
     const kind = asked.get(chat.id)
     return kind ? { ...chat, stopAsked: kind } : chat
   })
-  for (const id of [...asked.keys()]) if (!seen.has(id)) asked.delete(id)
+  if (!board.offline.length && !board.chatsUnread.length) for (const id of [...asked.keys()]) if (!seen.has(id)) asked.delete(id)
   return { ...board, open, workingChats }
 }

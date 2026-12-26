@@ -93,14 +93,15 @@ test('요금을 모르는 모델은 0으로 세지 않고 빠졌다고 알린다
   const tokens = { input: 1, write5m: 2, write1h: 3, read: 4, output: 5 }
   const known = { name: 'A', tokens, cost: { input: 0.1, write5m: 0.2, write1h: 0.3, read: 0.4, output: 1 } }
   const unknown = { name: 'B', tokens, cost: null }
-  const base = { workers: 3, missing: [], partial: 0, shared: 0, pricedOn: '' }
+  const base = { workers: 3, missing: [], partial: 0, unread: 0, shared: 0, pricedOn: '' }
   const both = costParts({ ...base, models: [known, unknown] })
   assert.equal(both.tokens, 30)
   assert.equal(both.total?.toFixed(2), '2.00')
   assert.equal(costParts({ ...base, models: [unknown] }).total, null)
   assert.deepEqual(spendingNotes({ ...base, models: [known] }), [])
-  const notes = spendingNotes({ ...base, missing: [{ title: '', reason: '다른 컴퓨터의 워커' }], partial: 1, shared: 1, models: [unknown] })
-  assert.equal(notes.length, 4)
+  const notes = spendingNotes({ ...base, missing: [{ title: '', reason: '다른 컴퓨터의 워커' }], partial: 1, unread: 2, shared: 1, models: [unknown] })
+  assert.equal(notes.length, 5)
+  assert.match(notes.join(' '), /대화 기록 2곳을 읽지 못해/)
   assert.match(notes[0], /3개 중 1개.*다른 컴퓨터의 워커 1개/)
 })
 

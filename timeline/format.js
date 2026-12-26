@@ -254,7 +254,7 @@ export function costParts({ models }) {
 }
 
 /** 합계에서 빠졌거나 겹칠 수 있는 것. 조용히 넘기지 않는다 @param {Spending} spending */
-export function spendingNotes({ workers, missing, partial, shared, models }) {
+export function spendingNotes({ workers, missing, partial, unread, shared, models }) {
   /** @type {Map<string, number>} */
   const reasons = new Map()
   for (const { reason } of missing) reasons.set(reason, (reasons.get(reason) ?? 0) + 1)
@@ -265,6 +265,7 @@ export function spendingNotes({ workers, missing, partial, shared, models }) {
       : '',
     unpriced.length ? `${unpriced.join(', ')}의 요금은 알 수 없어 합계에서 빠졌습니다.` : '',
     partial ? `워커 ${partial}개는 하위 에이전트 일부를 연결하지 못해 실제보다 적게 셌습니다.` : '',
+    unread ? `대화 기록 ${unread}곳을 읽지 못해 실제보다 적을 수 있습니다.` : '',
     shared ? `워커 ${shared}개는 다른 작업에도 연결돼 있어 두 작업에 모두 나옵니다.` : ''
   ].filter(Boolean)
 }

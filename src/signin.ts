@@ -83,7 +83,7 @@ export function createSignIn(deps: SignInDeps) {
     deps.changed({ ...state })
   }
 
-  /** 새로 등록된 계정. 목록을 읽지 못했으면 없는 것으로 본다 */
+  /** 새로 등록된 계정. 목록을 읽지 못했으면 없는 것으로 본다(report.failed로 가린다) */
   async function addedSince(known: Set<string | null>, agent: string) {
     const report = await read()
     const added = report.failed ? undefined : report.accounts?.find((one) => one.agent === agent && !one.system && !known.has(one.id))
@@ -148,7 +148,14 @@ export function createSignIn(deps: SignInDeps) {
       return { ok: false, text: `로그인 터미널을 열지 못했습니다. (${(error as Error).message})${lost}` }
     }
 
-    const { report, added } = await addedSince(known, agent)
+    let { report, added } = await addedSince(known, agent)
+    if (report.failed) {
+      await deps.sleep(1_000)
+      ;({ report, added } = await addedSince(known, agent))
+    }
+    if (report.failed && end === 'ended') {
+      return { ok: false, text: '로그인 창은 닫혔지만 계정 목록을 읽지 못해 로그인됐는지 확인하지 못했습니다. 새로고침한 뒤 목록에 계정이 있는지 보고, 없을 때만 다시 로그인해 주세요.' }
+    }
     if (!added?.id) {
       const why = {
         cancelled: '로그인을 취소했습니다.',

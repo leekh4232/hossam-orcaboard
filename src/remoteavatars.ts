@@ -7,7 +7,7 @@
 // - 0.9.2 그 사이에는 20초마다 bot.json과 사진의 수정 시각·크기만 보고, 바뀐 봇을 바로 남긴다. 읽는 쪽은 45초 동안만 캐시한다
 // - 원격에서 온 값은 믿지 않는다. 형식·길이·그림 머리글을 검사하고, 걸리면 그 봇은 이름 첫 글자로 보인다
 import { join } from 'node:path'
-import { DISK, drawMascot, type Files } from './avatars'
+import { DISK, drawMascot, isEmoji, type Files } from './avatars'
 import type { Avatar } from './protocol'
 import { smallPng } from './pngsmall'
 
@@ -25,7 +25,7 @@ const MASCOT = /^mascot:([A-Z][0-9]{1,3})$/
 const COLOR = /^#[0-9a-f]{6}$/
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
 
-const isEmoji = (value: string) => value.length <= 16 && /\p{Extended_Pictographic}/u.test(value) && !/[<>"'&\\\s]/.test(value)
+const isSafeEmoji = (value: string) => isEmoji(value) && !/[<>"'&\\\s]/.test(value)
 
 function imageType(bytes: Uint8Array): 'image/png' | 'image/webp' | null {
   if ([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, at) => bytes[at] === b)) return 'image/png'
@@ -59,7 +59,7 @@ export function parseLine(line: unknown): Card | null {
     return { id, avatar, color, image }
   }
   if (image !== undefined) return null
-  if (avatar === '' || MASCOT.test(avatar) || isEmoji(avatar)) return { id, avatar, color }
+  if (avatar === '' || MASCOT.test(avatar) || isSafeEmoji(avatar)) return { id, avatar, color }
   return null
 }
 
@@ -74,7 +74,7 @@ export async function drawCard(card: Card, assetsDir: string | null, files: Pick
       const type = imageType(bytes)
       return type ? { image: `data:${type};base64,${bytes.toString('base64')}` } : null
     }
-    return card.avatar && isEmoji(card.avatar) ? { emoji: card.avatar } : null
+    return card.avatar && isSafeEmoji(card.avatar) ? { emoji: card.avatar } : null
   } catch {
     return null
   }
@@ -125,7 +125,7 @@ export async function localCards(botsDir: string, files: Pick<Files, 'list' | 'r
         cards.push(image ? { id: bot.id, avatar: 'upload', color, image } : { id: bot.id, avatar: '', color })
         continue
       }
-      const avatar = MASCOT.test(raw) || isEmoji(raw) ? raw : ''
+      const avatar = MASCOT.test(raw) || isSafeEmoji(raw) ? raw : ''
       cards.push({ id: bot.id, avatar, color })
     } catch {}
   }

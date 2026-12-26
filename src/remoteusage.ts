@@ -24,7 +24,11 @@ export type Sent = { at: number; ais: Usage[]; accounts?: AiAccount[]; name?: st
 const AGENT = /^[a-z][a-z0-9-]{0,19}$/
 const KINDS = ['session', 'weekly', 'model', 'monthly']
 const CURRENCY = /^[A-Z]{3}$/
-const SAFE = /^[^\s<>"'&\\]+$/
+// 화면에는 글자로만 넣으므로 메일에 쓸 수 있는 '와 &는 받는다
+const SAFE = /^[^\s<>"\\]+$/
+
+/** 빈칸을 쓸 수 있는 이름(기간·요금제·컴퓨터)에서 막는 글자 */
+const UNSAFE = /[<>"\\\u0000-\u001f\u007f]/
 
 const num = (value: unknown, min = -Infinity, max = Infinity): value is number => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
 const numOrNull = (value: unknown) => value === null || num(value, 0)
@@ -32,7 +36,7 @@ const numOrNull = (value: unknown) => value === null || num(value, 0)
 function limitOf(value: unknown): UsageLimit | null {
   if (!value || typeof value !== 'object') return null
   const { name, kind, window } = value as Record<string, unknown>
-  if (typeof name !== 'string' || name.length === 0 || name.length > 24 || /[<>"'&\\]/.test(name)) return null
+  if (typeof name !== 'string' || name.length === 0 || name.length > 24 || UNSAFE.test(name)) return null
   if (typeof kind !== 'string' || !KINDS.includes(kind)) return null
   if (window === null) return { name, kind: kind as UsageLimit['kind'], window: null }
   if (!window || typeof window !== 'object') return null
@@ -81,7 +85,7 @@ function accountOf(value: unknown): AiAccount | null {
   if (id !== null && (typeof id !== 'string' || !ACCOUNT_ID.test(id))) return null
   if (!safeText(email, 254) || !safeText(org, 80) || !safeText(provider, 80) || !safeText(workspace, 80)) return null
   // 작업 공간 이름은 빈칸을 쓸 수 있다(Personal (Pro) 등)
-  if (plan !== null && (typeof plan !== 'string' || plan.length === 0 || plan.length > 40 || /[<>"'&\\]/.test(plan))) return null
+  if (plan !== null && (typeof plan !== 'string' || plan.length === 0 || plan.length > 40 || UNSAFE.test(plan))) return null
   if (typeof system !== 'boolean' || typeof active !== 'boolean' || typeof needsSignIn !== 'boolean') return null
   const numbers = usage === null ? null : usage && typeof usage === 'object' ? numbersOf(usage as Record<string, unknown>) : null
   if (usage !== null && !numbers) return null
@@ -114,7 +118,7 @@ export function usageLineOf({ at, ais, accounts, name }: Sent): string {
 
 /** 0.9.31 받은 컴퓨터 이름. 화면에 글자로만 넣지만 길이와 꺾쇠·따옴표·제어 문자는 막는다 */
 const nameOk = (value: unknown): value is string =>
-  typeof value === 'string' && value.length > 0 && value.length <= 63 && !/[<>"'&\\\u0000-\u001f\u007f]/.test(value)
+  typeof value === 'string' && value.length > 0 && value.length <= 63 && !UNSAFE.test(value)
 
 /** 길이 안에 드는 줄. 넘으면 쓰지 않는 계정의 사용량을 빼고, 그래도 넘으면 계정 목록을 뺀다(옛 판과 같은 줄). 다 넘으면 null */
 function fittedLine(sent: Sent): string | null {
@@ -293,8 +297,14 @@ export function createRemoteUsage(deps: {
   const kept = new Map<string, Sent>()
   let memory: Promise<RecallMemory> | null = null
   return async function readRemoteUsage(): Promise<RemoteUsage[]> {
-    memory ??= (deps.storage?.get(RECALL_KEY) ?? Promise.resolve(null)).then(parseRecall, () => ({}))
-    const recall = await memory
+    memory ??= (deps.storage?.get(RECALL_KEY) ?? Promise.resolve(null)).then(parseRecall)
+    let readable = true
+    const recall = await memory.catch((): RecallMemory => {
+      // 읽기 실패를 빈 기억으로 보고 저장하면 전에 받은 메일을 덮어쓴다. 다음에 다시 읽는다
+      memory = null
+      readable = false
+      return {}
+    })
     let changed = false
     const servers = await deps.servers().catch(() => [])
     const list = await Promise.all(
@@ -318,7 +328,7 @@ export function createRemoteUsage(deps: {
         return { computer, ...(got.name ? { name: got.name } : {}), state: !ok ? 'offline' : stale ? 'stale' : 'ok', at: got.at, report }
       })
     )
-    if (changed) await deps.storage?.set(RECALL_KEY, recall).catch(() => undefined)
+    if (changed && readable) await deps.storage?.set(RECALL_KEY, recall).catch(() => undefined)
     return list
   }
 }

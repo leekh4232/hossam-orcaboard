@@ -137,3 +137,32 @@ test('진짜 프로세스로 실행해도 따옴표·줄바꿈·$()·백틱이 �
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('제한 시간을 넘긴 보내기는 「확인하지 못함」으로 알리고, 명령과 보낸 글을 화면에 내지 않는다', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'orcaboard-slow-'))
+  try {
+    const cli = join(dir, 'cli.mjs')
+    const say = (code: string) => writeFileSync(cli, code)
+    const run = async (args: string[]) =>
+      args[1] === 'list' ? { agents: [{ orcaSessionId: CHAT }] } : runWith({ file: process.execPath, prefix: [cli], env: process.env }, args, undefined, 300)
+    const failed = () => sendReply(run, replying(), 't1', '비밀 답글', noOpen).then(() => '', (error: Error) => error.message)
+    say('setTimeout(() => {}, 60_000)')
+    const slow = await failed()
+    assert.match(slow, /보냈는지 확인하지 못했습니다/)
+    assert.ok(!/비밀 답글|Command failed|보내지 못했습니다/.test(slow))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('까닭 없이 끝난 명령은 종료 코드만 알린다', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'orcaboard-exit-'))
+  try {
+    const cli = join(dir, 'cli.mjs')
+    writeFileSync(cli, 'process.exitCode = 7')
+    const failed = await runWith({ file: process.execPath, prefix: [cli], env: process.env }, ['비밀 답글']).then(() => '', (error: Error) => error.message)
+    assert.equal(failed, 'Orca 명령이 답 없이 끝났습니다(종료 코드 7).')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

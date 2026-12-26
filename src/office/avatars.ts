@@ -4,6 +4,7 @@
 // - 이모지 → 글자 그대로
 // 찾지 못하거나 읽지 못하면 null이고, 화면은 이름 첫 글자를 보인다. 파일은 읽기만 한다.
 import { join } from 'node:path'
+import { isEmoji } from '../avatars'
 import { toText, type Fs } from './backupfs'
 import type { Avatar } from './protocol'
 
@@ -47,7 +48,7 @@ export async function readAvatar(fs: Fs, home: string, assetsDir: string | null)
       const image = await fs.read(join(home, 'avatar.png'))
       return image && PNG.every((byte, at) => image[at] === byte) ? dataUrl('image/png', image) : null
     }
-    return avatar.length <= 16 && /\p{Extended_Pictographic}/u.test(avatar) ? { emoji: avatar } : null
+    return isEmoji(avatar) ? { emoji: avatar } : null
   } catch {
     return null
   }

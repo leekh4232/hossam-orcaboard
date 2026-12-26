@@ -1,5 +1,6 @@
 // 「완료로 종료」·「취소로 종료」(0.9.11). CLI는 가짜로 대신해 실제 워커나 항목을 건드리지 않는다
 import { assert, test } from 'orca/testing'
+import { OrcaTimeout } from './cli'
 import type { Replying } from './reply'
 import type { Board, OpenTask } from './protocol'
 import { applyStopAsked, closeCommand, STOP_REASON, stopTask, stopText } from './stop'
@@ -199,7 +200,7 @@ test('다른 컴퓨터 봇의 대화 작업은 모든 명령을 그 컴퓨터(--
 
 test('「종료 요청함」은 아직 열린 카드(실행 항목 포함)에만 입히고 닫힌 작업의 기록은 지운다', () => {
   const task = (id: string, members: OpenTask['members'] = []) => ({ id, members }) as unknown as OpenTask
-  const board = { open: [task('a', [{ task: task('m'), closedAt: null }]), task('b')], workingChats: [], done: [] } as unknown as Board
+  const board = { open: [task('a', [{ task: task('m'), closedAt: null }]), task('b')], workingChats: [], done: [], offline: [], chatsUnread: [] } as unknown as Board
   const asked = new Map([
     ['a', 'done' as const],
     ['m', 'canceled' as const],
@@ -216,7 +217,7 @@ test('「종료 요청함」은 아직 열린 카드(실행 항목 포함)에만
 
 test('「종료 요청함」은 아직 일하는 대화 작업 카드에도 입히고, 남은 작업에서 빠진 대화의 기록은 지운다', () => {
   const chat = (id: string) => ({ id }) as unknown as Board['workingChats'][number]
-  const board = { open: [], workingChats: [chat('chat:a'), chat('chat:b')], done: [] } as unknown as Board
+  const board = { open: [], workingChats: [chat('chat:a'), chat('chat:b')], done: [], offline: [], chatsUnread: [] } as unknown as Board
   const asked = new Map([
     ['chat:a', 'canceled' as const],
     ['chat:gone', 'done' as const]
@@ -225,4 +226,23 @@ test('「종료 요청함」은 아직 일하는 대화 작업 카드에도 입�
   assert.equal(out.workingChats[0].stopAsked, 'canceled')
   assert.equal(out.workingChats[1].stopAsked, undefined)
   assert.deepEqual([...asked.keys()], ['chat:a'])
+})
+
+test('읽지 못한 컴퓨터가 있으면 「종료 요청함」을 지우지 않고, 다시 읽었을 때 정리한다', () => {
+  const board = (offline: Board['offline'], chatsUnread: string[] = []) => ({ open: [], workingChats: [], done: [], offline, chatsUnread }) as unknown as Board
+  const asked = new Map([['r7', 'done' as const]])
+  applyStopAsked(board([{ name: '윈도우', doneReadAt: null }]), asked)
+  applyStopAsked(board([], ['윈도우']), asked)
+  assert.deepEqual([...asked.keys()], ['r7'])
+  applyStopAsked(board([]), asked)
+  assert.equal(asked.size, 0)
+})
+
+test('종료 요청이 시간을 넘기면 보내지 못했다고 단정하지 않는다', async () => {
+  const slow = (head: string) => {
+    const { run } = fake()
+    return (args: string[]) => (args.slice(0, 2).join(' ') === head ? Promise.reject(new OrcaTimeout()) : run(args))
+  }
+  await assert.rejects(() => stopTask(slow('agent send'), replying(), 't1', 'done'), /워커 1개를 멈췄습니다\. 봇에게 종료 요청을 보냈는지 확인하지 못했습니다/)
+  await assert.rejects(() => stopTask(slow('orchestration worker-stop'), replying(), 't1', 'done'), /1개는 멈췄는지 확인하지 못했습니다/)
 })

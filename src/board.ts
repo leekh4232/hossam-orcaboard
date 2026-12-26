@@ -344,7 +344,9 @@ function openTask(
   computer: string | null,
   now: number,
   ai: Ai = { ...NO_AI, computer },
-  workers: CardWorker[] = []
+  workers: CardWorker[] = [],
+  /** 이번 판의 기록을 다 읽었는지. 아니면 질문 열쇠를 모름(null)으로 둔다 */
+  fresh = true
 ): OpenTask {
   const steps = parseSteps(item.description)
   const asking = item.status === 'needs_you'
@@ -362,7 +364,7 @@ function openTask(
     askedAt: asked.at,
     answeredAt: asked.answeredAt,
     answerAt: asking ? askAt(item, computer) : null,
-    askKey: asking ? askKeyOf(events, item.question?.eventId ?? null) : null,
+    askKey: asking && fresh ? askKeyOf(events, item.question?.eventId ?? null) : null,
     answered: false,
     number: item.number,
     replyBlocked: replyBlockedOf(item, computer),
@@ -782,7 +784,7 @@ export function createBoardReader(
             tasks.set(item.uid, { task: last, item, events, on, readAt: now })
             if (computer) doneBy.get(computer)?.push(task)
           } else {
-            const task = openTask(item, events, labels, computer, now, ais.get(item.uid), workers.get(item.uid))
+            const task = openTask(item, events, labels, computer, now, ais.get(item.uid), workers.get(item.uid), entry.stamp === stamp)
             open.set(item.uid, task)
             const numbers = writtenAfter(item.description)
             if (numbers.length) afterOf.set(item.uid, { computer, numbers })

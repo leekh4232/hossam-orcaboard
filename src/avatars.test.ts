@@ -101,3 +101,10 @@ test('이 컴퓨터 봇의 사진을 같은 값으로 바꿔 올려도 새 사�
   files['/bots/bot/bot.json'] = bot({ id: 'a', avatar: '' })
   assert.equal(await read('a'), null)
 })
+
+test('국기·키캡 이모지는 글자로, 대문자 HEX 바탕색은 칠해서 보인다', async () => {
+  const files = Object.fromEntries(['🇰🇷', '1️⃣', '12', 'KR'].map((avatar, at) => [`/bots/e${at}/bot.json`, bot({ id: `e${at}`, avatar })]))
+  const { read } = setup({ ...files, '/bots/c/bot.json': bot({ id: 'c', avatar: 'mascot:L2', avatarColor: '#F4C4CF' }) })
+  assert.deepEqual([await read('e0'), await read('e1'), await read('e2'), await read('e3')], [{ emoji: '🇰🇷' }, { emoji: '1️⃣' }, null, null])
+  assert.ok(svgOf(await read('c')).includes('#F4C4CF'))
+})

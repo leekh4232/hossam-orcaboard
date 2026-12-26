@@ -175,3 +175,26 @@ test('요금을 모르는 모델은 토큰만 세고, 실제 호출이 아닌 �
   const { models } = await countSpending([run('ctx_1')], 'root', files)
   assert.deepEqual(models.map(({ name, tokens, cost }) => [name, tokens.output, cost]), [['claude-next', 5, null]])
 })
+
+test('읽을 수 없는 폴더와 깨진 meta가 있어도 나머지를 세고, 덜 셌을 수 있다고 알린다', async () => {
+  const files = fakeFiles({
+    'root/bad/x.jsonl': '',
+    'root/p/a.jsonl': lines(order('ctx_1'), answer('m1', [0, 0, 0, 0, 10])),
+    'root/p/a/subagents/agent-1.jsonl': lines(answer('m2', [0, 0, 0, 0, 5])),
+    'root/p/a/subagents/agent-1.meta.json': '{"toolU'
+  })
+  const { list } = files
+  files.list = async (dir) => {
+    if (dir === 'root/bad') throw new Error('EACCES')
+    return list(dir)
+  }
+  const usage = await countSpending([run('ctx_1')], 'root', files)
+  assert.equal(opus(usage).tokens.output, 15)
+  assert.equal(usage.unread, 1)
+})
+
+test('2026-12-26 공식 요금표에서 확인한 Opus 5.6과 Sonnet 5.6의 단가', () => {
+  assert.deepEqual(rateOf('claude-opus-5-6', {}, 0), { input: 4, write5m: 5, write1h: 8, read: 0.2, output: 20 })
+  assert.deepEqual(rateOf('claude-opus-5-6', { speed: 'fast' }, 0), { input: 8, write5m: 10, write1h: 16, read: 0.4, output: 40 })
+  assert.deepEqual(rateOf('claude-sonnet-5-6', {}, 0), { input: 2, write5m: 2.5, write1h: 4, read: 0.1, output: 10 })
+})

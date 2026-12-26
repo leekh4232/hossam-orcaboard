@@ -39,8 +39,15 @@ export function createUsageMemory(storage: { get(key: string): Promise<unknown>;
   let savedAt = 0
   return {
     async fill(accounts, agents) {
-      loading ??= storage.get(USAGE_MEMORY_KEY).then(parse, () => ({}))
-      const memory = await loading
+      loading ??= storage.get(USAGE_MEMORY_KEY).then(parse)
+      let memory: Memory
+      try {
+        memory = await loading
+      } catch {
+        // 읽기 실패를 빈 기억으로 보면 저장해 둔 값을 덮어쓴다. 이번에는 채우지 않고 다음에 다시 읽는다
+        loading = null
+        return accounts
+      }
       const content = () => JSON.stringify(Object.entries(memory).map(([key, one]) => [key, { ...one, at: 0 }]))
       const before = content()
       const known = new Set(accounts.map(({ agent, id }) => `${agent}:${id}`))

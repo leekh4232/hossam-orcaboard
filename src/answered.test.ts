@@ -99,3 +99,22 @@ test('항목이 needs_you를 벗어나면 기록을 지운다', async () => {
   assert.equal(shown.open[0].answered, false)
   assert.deepEqual(storage.saved.get(ANSWERED_KEY), {})
 })
+
+test('저장소를 읽지 못하면 표시를 덮어쓰지 않고, 마지막으로 읽은 표시를 화면에 그대로 입힌다', async () => {
+  const storage = memory({ a: 's1 c1', b: 's2 c2' })
+  let broken = false
+  const answered = createAnswered({
+    get: async (key) => {
+      if (broken) throw new Error('읽기 실패')
+      return storage.get(key)
+    },
+    set: storage.set
+  })
+  await answered.apply(board([task('a', 'needs_you', 's1 c1')]))
+  broken = true
+  await assert.rejects(() => answered.set('c', true, 's3 c3'), /읽지 못해 바꾸지 않았습니다/)
+  // b가 풀렸어도 읽지 못한 동안에는 저장하지 않는다
+  const shown = await answered.apply(board([task('a', 'needs_you', 's1 c1'), task('b', 'in_progress', null)]))
+  assert.equal(shown.open[0].answered, true)
+  assert.deepEqual(storage.saved.get(ANSWERED_KEY), { a: 's1 c1', b: 's2 c2' })
+})

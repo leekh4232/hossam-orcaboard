@@ -1,8 +1,7 @@
 // orca CLI는 이 파일에서만 부른다. 허용 목록에 없는 명령은 실행하지 않는다.
 // 파일·워크트리·저장소·자동화를 지우는 명령(worktree rm, repo delete, automations remove, gh …)은 목록에 없다.
 // 봇 도구 빼기(bot tools rm)는 봇 상세에서 주인이 고른 도구에만 연다(0.8.0, 아래 TOOL_WRITES).
-import { execFile } from 'node:child_process'
-import { orcaCommand } from '../cli'
+import { orcaCommand, runWith } from '../cli'
 
 /** 읽기만 하는 명령 */
 export const READ_COMMANDS = [
@@ -152,29 +151,4 @@ export function createRun(exec: Exec): Run {
   }
 }
 
-const execOrca: Exec = (args) => {
-  const { file, prefix, env } = orcaCommand()
-  return new Promise((resolve, reject) => {
-    execFile(
-      file,
-      [...prefix, ...args, '--json'],
-      {
-        env,
-        timeout: 30_000,
-        maxBuffer: 32 * 1024 * 1024,
-        windowsHide: true
-      },
-      (error, stdout, stderr) => {
-        // 실패해도 stdout에 까닭이 JSON으로 온다.
-        let answer: { ok?: boolean; result?: unknown; error?: { message?: string } } | null = null
-        try {
-          answer = JSON.parse(stdout)
-        } catch {}
-        if (answer?.ok) resolve(answer.result)
-        else reject(new Error(answer?.error?.message ?? (stderr.trim() || error?.message || 'orca')))
-      }
-    )
-  })
-}
-
-export const runOrca: Run = createRun(execOrca)
+export const runOrca: Run = createRun((args) => runWith(orcaCommand(), args, undefined, 30_000))

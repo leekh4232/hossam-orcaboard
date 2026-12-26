@@ -29,7 +29,8 @@ export function applyMarks(board: Board, marks: AnsweredMarks): { board: Board; 
   const mark = (task: OpenTask): OpenTask => {
     const key = marks[task.id]
     if (key === undefined) return task
-    if (task.status === 'needs_you' && task.askKey === key) return { ...task, answered: true }
+    // 기록을 읽지 못한 작업(askKey null)은 다시 물었는지 알 수 없어 표시를 그대로 둔다
+    if (task.status === 'needs_you' && (task.askKey === key || task.askKey === null)) return { ...task, answered: true }
     delete kept[task.id]
     changed = true
     return task
@@ -51,15 +52,24 @@ export function applyMarks(board: Board, marks: AnsweredMarks): { board: Board; 
 
 /** 저장소와 함께 쓰는 표시 묶음 */
 export function createAnswered(storage: Storage) {
-  const read = async () => parseMarks(await storage.get(ANSWERED_KEY).catch(() => null))
+  /** 마지막으로 읽거나 쓴 표시. 저장소를 읽지 못한 동안 화면에 그대로 입힌다 */
+  let last: AnsweredMarks = {}
+  const read = async () => (last = parseMarks(await storage.get(ANSWERED_KEY)))
   const write = async (marks: AnsweredMarks) => {
     await storage.set?.(ANSWERED_KEY, marks)
+    last = marks
   }
   return {
     /** 읽은 보드에 표시를 입히고, 지운 기록이 있으면 저장한다 */
     async apply(board: Board): Promise<Board> {
-      const result = applyMarks(board, await read())
-      if (result.changed) await write(result.marks).catch(() => undefined)
+      let readable = true
+      const marks = await read().catch(() => {
+        readable = false
+        return last
+      })
+      const result = applyMarks(board, marks)
+      // 읽지 못한 채 저장하면 남아 있는 표시를 덮어쓴다
+      if (result.changed && readable) await write(result.marks).catch(() => undefined)
       return result.board
     },
     /**
@@ -67,7 +77,9 @@ export function createAnswered(storage: Storage) {
      * @param askKey 마지막으로 읽은 그 작업의 질문 열쇠. 모르거나 답을 기다리는 일이 아니면 null
      */
     async set(id: string, on: boolean, askKey: string | null): Promise<void> {
-      const marks = await read()
+      const marks = await read().catch(() => {
+        throw new Error('저장해 둔 표시를 읽지 못해 바꾸지 않았습니다. 잠시 뒤 다시 눌러 주세요.')
+      })
       if (on) {
         if (!askKey) throw new Error('지금 답을 기다리는 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
         marks[id] = askKey

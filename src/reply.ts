@@ -1,7 +1,7 @@
 // 카드의 답글 아이콘. 카드 안 글 칸에 쓴 글을 그 작업의 봇 대화에 보내고, 이 컴퓨터의 대화면 채팅창에 연다.
 // 항목 카드는 글 앞에 항목 번호 머리말을 붙여 봇이 새 항목을 만들지 않고 그 항목에 이어서 하게 한다(사무실 지침 예시와 짝).
 // 글은 셸을 거치지 않고 orca CLI의 인자 하나로 넘긴다(runOrca가 execFile로 실행).
-import type { RunOrca } from './cli'
+import { OrcaTimeout, type RunOrca } from './cli'
 
 /** 답글을 보낼 카드. 값은 모두 Orca가 준 그대로다 */
 export type ReplyTarget = {
@@ -32,6 +32,13 @@ export type ReplyResult = {
   note: string | null
   /** 다른 컴퓨터 봇이면 그 이름 */
   computer: string | null
+}
+
+/** 답을 받지 못해 갔는지 모름. 이미 갔을 수 있어 그대로 다시 보내면 두 번 간다 */
+export class SentUnknown extends Error {
+  constructor() {
+    super('보냈는지 확인하지 못했습니다. 이미 갔을 수 있으니 봇의 대화를 확인한 뒤 다시 보내 주세요.')
+  }
 }
 
 /** 머리말. 사무실 지침 예시의 「[항목 #N에 이어서]」와 같아야 한다 */
@@ -104,6 +111,7 @@ export async function sendReply(
     const value = (sent as { receipt?: { delivery?: unknown } | null } | null)?.receipt?.delivery
     delivery = typeof value === 'string' ? value : ''
   } catch (error) {
+    if (error instanceof OrcaTimeout) throw new SentUnknown()
     throw new Error(`보내지 못했습니다. (${message(error)})`)
   }
   const queued = delivery.includes('queued')

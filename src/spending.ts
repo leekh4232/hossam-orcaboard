@@ -11,7 +11,7 @@ export type Files = {
 }
 
 /** 출처: https://platform.claude.com/docs/en/about-claude/pricing (Model pricing, Fast mode pricing) */
-export const PRICED_ON = '2026-12-14'
+export const PRICED_ON = '2026-12-26'
 
 // 100만 토큰당 달러: 입력, 5분 캐시 쓰기, 1시간 캐시 쓰기, 캐시 읽기, 출력
 type Price = [input: number, write5m: number, write1h: number, read: number, output: number]
@@ -21,12 +21,14 @@ const PRICES: Record<string, Price> = {
   'claude-fable-5-2': [8, 10, 16, 0.2, 40],
   'claude-fable-5-1': [10, 12.5, 20, 0.25, 50],
   'claude-fable-5': [10, 12.5, 20, 1, 50],
+  'claude-opus-5-6': [4, 5, 8, 0.2, 20],
   'claude-opus-5-5': [4, 5, 8, 0.2, 20],
   'claude-opus-5': [5, 6.25, 10, 0.5, 25],
   'claude-opus-4-8': OPUS_4,
   'claude-opus-4-7': OPUS_4,
   'claude-opus-4-6': OPUS_4,
   'claude-opus-4-5': OPUS_4,
+  'claude-sonnet-5-6': [2, 2.5, 4, 0.1, 10],
   'claude-sonnet-5-5': [2, 2.5, 4, 0.1, 10],
   'claude-sonnet-5': [2, 2.5, 4, 0.2, 10],
   'claude-sonnet-4-6': SONNET_4,
@@ -38,7 +40,7 @@ const PRICES: Record<string, Price> = {
 const LONG_HAIKU: Price = [0.5, 0.625, 1, 0.05, 2.5]
 const LONG = 100_000
 // 빠른 모드는 입력과 출력이 두 배이고 캐시 배수도 그 위에 곱한다.
-const FAST = new Set(['claude-fable-5-2', 'claude-opus-5-5', 'claude-opus-5'])
+const FAST = new Set(['claude-fable-5-2', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5'])
 // 미국에서만 처리하게 한 요청은 1.1배. 4.6 이후 모델에만 있는 설정이다.
 const US_ONLY = 1.1
 
@@ -128,6 +130,15 @@ function readSession(body: string, first: string | null = null) {
   return { calls: [...calls.values()], sessions, callers }
 }
 
+/** 하위 에이전트를 부른 도구 호출의 id. 깨졌거나 쓰는 중이면 모름('') */
+function callerIn(meta: string): string {
+  try {
+    return (JSON.parse(meta) as { toolUseId?: string } | null)?.toolUseId ?? ''
+  } catch {
+    return ''
+  }
+}
+
 async function subagentFiles(dir: string, files: Files): Promise<string[]> {
   const entries = await files.list(dir).catch(() => [])
   const found = await Promise.all(
@@ -163,12 +174,15 @@ export async function countSpending(
   const since = Math.min(...[...wanted.values()].map(({ startedAt }) => startedAt ?? 0))
   const matched = new Set<string>()
   const partial = new Set<string>()
+  /** 읽지 못한 폴더와 파일. 그 안에 이 일이 있었는지는 알 수 없다 */
+  let unread = 0
   // 이어 쓴 대화는 앞 내용을 새 파일에 복사하기도 하므로 응답 id로 한 번만 센다.
   const counted = new Map<string, Call>()
   const isWanted = (run: string | null): run is string => run !== null && wanted.has(run)
 
   async function readFile(path: string) {
-    const body = await files.read(path)
+    const body = await files.read(path).catch(() => null)
+    if (body === null) return void unread++
     if (![...wanted.keys()].some((id) => body.includes(`--dispatch-id ${id}`))) return
     const { calls, sessions, callers } = readSession(body)
     const mine = [...sessions].filter(([id, session]) => {
@@ -192,14 +206,19 @@ export async function countSpending(
         signal?.throwIfAborted()
         const flow = /\/workflows\/([^/]+)\//.exec(file)?.[1]
         const meta = flow ? '{}' : await files.read(file.replace(/\.jsonl$/, '.meta.json')).catch(() => '{}')
-        const caller = flow ?? (JSON.parse(meta) as { toolUseId?: string }).toolUseId ?? ''
+        const caller = flow ?? callerIn(meta)
         // 지시가 하나뿐인 대화라면 따질 것이 없다.
         const run = callers.get(caller) ?? (sessions.size === 1 ? [...sessions.keys()][0] : null)
         if (run === null && !callers.has(caller)) {
           unknown.push(file)
           continue
         }
-        const inner = readSession(await files.read(file), run)
+        const text = await files.read(file).catch(() => null)
+        if (text === null) {
+          for (const id of here) partial.add(id)
+          continue
+        }
+        const inner = readSession(text, run)
         inner.callers.forEach((value, key) => callers.set(key, value))
         inner.calls.forEach(add)
       }
@@ -211,7 +230,9 @@ export async function countSpending(
   if (wanted.size) {
     for (const { name, folder } of await files.list(root).catch(() => [])) {
       if (!folder) continue
-      for (const entry of await files.list(`${root}/${name}`)) {
+      const entries = await files.list(`${root}/${name}`).catch(() => null)
+      if (!entries) unread++
+      for (const entry of entries ?? []) {
         if (entry.folder || !entry.name.endsWith('.jsonl')) continue
         signal?.throwIfAborted()
         const path = `${root}/${name}/${entry.name}`
@@ -248,6 +269,7 @@ export async function countSpending(
     workers: workers.length,
     missing,
     partial: partial.size,
+    unread,
     shared: workers.filter(({ shared }) => shared).length,
     models: [...models.values()].sort((a, b) => b.tokens.output - a.tokens.output),
     pricedOn: PRICED_ON
