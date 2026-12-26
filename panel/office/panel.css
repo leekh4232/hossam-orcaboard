@@ -106,6 +106,7 @@
 }
 #office-root .head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
@@ -120,8 +121,8 @@
 }
 #office-root .head-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  flex-shrink: 0;
 }
 #office-root .head-actions button {
   white-space: nowrap;
@@ -129,9 +130,9 @@
 #office-root .sort {
   position: relative;
 }
+/* 정렬 단추는 단추 줄의 맨 왼쪽이라, 오른쪽에 맞추면 좁은 폭에서 목록의 왼쪽이 잘린다 */
 #office-root .sort .dd-list {
-  left: auto;
-  right: 0;
+  right: auto;
   min-width: max-content;
 }
 #office-root .card .badges {
@@ -155,9 +156,8 @@ nav#tabs {
   gap: 2px;
   border-bottom: 1px solid var(--orca-border);
   margin-bottom: 12px;
-  /* 0.9.0 탭이 늘어 좁은 패널에서 페이지가 옆으로 넘치지 않게, 탭 줄만 옆으로 밀어 봄 */
-  overflow-x: auto;
-  scrollbar-width: none;
+  /* 좁은 패널에서 뒤쪽 탭이 가려지지 않게 다음 줄로 넘김 */
+  flex-wrap: wrap;
 }
 nav#tabs button {
   flex: 0 0 auto;
@@ -462,8 +462,18 @@ nav#tabs button[aria-selected='true'] {
   white-space: nowrap;
 }
 #office-root .dd-list li:hover,
+#office-root .dd-list li:focus,
 #office-root .dd-list li.on {
   background: color-mix(in srgb, var(--orca-foreground) 8%, transparent);
+}
+#office-root .dd-list li:focus-visible {
+  outline: 2px solid var(--orca-ring);
+  outline-offset: -2px;
+}
+#office-root td button.row-open {
+  color: inherit;
+  text-align: left;
+  white-space: normal;
 }
 #office-root .dd-list .tick {
   width: 14px;

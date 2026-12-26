@@ -396,3 +396,9 @@ test('0.9.16 값을 받지 못한 컴퓨터와 옛 판 컴퓨터도 줄이 있�
   const unread = mergeAccounts(null, [remote('맥', 'ok', NOW, [], [acct({ email: 'team@example.com', active: true })])], NOW).cards[0].machines[0]
   assert.deepEqual([unread.state, unread.old, unread.note], ['unknown', true, '아직 읽지 않음'])
 })
+
+test('7일이 넘게 남은 풀림은 요일이 아니라 날짜로 적는다', () => {
+  const tenDays = new Date(2026, 11, 24, 3, 0).getTime()
+  assert.equal(meters(usage({ limits: [sessionLimit(10, tenDays)] }), NOW)[0].detail.split('에')[0], '12월 24일 03:00')
+  assert.equal(meters(usage({ limits: [sessionLimit(10, TUESDAY)] }), NOW)[0].detail.split('에')[0], '화요일 03:00')
+})

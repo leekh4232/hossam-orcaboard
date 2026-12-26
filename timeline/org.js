@@ -6,6 +6,8 @@
 // @ts-check
 import { connect, request } from './api.js'
 import { avatarStore, AVATAR_EVERY_MS, clock, stepPercent } from '../panel/format.js'
+import { stateOf, workingCount } from './format.js'
+import { holdFocus } from '../panel/screen.js'
 import { unfold } from '../panel/office/view.js'
 /** @typedef {import('../src/protocol').Board} Board */
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
@@ -40,15 +42,6 @@ function el(tag, className, ...children) {
   if (className) node.className = className
   for (const child of children) if (child) node.append(child)
   return node
-}
-
-/** 작업의 상태 색과 낱말. 색만으로 뜻을 전하지 않게 낱말을 늘 함께 보인다 @param {OpenTask} task */
-function stateOf(task) {
-  if (task.status === 'needs_you' && !task.answered) return { tone: 'bad', word: '결정 필요' }
-  if (task.status === 'waiting') return { tone: 'idle', word: '외부 대기' }
-  if (task.status === 'planned') return { tone: 'idle', word: '시작 전' }
-  if ((task.lateMinutes ?? 0) > 0) return { tone: 'warn', word: '늦어짐' }
-  return { tone: 'ok', word: '진행 중' }
 }
 
 /** 봇 id마다 그 봇의 열린 항목(대표 카드는 펼쳐 실제 항목으로 셈) */
@@ -103,6 +96,7 @@ function roleLine(role) {
 /** 펼치고 접은 상태를 기억하는 상자 @param {Set<string>} memory @param {boolean} openByDefault @param {string} key @param {string} className @param {Node} summary @param {Node} body */
 function fold(memory, openByDefault, key, className, summary, body) {
   const details = /** @type {HTMLDetailsElement} */ (el('details', className, summary, body))
+  details.dataset.id = key
   details.open = openByDefault !== memory.has(key)
   details.addEventListener('toggle', () => {
     if (details.open === openByDefault) memory.delete(key)
@@ -132,7 +126,9 @@ function drawCard(bot, tasks) {
           return el('li', `st-${tone}`, el('b', '', word), ` #${task.number} ${task.title}${percent === null ? '' : ` · ${percent}%`}`)
         })
       )
-    : el('ul', 'list', el('li', 'none', '진행 중인 작업 없음'))
+    : el('ul', 'list', el('li', 'none', '열린 작업 없음'))
+  const working = workingCount(tasks)
+  const others = tasks.length - working
   return el(
     'article',
     'card',
@@ -140,13 +136,13 @@ function drawCard(bot, tasks) {
     // 역할과 주요 담당 업무는 모두 SOUL.md 첫 문단(specialty)이라 한 번만 보인다
     el('h4', '', '역할·주요 담당 업무'),
     roleText(bot.role),
-    fold(opened, false, bot.id, 'more', el('summary', '', '진행 중인 작업 ', el('span', '', `${tasks.length}건`)), list)
+    fold(opened, false, bot.id, 'more', el('summary', '', '진행 중인 작업 ', el('span', '', `${working}건${others ? ` · 그 밖 ${others}건` : ''}`)), list)
   )
 }
 
 /** @param {ChartBot[]} bots @param {Map<string, OpenTask[]>} work */
 const countText = (bots, work) => {
-  const n = bots.reduce((sum, b) => sum + (work.get(b.id)?.length ?? 0), 0)
+  const n = workingCount(bots.flatMap((b) => work.get(b.id) ?? []))
   return `${bots.length}명 · ${n ? `진행 중 ${n}건` : '진행 중 없음'}`
 }
 
@@ -176,7 +172,7 @@ function draw() {
   const parts = teams.map(([team, bots]) => `${team} ${bots.length}`)
   const tiles = [
     [`${chart.bots.length}명`, `직원 수(${parts.join(', ')})`],
-    [`${all.length}건`, '진행 중인 작업'],
+    [`${workingCount(all)}건`, '진행 중인 작업'],
     [`${words.filter((w) => w === '결정 필요').length}건`, '주인 결정 대기'],
     [`${words.filter((w) => w === '외부 대기').length}건`, '외부 대기']
   ]
@@ -187,8 +183,10 @@ function draw() {
   const lead = teams.find(([team]) => team === LEAD)
   const others = teams.filter(([team]) => team !== LEAD).map(([team, bots]) => drawTeam(team, bots, work))
   const below = others.length ? el('ul', 't', ...others) : null
+  const restore = holdFocus(get('tree'))
   get('tree').replaceChildren(lead ? el('ul', 't', drawTeam(LEAD, lead[1], work, below)) : below ?? '')
   get('tree').hidden = false
+  restore()
 
   get('meta').replaceChildren(
     el('span', '', `기준 시각 ${clock(board?.readAt ?? chart.readAt)}`),

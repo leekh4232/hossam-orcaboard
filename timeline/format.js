@@ -269,3 +269,15 @@ export function spendingNotes({ workers, missing, partial, unread, shared, model
     shared ? `워커 ${shared}개는 다른 작업에도 연결돼 있어 두 작업에 모두 나옵니다.` : ''
   ].filter(Boolean)
 }
+
+/** 작업의 상태 색과 낱말. 색만으로 뜻을 전하지 않게 낱말을 늘 함께 보인다 @param {import('../src/protocol').OpenTask} task */
+export function stateOf(task) {
+  if (task.status === 'needs_you' && !task.answered) return { tone: 'bad', word: '결정 필요' }
+  if (task.status === 'waiting') return { tone: 'idle', word: '외부 대기' }
+  if (task.status === 'planned') return { tone: 'idle', word: '시작 전' }
+  if ((task.lateMinutes ?? 0) > 0) return { tone: 'warn', word: '늦어짐' }
+  return { tone: 'ok', word: '진행 중' }
+}
+
+/** 실제로 진행 중인 작업 수. 시작 전·외부 대기·결정 필요는 세지 않는다 @param {import('../src/protocol').OpenTask[]} tasks */
+export const workingCount = (tasks) => tasks.filter((task) => ['진행 중', '늦어짐'].includes(stateOf(task).word)).length

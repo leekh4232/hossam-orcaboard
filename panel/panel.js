@@ -34,6 +34,7 @@ import {
 } from './format.js'
 import { accountLabel, aiIcon, aiLines, aiName, mergeAccounts, noValue, providerSections, switchWarning } from './usage.js'
 import { startAppBar } from './appbar.js'
+import { failText, holdFocus, limited, settled, UNSURE, WRITE } from './screen.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
 /** @typedef {import('../src/protocol').WorkingChat} WorkingChat */
@@ -47,6 +48,7 @@ import { startAppBar } from './appbar.js'
 const STATUS = { planned: '시작 전', in_progress: '진행 중', waiting: '기다리는 중', needs_you: '내 답을 기다림' }
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
 const VIEW = 'view'
+const UNMARKED = '답이 오지 않아 표시됐는지 확인하지 못했습니다. 새로고침한 뒤 확인해 주세요.'
 
 /** @template {HTMLElement} T @param {string} id @param {new () => T} type @returns {T} */
 function get(id, type) {
@@ -561,7 +563,7 @@ async function sendReply(id) {
   /** @type {Opened} */
   let result
   try {
-    const sent = await orca.plugin.request('reply.send', { id, text: area.value })
+    const sent = await settled(orca.plugin.request('reply.send', { id, text: area.value }, WRITE))
     replyForms.delete(id)
     replyPlaces.delete(id)
     result = { id, text: sentText(sent), failed: !sent.opened && !sent.computer }
@@ -644,7 +646,7 @@ async function stopTask(id, kind) {
   /** @type {Opened} */
   let result
   try {
-    result = { id, text: stoppedText(await orca.plugin.request('task.stop', { id, kind }), id.startsWith('chat:')), failed: false }
+    result = { id, text: stoppedText(await settled(orca.plugin.request('task.stop', { id, kind }, WRITE)), id.startsWith('chat:')), failed: false }
     stopAsk = null
   } catch (error) {
     result = { id, text: /** @type {Error} */ (error).message, failed: true }
@@ -693,10 +695,10 @@ async function mark(id, on) {
   opened = null
   draw()
   try {
-    await orca.plugin.request('answered.set', { id, on })
+    await limited(orca.plugin.request('answered.set', { id, on }), undefined, UNMARKED)
     pendingMarks.set(id, { on, at: Date.now() })
   } catch (error) {
-    opened = { id, text: `표시하지 못했습니다. (${/** @type {Error} */ (error).message})`, failed: true }
+    opened = { id, text: failText('표시하지 못했습니다.', error), failed: true }
   }
   marking = null
   draw()
@@ -731,7 +733,7 @@ let servers = []
 
 async function refreshServers() {
   try {
-    servers = await orca.plugin.request('servers.read', null)
+    servers = await limited(orca.plugin.request('servers.read', null))
     draw()
   } catch {
     // 서버 목록만 못 읽은 것이라 작업 현황은 그대로 보인다
@@ -1264,7 +1266,7 @@ async function openSwitch(card, computer, mode = 'switch') {
   usageStatus.textContent = ''
   drawUsage()
   try {
-    targets = await orca.plugin.request('account.targets', null)
+    targets = await limited(orca.plugin.request('account.targets', null))
   } catch (error) {
     if (switching?.key === card.key) switching.error = `확인할 값을 읽지 못했습니다. (${/** @type {Error} */ (error).message})`
   }
@@ -1281,12 +1283,12 @@ async function runSwitch(card) {
   try {
     if (computer === null) {
       if (!card.local) throw new Error('이 컴퓨터에 없는 계정입니다.')
-      usage = await orca.plugin.request('account.select', { agent: card.agent, id: card.local.id })
+      usage = await settled(orca.plugin.request('account.select', { agent: card.agent, id: card.local.id }, WRITE))
       usageStatus.textContent = `이 컴퓨터의 ${card.name}를 ${accountLabel(card)}(으)로 바꿨습니다. 새로 시작하는 ${card.name}부터 이 계정을 씁니다.`
     } else {
       if (!botId) throw new Error('부탁할 봇을 골라 주세요.')
       const { agent, email, org, provider, workspace, system } = card.account
-      const sent = await orca.plugin.request('account.ask', { computer, botId, account: { agent, email, org, provider, workspace, system } })
+      const sent = await settled(orca.plugin.request('account.ask', { computer, botId, account: { agent, email, org, provider, workspace, system } }, WRITE))
       const bot = botsOn(computer).find((one) => one.id === botId)?.name ?? botId
       askBots = { ...askBots, [computer]: botId }
       orca.storage.set('askBot', askBots).catch(() => undefined)
@@ -1297,7 +1299,7 @@ async function runSwitch(card) {
     // 확인 줄은 열린 채로 둔다
     if (switching) {
       switching.busy = false
-      switching.error = `${computer === null ? '바꾸지' : '부탁을 보내지'} 못했습니다. (${/** @type {Error} */ (error).message})`
+      switching.error = failText(`${computer === null ? '바꾸지' : '부탁을 보내지'} 못했습니다.`, error)
     }
   }
   drawUsage()
@@ -1324,7 +1326,7 @@ function quitButton(focus, close) {
 /** 로그인을 시작한다. 진행과 결과는 account.flow로 온다 @param {string} agent @param {string | null} id */
 async function startSignIn(agent, id) {
   usageStatus.textContent = ''
-  await orca.plugin.request('account.signIn', { agent, id })
+  await limited(orca.plugin.request('account.signIn', { agent, id }), undefined, UNSURE)
   switching = null
   adding = null
 }
@@ -1340,14 +1342,14 @@ async function runManage(card) {
   try {
     if (mode === 'again') await startSignIn(agent, managed.id)
     else {
-      usage = await orca.plugin.request('account.remove', { agent, id: managed.id })
+      usage = await settled(orca.plugin.request('account.remove', { agent, id: managed.id }, WRITE))
       usageStatus.textContent = `이 컴퓨터의 Orca에서 ${card.name} ${card.email ?? '이메일 모름'} 계정을 지웠습니다.`
       switching = null
     }
   } catch (error) {
     if (switching) {
       switching.busy = false
-      switching.error = `${mode === 'again' ? '로그인을 시작하지' : '지우지'} 못했습니다. (${/** @type {Error} */ (error).message})`
+      switching.error = failText(`${mode === 'again' ? '로그인을 시작하지' : '지우지'} 못했습니다.`, error)
     }
   }
   drawUsage()
@@ -1586,8 +1588,7 @@ function drawUsage() {
   const now = Date.now()
   const { cards, missing } = mergeAccounts(usage, remoteUsage, now)
   if (switching && !cards.some(({ key }) => key === switching?.key) && !switching.busy) switching = null
-  const active = document.activeElement
-  const focus = active instanceof HTMLElement && usageBox.contains(active) ? active.dataset.focus : undefined
+  const restore = holdFocus(usageBox)
   const left = missing.length ? el('p', 'usage-missing muted', `사용량을 받지 못한 컴퓨터: ${missing.join(', ')}`) : null
   if (left) left.title = '그 컴퓨터가 0.9.2보다 옛 버전이거나 끊겼거나 아직 남기지 않았습니다'
   const empty = cards.length ? null : el('p', 'muted', usage ? '보일 AI 계정이 없습니다.' : '아직 읽지 않았습니다.')
@@ -1613,10 +1614,13 @@ function drawUsage() {
   }, true)
   const top = [el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량'), add), drawSignIn(), drawAdding()].filter((node) => node !== null)
   usageBox.replaceChildren(...top, ...sections, ...(empty ? [empty] : []), ...(left ? [left] : []))
-  if (focus) {
-    const again = Array.from(usageBox.querySelectorAll('[data-focus]')).find((node) => node instanceof HTMLElement && node.dataset.focus === focus)
-    if (again instanceof HTMLElement) again.focus()
-  }
+  restore()
+}
+
+/** 스스로 다시 그리기. 고르는 중인 선택 칸이 닫히지 않게 칸에서 벗어날 때까지 미룬다 */
+function redrawUsage() {
+  const active = document.activeElement
+  if (!(active instanceof HTMLSelectElement && usageBox.contains(active))) drawUsage()
 }
 
 /** 작업 목록과 따로 읽는다. 실패한 까닭은 worker가 usage.failed로 알린다 */
@@ -1627,12 +1631,12 @@ async function refreshUsage() {
   }
   readingUsage = true
   try {
-    usage = await orca.plugin.request('usage.read', null)
+    usage = await limited(orca.plugin.request('usage.read', null))
   } catch {
     if (usage) usage = { ...usage, failed: true }
   }
   try {
-    remoteUsage = await orca.plugin.request('usage.remote', null)
+    remoteUsage = await limited(orca.plugin.request('usage.remote', null))
     remoteByName = new Map(remoteUsage.map((remote) => [remote.computer, remote]))
   } catch {
     // 읽지 못하면 앞서 받은 값을 그대로 둔다. 받은 시각이 함께 보이므로 지금 값처럼 보이지 않는다
@@ -1642,7 +1646,7 @@ async function refreshUsage() {
   usageReadAt.textContent = `${clock(usageRead)} 갱신`
   usageRefresh.textContent = '새로고침'
   usageRefresh.removeAttribute('aria-disabled')
-  drawUsage()
+  redrawUsage()
   // 카드의 사용량도 같은 값을 쓴다.
   draw()
   if (readUsageAgain) {
@@ -1666,7 +1670,7 @@ orca.plugin
   .then((now) => (now.phase !== 'idle' || (now.result && Date.now() - now.result.at < 5 * 60_000) ? applySignIn(now) : undefined))
   .catch(() => undefined)
 // 자동 새로고침을 꺼 두어도 풀리는 시각이 지난 값이 지금 값처럼 남지 않게, 읽지 않고 다시 그리기만 한다.
-setInterval(drawUsage, 30_000)
+setInterval(redrawUsage, 30_000)
 
 // 0.9.15 AI 사용량 탭: 단추, 탭으로 돌아올 때, 보는 동안 1분마다 읽는다. Orca가 받아 둔 값만 읽으므로 AI를 부르지 않는다
 let usageRead = 0
@@ -1698,17 +1702,6 @@ let reading = false
 let readAgain = false
 let timer = 0
 let lastTry = 0
-
-/** 워커가 한가해 내려가는 동안 보낸 요청이 끝나지 않으면 「읽는 중」에 멈춰 다음 갱신도 막히므로 기다림에 끝을 둔다 */
-const READ_LIMIT = 60_000
-
-/** @template T @param {Promise<T>} request @returns {Promise<T>} */
-function limited(request) {
-  return new Promise((resolve, reject) => {
-    const stop = setTimeout(() => reject(new Error('1분 안에 읽지 못했습니다. 다시 읽습니다')), READ_LIMIT)
-    request.then(resolve, reject).finally(() => clearTimeout(stop))
-  })
-}
 
 /** 마지막으로 읽은 때부터 주기를 센다 */
 function schedule() {
@@ -1743,7 +1736,7 @@ async function refresh() {
     problem.hidden = true
     draw()
     // 일하는 AI가 바뀌면 사용량 묶음도 바뀐다.
-    drawUsage()
+    redrawUsage()
     void loadAvatars(board)
   } catch (error) {
     // 마지막으로 읽은 화면은 그대로 두고 언제 것인지 알린다.
@@ -1775,11 +1768,11 @@ async function open(id, action, text, worker) {
   /** @type {Opened} */
   let result
   try {
-    if (action === 'flow') await orca.plugin.request('flow.open', worker ? { computer: worker } : null)
-    else if (action === 'timeline') await orca.plugin.request('task.open', worker ? { id, worker } : { id })
-    else if (action === 'worker' && worker) await orca.plugin.request('worker.open', { id, worker })
-    else if (action === 'answer') await orca.plugin.request('answer.open', { id })
-    else await orca.plugin.request('chat.open', { id })
+    if (action === 'flow') await limited(orca.plugin.request('flow.open', worker ? { computer: worker } : null), undefined, UNSURE)
+    else if (action === 'timeline') await limited(orca.plugin.request('task.open', worker ? { id, worker } : { id }), undefined, UNSURE)
+    else if (action === 'worker' && worker) await limited(orca.plugin.request('worker.open', { id, worker }), undefined, UNSURE)
+    else if (action === 'answer') await limited(orca.plugin.request('answer.open', { id }), undefined, UNSURE)
+    else await limited(orca.plugin.request('chat.open', { id }), undefined, UNSURE)
     // 이미 보고 있던 화면이면 달라지는 것이 없으므로 눌린 것을 글로 알린다.
     result = { id, text, failed: false }
     setTimeout(() => {

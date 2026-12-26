@@ -25,6 +25,7 @@ const FILES: Record<string, string> = {
   'panel/format.js': 'text/javascript; charset=utf-8',
   // 흐름 보기의 워커 줄이 패널과 같은 AI 이름(aiName)을 쓴다
   'panel/usage.js': 'text/javascript; charset=utf-8',
+  'panel/screen.js': 'text/javascript; charset=utf-8',
   // 0.9.0 오른쪽 위 이름·버전·업데이트 상태(패널과 같은 파일)
   'panel/appbar.js': 'text/javascript; charset=utf-8',
   'panel/appbar.css': 'text/css; charset=utf-8'

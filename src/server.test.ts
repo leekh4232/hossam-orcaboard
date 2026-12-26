@@ -61,7 +61,7 @@ test('127.0.0.1의 빈 포트에 띄우고, 한 번짜리 주소로 들어온 �
     assert.match(html.headers.get('content-type') ?? '', /text\/html/)
     assert.match(await html.text(), /timeline\.js/)
     // 페이지가 상대 주소로 부르는 파일
-    for (const file of ['timeline.js', 'api.js', 'format.js', 'timeline.css', 'flow.html', '../panel/format.js', '../panel/usage.js', '../panel/office/view.js']) {
+    for (const file of ['timeline.js', 'api.js', 'format.js', 'timeline.css', 'flow.html', '../panel/format.js', '../panel/usage.js', '../panel/screen.js', '../panel/office/view.js']) {
       assert.equal((await get(file)).status, 200, file)
     }
     const read = await post('../api/task.read')

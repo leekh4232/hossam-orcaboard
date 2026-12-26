@@ -6,6 +6,7 @@
 import { connect, request } from './api.js'
 import { avatarStore, AVATAR_EVERY_MS, cardPress, clock, colorOf, columnTitle, duration, flowColumns, flowLinked, nowText, workerLines } from '../panel/format.js'
 import { aiName } from '../panel/usage.js'
+import { holdFocus } from '../panel/screen.js'
 import { unfold } from '../panel/office/view.js'
 /** @typedef {import('../src/protocol').Board} Board */
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
@@ -247,6 +248,7 @@ function draw() {
     return
   }
   const left = main.scrollLeft
+  const restore = holdFocus(main)
   const row = el(
     'div',
     'columns',
@@ -260,6 +262,7 @@ function draw() {
   row.prepend(wires)
   main.replaceChildren(row)
   main.scrollLeft = left
+  restore()
   drawWires(row, wires, links)
 }
 

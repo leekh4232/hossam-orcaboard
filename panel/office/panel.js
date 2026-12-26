@@ -43,6 +43,7 @@ import {
   toggle
 } from './view.js'
 import { avatarStore, AVATAR_EVERY_MS, mailMark } from '../format.js'
+import { failText, holdFocus, isTyping, moveIn } from '../screen.js'
 
 /** 일하는 워커 계기판. 기준이 0이면 수만 보이고 넘침 표시를 하지 않는다 @param {number} workers @param {number} limit */
 function workerMeter(workers, limit) {
@@ -67,7 +68,8 @@ const state = {
   /** 탭 안의 화면: org(list|bot|remote|add|autos) */
   view: 'list',
   busy: false,
-  error: '',
+  /** 읽기·열기에 실패한 까닭. 열쇠는 자료 이름이고, 다시 읽히면 그것만 지운다 @type {Record<string, string>} */
+  errors: {},
   org: null,
   models: null,
   projects: null,
@@ -75,6 +77,8 @@ const state = {
   cleanup: null,
   backup: null,
   detail: null,
+  /** 봇 상세로 연 봇의 이름 */
+  bot: '',
   /** 0.9.28 다른 컴퓨터 봇 화면 { bot, file, text, confirm, busy, result, role, plan }. role·plan은 0.9.40 역할 바꾸기에서 고른 값과 미리보기 */
   remote: null,
   /** 「지침 다시 적용」 확인 창 { bot, plan }. bot이 null이면 모든 봇(조직 탭 머리), 이름이면 그 봇 상세, `remote:<봇 id>`면 다른 컴퓨터 봇 화면 */
@@ -147,7 +151,7 @@ function el(tag, attrs, ...children) {
   return node
 }
 
-const button = (label, onClick, extra = {}) => el('button', { type: 'button', onClick, disabled: state.busy || extra.disabled, class: extra.class, title: extra.title }, label)
+const button = (label, onClick, extra = {}) => el('button', { type: 'button', onClick, disabled: state.busy || extra.disabled, class: extra.class, id: extra.id, title: extra.title }, label)
 
 function select(options, value, onChange, label) {
   return el(
@@ -240,7 +244,8 @@ function table(columns, rows, opts = {}) {
             })
           )
         : null,
-      columns.map((c) => el('td', {}, r.cells[c.key] ?? ''))
+      // 줄을 누르면 자세히 보이는 표는 첫 칸을 단추로 두어 키보드로도 연다(누름은 줄로 올라감)
+      columns.map((c, at) => el('td', {}, opts.onRow && at === 0 ? el('button', { type: 'button', class: 'link row-open' }, r.cells[c.key] ?? '') : (r.cells[c.key] ?? '')))
     )
   )
   if (rows.length === 0) return el('p', { class: 'muted' }, opts.empty ?? '없습니다')
@@ -273,13 +278,25 @@ async function act(title, ask, after) {
 
 /** 읽기. 실패하면 화면 위에 까닭을 보임 */
 async function load(key, ask) {
+  const turn = (turns[key] = (turns[key] ?? 0) + 1)
   try {
-    state[key] = await ask()
-    state.error = ''
+    const got = await ask()
+    // 뒤에 보낸 읽기가 있으면 늦게 온 앞의 답은 버린다
+    if (turn !== turns[key]) return
+    state[key] = got
+    delete state.errors[key]
   } catch (error) {
-    state.error = `${NAMES[key] ?? key} 읽기 실패: ${errorText(error)}`
+    if (turn !== turns[key]) return
+    state.errors[key] = `${NAMES[key] ?? key} 읽기 실패: ${errorText(error)}`
   }
-  draw()
+  drawSoon()
+}
+/** 자료마다 마지막으로 보낸 읽기의 차례 @type {Record<string, number>} */
+const turns = {}
+
+/** 아직 받지 못한 자료의 자리. 실패했으면 위의 까닭과 함께 다시 읽을 단추를 둔다 */
+function pending(key) {
+  return state.errors[key] ? el('p', { class: 'muted' }, '읽지 못했습니다. ', button('다시 읽기', () => { delete state.errors[key]; draw(); void reload() }, { class: 'link' })) : el('p', { class: 'muted' }, '읽는 중')
 }
 
 const loaders = {
@@ -329,6 +346,7 @@ function openTab(id) {
   state.tab = id
   state.view = 'list'
   state.menu = null
+  state.errors = {}
   result.hidden = true
   orca.storage.set('tab', id).catch(() => undefined)
   draw()
@@ -349,22 +367,11 @@ function sortMenu() {
     { class: 'sort' },
     el(
       'button',
-      { type: 'button', 'aria-haspopup': 'listbox', 'aria-expanded': String(open), title: '봇 카드 정렬', onClick: (ev) => { ev.stopPropagation(); state.menu = open ? null : 'orgSort'; draw() } },
+      { type: 'button', 'data-focus': 'menu:orgSort', 'aria-haspopup': 'listbox', 'aria-expanded': String(open), title: '봇 카드 정렬', onClick: (ev) => { ev.stopPropagation(); setMenu(open ? null : 'orgSort') } },
       `정렬: ${picked.short} ▾`
     ),
     open
-      ? el(
-          'ul',
-          { class: 'dd-list', role: 'listbox', 'aria-label': '봇 카드 정렬' },
-          ORG_SORTS.map((s) =>
-            el(
-              'li',
-              { role: 'option', 'aria-selected': String(s.value === state.orgSort), class: s.value === state.orgSort ? 'on' : undefined, onClick: (ev) => { ev.stopPropagation(); state.menu = null; pickSort(s.value) } },
-              el('span', { class: 'tick' }, s.value === state.orgSort ? '✓' : ''),
-              s.label
-            )
-          )
-        )
+      ? listbox('orgSort', '봇 카드 정렬', ORG_SORTS.map((s) => ({ ...s, current: s.value === state.orgSort })), state.orgSort, pickSort)
       : null
   )
 }
@@ -397,7 +404,7 @@ window.addEventListener('board:read', (ev) => {
 
 function orgList() {
   const org = state.org
-  if (!org) return el('p', { class: 'muted' }, '읽는 중')
+  if (!org) return pending('org')
   const loads = botLoads(state.board, org.bots)
   const work = botWork(state.board, org.bots)
   // 작업 상태 정렬일 때만 0.9.4의 작업 상태 배지(작업 중·답 대기 …)를 함께 보임
@@ -475,7 +482,7 @@ function reapplyBox(bot) {
     state.reapply = null
     if (asked > 0) await loadRemoteAsks()
     // 봇 상세는 새 SOUL.md를 다시 읽음. 저장하지 않은 편집이 있으면 editing()이 막아 버릴 것이 없음
-    if (bot !== null && state.view === 'bot') {
+    if (bot !== null && state.view === 'bot' && state.detail?.name === bot) {
       state.detail = await orca.plugin.request('bot.read', { bot }, MID)
       state.edit = editOf(state.detail)
     }
@@ -553,8 +560,9 @@ function autoReapplyBox() {
 async function openChart() {
   try {
     await orca.plugin.request('orgchart.open', null, MID)
+    delete state.errors.chart
   } catch (error) {
-    state.error = `조직도 열기 실패: ${errorText(error)}`
+    state.errors.chart = `조직도 열기 실패: ${errorText(error)}`
     draw()
   }
 }
@@ -582,7 +590,14 @@ function go(view) {
   draw()
 }
 
+/** 봇 상세를 연 차례. 늦게 온 앞 봇의 답이 뒤에 연 봇을 덮지 않게 한다 */
+let botTurn = 0
+
 async function openBot(name) {
+  const turn = ++botTurn
+  const stale = () => turn !== botTurn || state.view !== 'bot'
+  delete state.errors.bot
+  state.bot = name
   state.view = 'bot'
   state.detail = null
   state.saveResult = null
@@ -594,13 +609,15 @@ async function openBot(name) {
   draw()
   try {
     const [d, draft] = await Promise.all([orca.plugin.request('bot.read', { bot: name }, MID), orca.storage.get('draft').catch(() => null)])
+    if (stale()) return
     state.detail = d
     const restored = restoreDraft(d, draft)
     state.edit = restored.edit
     state.draftNote = restored.note
     state.menu = null
   } catch (error) {
-    state.error = errorText(error)
+    if (stale()) return
+    state.errors.bot = `${name} 읽기 실패: ${errorText(error)}`
   }
   draw()
 }
@@ -662,7 +679,7 @@ function remoteView() {
       const sent = await orca.plugin.request('guide.ask', { computer: bot.computer, botId: bot.id, file: r.file, text: r.text }, MID)
       r.result = { ok: true, text: `${bot.computer}의 ${bot.name} 봇에게 ${r.file} 반영을 부탁했습니다.${sent.queued ? ' 봇이 하던 차례가 끝나면 읽습니다.' : ''} 봇이 처리해야 반영되고, 결과는 그 봇이 주인에게 알립니다.` }
     } catch (error) {
-      r.result = { ok: false, text: `부탁을 보내지 못했습니다. (${errorText(error)})` }
+      r.result = { ok: false, text: failText('부탁을 보내지 못했습니다.', error) }
     }
     r.busy = false
     draw()
@@ -703,6 +720,46 @@ function remoteView() {
 
 const back = (label = '← 봇 목록') => el('p', {}, button(label, () => leave(() => { clearDraft(); state.view = 'list'; state.menu = null; result.hidden = true; draw(); void loaders[state.tab]() }), { class: 'link' }))
 
+/** 목록을 펼치거나 닫는다. 펼치면 지금 값에, 닫으면 펼친 단추에 초점을 둔다 @param {string | null} key */
+function setMenu(key) {
+  const was = state.menu
+  state.menu = key
+  draw()
+  const target = key ? main.querySelector('.dd-list [aria-selected="true"]') ?? main.querySelector('.dd-list [role="option"]') : main.querySelector(`[data-focus="menu:${was}"]`)
+  target?.focus({ preventScroll: key === null })
+}
+
+/** 펼친 목록. 화살표·Home·End로 옮기고 Enter·빈칸으로 고르며 Esc·Tab으로 닫는다 */
+function listbox(key, label, choices, value, onPick) {
+  const pick = (c) => {
+    onPick(c.value)
+    setMenu(null)
+  }
+  const onKeydown = (ev) => {
+    const options = [...ev.currentTarget.children]
+    const at = options.indexOf(ev.target.closest('li'))
+    const next = moveIn(ev.key, at, options.length)
+    if (next !== null) options[next].focus()
+    else if ((ev.key === 'Enter' || ev.key === ' ') && choices[at]) pick(choices[at])
+    else if (ev.key === 'Escape' || ev.key === 'Tab') setMenu(null)
+    else return
+    // Tab은 닫고 단추로 돌아온 뒤 다음 자리로 넘어가게 둔다
+    if (ev.key !== 'Tab') ev.preventDefault()
+  }
+  return el(
+    'ul',
+    { class: 'dd-list', role: 'listbox', 'aria-label': label, onKeydown },
+    choices.map((c) =>
+      el(
+        'li',
+        { role: 'option', tabindex: '-1', 'data-focus': `${key}:${c.value}`, 'aria-selected': String(c.value === value), class: c.value === value ? 'on' : undefined, onClick: (ev) => { ev.stopPropagation(); pick(c) } },
+        el('span', { class: 'tick' }, c.current ? '✓' : ''),
+        c.label
+      )
+    )
+  )
+}
+
 /** 펼치는 목록. 지금 값 왼쪽에 ✓, 고른 값은 단추에 보임. 네이티브 select는 ✓ 자리를 못 그려서 직접 그림 */
 function dropdown(key, label, choices, value, onPick) {
   const picked = choices.find((c) => c.value === value) ?? choices[0]
@@ -713,23 +770,12 @@ function dropdown(key, label, choices, value, onPick) {
     el('span', { class: 'dd-label' }, label),
     el(
       'button',
-      { type: 'button', class: 'dd-button', 'aria-haspopup': 'listbox', 'aria-expanded': String(open), disabled: state.busy, onClick: (ev) => { ev.stopPropagation(); state.menu = open ? null : key; draw() } },
+      { type: 'button', class: 'dd-button', 'data-focus': `menu:${key}`, 'aria-haspopup': 'listbox', 'aria-expanded': String(open), disabled: state.busy, onClick: (ev) => { ev.stopPropagation(); setMenu(open ? null : key) } },
       el('span', {}, picked?.label ?? '-'),
       el('span', { class: 'muted' }, '▾')
     ),
     open
-      ? el(
-          'ul',
-          { class: 'dd-list', role: 'listbox', 'aria-label': label },
-          choices.map((c) =>
-            el(
-              'li',
-              { role: 'option', 'aria-selected': String(c.value === value), class: c.value === value ? 'on' : undefined, onClick: (ev) => { ev.stopPropagation(); state.menu = null; onPick(c.value); draw() } },
-              el('span', { class: 'tick' }, c.current ? '✓' : ''),
-              c.label
-            )
-          )
-        )
+      ? listbox(key, label, choices, value, onPick)
       : null
   )
 }
@@ -849,7 +895,7 @@ function info(label, ...value) {
 
 function botView() {
   const d = state.detail
-  if (!d) return el('div', {}, back(), el('p', { class: 'muted' }, '읽는 중'))
+  if (!d) return el('div', {}, back(), state.errors.bot ? el('p', { class: 'muted' }, '읽지 못했습니다. ', button('다시 읽기', () => void openBot(state.bot), { class: 'link' })) : el('p', { class: 'muted' }, '읽는 중'))
   const e = state.edit
   const efforts = effortChoices(state.models, d.agent, e.model, d.effort, d.model)
   const touched = () => {
@@ -964,21 +1010,27 @@ function drawBar() {
 async function saveBot() {
   const d = state.detail
   const e = state.edit
+  const turn = botTurn
+  const shown = () => turn === botTurn && state.view === 'bot'
   state.busy = true
   state.saveResult = null
   state.menu = null
   draw()
   try {
     const res = await orca.plugin.request('bot.save', saveRequest(d, e), LONG)
-    const { ok, lines } = resultLines(res.outcomes)
-    state.saveResult = { ok, lines }
+    if (shown()) state.saveResult = resultLines(res.outcomes)
+    // 저장하는 동안 다른 화면으로 갔으면 그 화면은 두고 결과만 위 상자에 보인다
+    else showResult(`${d.name} 저장`, res.outcomes)
     if (res.detail) {
-      state.edit = afterSave(e, res)
-      state.detail = res.detail
+      if (shown()) {
+        state.edit = afterSave(e, res)
+        state.detail = res.detail
+      }
       if (state.org) state.org = { ...state.org, bots: patchBots(state.org.bots, res.detail) }
     }
   } catch (error) {
-    state.saveResult = { ok: false, lines: [errorText(error)] }
+    if (shown()) state.saveResult = { ok: false, lines: [errorText(error)] }
+    else showResult(`${d.name} 저장`, { name: d.name, ok: false, message: errorText(error) })
   }
   state.busy = false
   draw()
@@ -992,8 +1044,10 @@ function addView() {
     f?.source ?? '',
     async (v) => {
       if (!v) return
+      const turn = (turns.template = (turns.template ?? 0) + 1)
       try {
         const next = await orca.plugin.request('bot.template', { source: v }, MID)
+        if (turn !== turns.template) return
         state.formSkills = next.skills
         state.form = next
       } catch (error) {
@@ -1109,7 +1163,7 @@ function autosView() {
 
 function projectsView() {
   const p = state.projects
-  if (!p) return el('p', { class: 'muted' }, '읽는 중')
+  if (!p) return pending('projects')
   const picked = state.picked
   const run = (action, title) =>
     act(title, () => orca.plugin.request('projects.act', { action, ids: picked }, LONG), async () => {
@@ -1169,7 +1223,7 @@ function projectsView() {
 
 function workersView() {
   const u = state.usage
-  const rows = state.cleanup ?? []
+  const rows = state.cleanup
   return el(
     'div',
     {},
@@ -1183,9 +1237,9 @@ function workersView() {
           u.meters.map((m) => el('div', { class: `meter${m.warn ? ' warn' : ''}` }, el('span', {}, `${m.agent} ${m.window}`), el('span', {}, `${m.usedPercent}%`))),
           workerMeter(u.workers, u.workerLimit)
         )
-      : el('p', { class: 'muted' }, '읽는 중'),
+      : pending('usage'),
     el('div', { class: 'head', style: 'margin-top:16px' }, el('h2', {}, '끝난 워커 정리'), button(`고른 ${state.cleanupSel.length}개 정리`, () => act('워커 정리', () => orca.plugin.request('cleanup.apply', { ids: state.cleanupSel }, LONG), async () => { state.cleanupSel = []; await loaders.workers() }), { disabled: state.cleanupSel.length === 0 })),
-    table(
+    !rows ? pending('cleanup') : table(
       [
         { key: 'name', label: '워크스페이스' },
         { key: 'state', label: '상태' },
@@ -1249,7 +1303,7 @@ function botChoicePart(rp) {
             )
           : null,
         c.mode === 'new'
-          ? el('input', { class: 'new-name', value: c.newName ?? '', placeholder: '새 봇 이름', 'aria-label': `${b.source} 새 봇 이름`, onInput: (ev) => { c.newName = ev.target.value; state.botChoices = choices.map((x) => (x.source === b.source ? { ...x, newName: ev.target.value } : x)); state.botsDirty = true } })
+          ? el('input', { class: 'new-name', value: c.newName ?? '', placeholder: '새 봇 이름', 'aria-label': `${b.source} 새 봇 이름`, onInput: (ev) => { c.newName = ev.target.value; state.botChoices = choices.map((x) => (x.source === b.source ? { ...x, newName: ev.target.value } : x)); state.botsDirty = true; main.querySelector('#restore-apply')?.setAttribute('disabled', '') } })
           : null
       )
     }),
@@ -1266,7 +1320,7 @@ function botChoicePart(rp) {
 function backupView() {
   const info = state.backup
   const intro = el('p', { class: 'lead' }, '이 컴퓨터의 봇·자동화·프로젝트·사무실 설정을 zip 파일 하나로 저장하고, 다른 컴퓨터에서 그 파일로 똑같이 맞춥니다.')
-  if (!info) return el('div', {}, intro, el('p', { class: 'muted' }, '읽는 중'))
+  if (!info) return el('div', {}, intro, pending('backup'))
   const mode = state.backupMode
   const pickMode = (m) => { state.backupMode = mode === m ? null : m; state.browse = null; draw() }
   const plan = state.exportPlan
@@ -1452,8 +1506,10 @@ function importPart(info, rp, focus, run) {
           el(
             'div',
             { class: 'row' },
+            // 적는 동안에는 다시 그리지 않으므로, 새 봇 이름을 고치면 이 단추만 바로 끈다(botChoicePart)
             button(`고른 ${state.restoreSel.length}개 적용`, () => act('복원', () => orca.plugin.request('backup.apply', { planId: rp.id, keys: state.restoreSel }, LONG), async () => { state.restorePlan = null; await loaders.backup() }), {
               class: 'primary',
+              id: 'restore-apply',
               disabled: state.restoreSel.length === 0 || rp.problems.length > 0 || (rp.bots.length > 0 && (!rp.confirmed || state.botsDirty)),
               title: rp.bots.length > 0 && (!rp.confirmed || state.botsDirty) ? '봇마다 처리 방법을 고르고 「봇 선택 확인」을 먼저 눌러 주세요' : undefined
             }),
@@ -1467,7 +1523,29 @@ function importPart(info, rp, focus, run) {
 
 // ── 전체 ─────────────────────────────────────────────────
 
+/** 글을 적는 동안 미룬 그리기가 있는지 */
+let drawLater = false
+
+/** 스스로 읽은 자료로 다시 그리기. 글을 적는 중이면 다 적은 뒤로 미룬다 */
+function drawSoon() {
+  if (isTyping(main)) drawLater = true
+  else draw()
+}
+main.addEventListener('focusout', () => {
+  // 칸을 떠나며 누른 단추가 눌리기 전에 바뀌지 않게 조금 뒤에 그린다
+  if (drawLater) setTimeout(() => drawLater && drawSoon(), 500)
+})
+
 function draw() {
+  drawLater = false
+  const restoreTab = holdFocus(tabs)
+  const restore = holdFocus(main)
+  drawAll()
+  restoreTab()
+  restore()
+}
+
+function drawAll() {
   tabs.replaceChildren(
     ...ALL_TABS.map((t) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(state.tab === t.id), onClick: () => leave(() => openTab(t.id)) }, t.label))
   )
@@ -1480,7 +1558,8 @@ function draw() {
   else if (state.tab === 'projects') body = projectsView()
   else if (state.tab === 'workers') body = workersView()
   else body = backupView()
-  main.replaceChildren(state.error ? el('div', { class: 'box warn small', role: 'alert' }, state.error) : '', body)
+  const errors = Object.values(state.errors)
+  main.replaceChildren(errors.length ? el('div', { class: 'box warn small', role: 'alert' }, errors.map((text) => el('p', {}, text))) : '', body)
   keepDraft()
 }
 

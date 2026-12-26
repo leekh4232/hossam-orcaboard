@@ -42,10 +42,10 @@ export function accountText({ signedIn, saved }) {
 
 /**
  * 브라우저가 어디에서 열렸는지. 다른 기기에서 이 화면을 보고 있으면 그 기기에서 주소를 열어도 된다
- * @param {FeedbackState} state
+ * @param {FeedbackState} state @param {boolean} [copied] 이 코드를 클립보드에 복사했는지
  */
-export function whereText({ code, computer }) {
+export function whereText({ code, computer }, copied = false) {
   if (!code) return ''
   const opened = code.opened ? `로그인 페이지는 「${computer}」의 브라우저에 열립니다.` : `「${computer}」에서 브라우저를 열지 못했습니다.`
-  return `${opened} 다른 브라우저나 기기에서 ${code.url} 을 직접 열어 코드를 입력해도 됩니다.`
+  return `${copied ? `「${computer}」의 클립보드에 코드를 복사했습니다. ` : ''}${opened} 다른 브라우저나 기기에서 ${code.url} 을 직접 열어 코드를 입력해도 됩니다.`
 }

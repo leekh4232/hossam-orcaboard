@@ -1,6 +1,6 @@
 // @ts-check
 import { assert, test } from 'orca/testing'
-import { costParts, dollars, forecast, groupAt, groups, lanes, modelText, spendingNotes, ticks, timeScale, tokenText, verdict } from './format.js'
+import { costParts, dollars, forecast, groupAt, groups, lanes, modelText, spendingNotes, ticks, timeScale, tokenText, verdict, workingCount } from './format.js'
 
 const MIN = 60_000
 const T0 = new Date(2026, 11, 14, 9, 0).getTime()
@@ -109,4 +109,16 @@ test('아주 적은 요금과 큰 토큰 수를 짧게 적는다', () => {
   assert.deepEqual([0, 0.004, 4.537].map(dollars), ['$0', '$0.01 미만', '$4.54'])
   assert.deepEqual(['claude-opus-5-5', 'claude-fable-5', 'gpt-x'].map(modelText), ['Claude Opus 5.5', 'Claude Fable 5', 'gpt-x'])
   assert.deepEqual([9999, 7_259_335].map(tokenText), ['9,999', '726만'])
+})
+
+test('「진행 중」 수에는 시작 전·외부 대기·결정 필요를 넣지 않는다', () => {
+  const tasks = /** @type {any[]} */ ([
+    { status: 'in_progress' },
+    { status: 'in_progress', lateMinutes: 5 },
+    { status: 'needs_you', answered: true },
+    { status: 'needs_you' },
+    { status: 'planned' },
+    { status: 'waiting' }
+  ])
+  assert.equal(workingCount(tasks), 3)
 })

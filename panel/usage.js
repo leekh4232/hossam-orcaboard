@@ -21,7 +21,10 @@ const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
 /** @param {number} at @param {number} now */
 function resetClock(at, now) {
   if (startOfDay(at) === startOfDay(now)) return clock(at)
-  return `${WEEKDAYS[new Date(at).getDay()]}요일 ${clock(at)}`
+  const date = new Date(at)
+  // 7일이 넘게 남으면 요일만으로는 다음 주로 읽힌다
+  if (at - now > 7 * 24 * 60 * MINUTE) return `${date.getMonth() + 1}월 ${date.getDate()}일 ${clock(at)}`
+  return `${WEEKDAYS[date.getDay()]}요일 ${clock(at)}`
 }
 
 /** @param {string} name @param {string} detail @returns {Meter} */

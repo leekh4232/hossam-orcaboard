@@ -1,6 +1,7 @@
 // @ts-check
 // 맨 위 「불편한 점 보내기」 단추와 입력창. 로그인과 보내기는 worker(src/feedback.ts)가 하고 여기서는 상태를 그리기만 한다.
 import { accountText, statusParts, whereText } from './feedback-text.js'
+import { limited, UNSURE } from './screen.js'
 /** @typedef {import('../src/feedback').FeedbackState} FeedbackState */
 
 const SAVE_MS = 400
@@ -31,6 +32,9 @@ let state = null
 /** 쓰던 글을 저장할 타이머. 0이면 저장할 것이 없음 */
 let saving = 0
 
+/** 클립보드에 복사한 로그인 코드. 상태가 바뀌어 다시 그려도 복사했다는 글을 남긴다 */
+let copied = ''
+
 const busy = () => state !== null && state.phase !== 'idle'
 
 function draw() {
@@ -40,7 +44,7 @@ function draw() {
   about.textContent = state.about
   login.hidden = !state.code
   code.textContent = state.code?.userCode ?? ''
-  where.textContent = whereText(state)
+  where.textContent = whereText(state, state.code?.userCode === copied)
   statusLine.replaceChildren(
     ...statusParts(state).map((part) => {
       if (typeof part === 'string') return part
@@ -79,7 +83,7 @@ function apply(next, fill = busy()) {
 /** worker에 부탁하고, 실패하면 까닭을 상태 줄에 보인다 @param {Promise<unknown>} request */
 async function run(request) {
   try {
-    await request
+    await limited(request, undefined, UNSURE)
   } catch (error) {
     statusLine.textContent = error instanceof Error ? error.message : String(error)
   }
@@ -135,7 +139,8 @@ signOutButton.addEventListener('click', () => run(orca.plugin.request('feedback.
 get('feedback-copy', HTMLButtonElement).addEventListener('click', () =>
   run(
     orca.plugin.request('feedback.copy', null).then(() => {
-      statusLine.textContent = `「${state?.computer}」의 클립보드에 코드를 복사했습니다. 브라우저에서 로그인을 마치기를 기다리는 중…`
+      copied = state?.code?.userCode ?? ''
+      draw()
     })
   )
 )

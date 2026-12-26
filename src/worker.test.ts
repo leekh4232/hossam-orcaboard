@@ -59,7 +59,7 @@ test('카드 누름은 chat.open으로 대화를 열고, answer.open은 다른 �
   const code = await readFile(fileURLToPath(new URL('../panel/panel.js', import.meta.url)), 'utf8')
   assert.ok(handled.has('chat.open'))
   assert.ok(handled.has('answer.open'))
-  assert.match(code, /action === 'answer'\) await orca\.plugin\.request\('answer\.open'/)
+  assert.match(code, /action === 'answer'\) await limited\(orca\.plugin\.request\('answer\.open'/)
 })
 
 // 0.7.0에서 대시보드를 가운데 편집기 탭에서 브라우저 탭으로 옮기며 「이전 화면으로」와 그 요청을 지웠다.

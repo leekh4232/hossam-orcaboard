@@ -1,4 +1,5 @@
 // @ts-check
+import { failText, holdFocus, limited } from './screen.js'
 // 오른쪽 위 이름·버전과 자동 업데이트 상태(0.9.0). 작업 현황 패널(사무실 관리 탭 포함)과 대시보드가 함께 쓴다.
 // 0.9.2: 상태 옆 「업데이트 확인」 단추. 누르면 새 버전을 묻고, 있으면 다시 묻지 않고 바로 설치한다(이 컴퓨터의 플러그인만).
 // 상태를 누르면 설명만 펼치고 닫는다.
@@ -44,14 +45,9 @@ export function checkButton(info, checking) {
  * 줄을 그린다. 상태를 누르면 설명을 펼치거나 닫고, 「업데이트 확인」을 누르면 지금 확인한다.
  * @param {HTMLElement} box
  * @param {AppInfo | null} info
- * @param {{ open: boolean, checking: boolean, onCheck: () => void, onToggle: () => void, onClose: () => void }} on
+ * @param {{ open: boolean, checking: boolean, problem?: string, onCheck: () => void, onToggle: () => void, onClose: () => void }} on
  */
 export function drawAppBar(box, info, on) {
-  if (!info) {
-    box.replaceChildren()
-    return
-  }
-  const text = appBarText(info)
   const doc = box.ownerDocument
   const make = (/** @type {string} */ tag, /** @type {string} */ cls, /** @type {string} */ content) => {
     const node = doc.createElement(tag)
@@ -59,6 +55,12 @@ export function drawAppBar(box, info, on) {
     node.textContent = content
     return node
   }
+  const problem = on.problem ? [make('p', 'app-warn', on.problem)] : []
+  if (!info) {
+    box.replaceChildren(...problem)
+    return
+  }
+  const text = appBarText(info)
   const row = make('div', 'app-row', '')
   const name = make('span', 'app-name', text.name)
   name.title = text.name
@@ -78,7 +80,7 @@ export function drawAppBar(box, info, on) {
     if (!look.disabled) on.onCheck()
   })
   row.append(name, version, state, check)
-  const nodes = [row]
+  const nodes = [row, ...problem]
   // 같은 컴퓨터에 이 플러그인이 둘 켜져 있으면 늘 한 줄로 알림
   if (info.duplicate) nodes.push(make('p', 'app-warn', info.duplicate))
   if (on.open) {
@@ -101,7 +103,9 @@ export function drawAppBar(box, info, on) {
     detail.append(close)
     nodes.push(detail)
   }
+  const restore = holdFocus(box)
   box.replaceChildren(...nodes)
+  restore()
 }
 
 /**
@@ -114,7 +118,9 @@ export function startAppBar(box, ask) {
   let info = null
   let open = false
   let checking = false
-  const draw = () => drawAppBar(box, info, { open, checking, onCheck: check, onToggle, onClose })
+  /** 묻지 못한 까닭 */
+  let problem = ''
+  const draw = () => drawAppBar(box, info, { open, checking, problem, onCheck: check, onToggle, onClose })
   const onClose = () => {
     open = false
     draw()
@@ -127,25 +133,29 @@ export function startAppBar(box, ask) {
     if (checking || (info && checkButton(info, false).disabled)) return
     open = true
     checking = true
+    problem = ''
     draw()
     try {
+      // 확인은 설치까지 이어질 수 있어 기다림에 끝을 두지 않는다. 설치 중 상태는 update로 따로 온다
       info = await ask('update.check')
-    } catch {
-      // 확인하지 못해도 지금 보이는 값은 그대로 둔다
+    } catch (error) {
+      // 지금 보이는 값은 그대로 둔다
+      // 설치가 길어져 요청이 먼저 끊긴 것이면 진행 상태가 update로 계속 온다
+      const long = /** @type {{ code?: string }} */ (error)?.code === 'timeout' && info && BUSY.includes(info.status)
+      problem = long ? '' : failText('업데이트를 확인하지 못했습니다.', error)
     }
     checking = false
     draw()
   }
-  ask('app.info')
-    .then((value) => {
-      info = value
-      draw()
-    })
-    .catch(() => undefined)
+  limited(ask('app.info'))
+    .then((value) => (info = value))
+    .catch((error) => (problem = failText('이름과 버전을 읽지 못했습니다.', error)))
+    .finally(draw)
   return {
     /** worker가 상태가 바뀌었다고 알림 @param {AppInfo} value */
     update(value) {
       info = value
+      problem = ''
       draw()
     }
   }
