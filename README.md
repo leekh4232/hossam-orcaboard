@@ -4,7 +4,7 @@ Orca에서 일하는 모든 봇의 진행률, 예상 종료 시각, 내 답을 �
 
 플러그인은 GitHub 릴리스를 보고 새 버전을 알리며, 「업데이트 확인」을 누르면 설치합니다. 스스로 설치하는 자동 업데이트는 기본 꺼짐입니다.
 
-개인이 만든 커뮤니티 플러그인이며 Orca의 공식 플러그인이 아닙니다. 소개 페이지는 <https://orcaboard.hossam.kr>에 있습니다.
+개인이 만든 커뮤니티 플러그인이며 Orca의 공식 플러그인이 아닙니다. 소개 페이지는 <https://orcaboard.hossam.kr>, 설치부터 그림을 보며 따라 하는 사용법은 <https://orcaboard.hossam.kr/manual.html>에 있습니다.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/main-dark.webp">
@@ -476,6 +476,8 @@ Orca 설정의 「플러그인」에서 Hossam OrcaBoard를 고르면 아래 값
 지침 문안과 정책 메모는 `~/.orca/hossam-orcaboard/guides.json`에 직접 둡니다. 없으면 예시 문안을 씁니다. 어느 AI도 기준으로 삼지 않으므로, 예전 파일에 남은 `chiefAgent`·`automationAgent` 값은 읽지 않고 그대로 둡니다. 모양은 [DEVELOPMENT.md](DEVELOPMENT.md)의 「사무실 관리」에 있습니다.
 
 ## 설치
+
+처음이면 [그림으로 보는 사용법](https://orcaboard.hossam.kr/manual.html)을 따라 합니다.
 
 Orca 1.4.300 이상이 필요합니다. Orca 1.4.317 이상에서는 0.9.38 이상을 씁니다. 0.9.37 이하는 「작업을 읽지 못했습니다. (Unknown command: …)」가 나올 수 있습니다.
 
