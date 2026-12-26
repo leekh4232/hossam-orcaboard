@@ -298,7 +298,7 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - orca CLI는 `src/office/cli.ts`의 허용 목록으로만 부름. `worktree rm`, `repo delete`, `automations remove`, `bot create`, `gh`, 파일 삭제는 부를 수 없음. 0.9.0 동기화용으로 열었던 `drive list`·`drive read`·`drive mkdir`·`drive upload`(용도 `sync`)는 0.9.13에서 동기화와 함께 닫음. 0.9.1 원격 봇 그림용으로 `plugin logs`를 용도 `avatar`에서 실행 중인 자기 설치 key에만, 인자는 `--environment` 하나만 열었음. 0.9.2 원격 사용량도 같은 항목과 같은 읽기 결과를 씀(허용 목록은 그대로). 쓰기 명령은 정한 적용 경로에서 정한 인자만 받음(복원의 `automations create`는 `--disabled`가 꼭 있어야 함)
 - 봇 홈 파일 쓰기는 `~/.orca/bots/<폴더>/`의 SOUL.md·MEMORY.md·`memory/*.md`·`skills/**`·avatar.png만, 그 폴더 `bot.json`의 id가 봇 목록에 있고 심볼릭 링크가 아닐 때만. AGENTS.md·CLAUDE.md·bot.json은 쓰지 않음
 - 파일은 `src/office/safewrite.ts`로만 씀. 같은 폴더의 임시 파일에 다 쓴 뒤 이름을 바꿔, 디스크가 차거나 꺼져도 앞 내용이 남음. 있던 파일의 권한을 지키고, 링크면 가리키는 파일을 바꿈
-- 쓰기 요청(`WRITE_HANDLERS`)이 115초를 넘기거나 화면이 닫힌 뒤 끝나면 결과를 worker 메모리에 두고 `office.late`로 한 번 돌려줌
+- 쓰기 요청(`WRITE_HANDLERS`)의 결과는 worker 메모리에 두고, 화면이 받았다고 `office.seen`으로 알리면 지움. 3초 안에 알리지 않으면(화면이 닫혔거나 기다리다 그만둠) `office.late`로 한 번 돌려줌. Orca는 화면이 닫혀도 요청의 `signal`을 끊지 않음(2026-12-26 확인)
 - 봇 모델·강도와 진행 중 항목 수는 CLI에 읽는 명령이 없어 Orca 자료 파일(`profile-state.db`, `bot-items.sqlite`)을 읽기 전용으로 읽음
 
 ## 구조
