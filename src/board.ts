@@ -659,7 +659,7 @@ export function createBoardReader(
       const key = on.join(' ')
       if (!namesOn.has(key)) {
         const read = (async () => {
-          const { worktrees } = (await runOrca(['worktree', 'ps', ...on], signal)) as {
+          const { worktrees } = (await runOrca(['worktree', 'ps', '--limit', '10000', ...on], signal)) as {
             worktrees: { worktreeId: string; displayName?: string | null }[]
           }
           return new Map(worktrees.flatMap(({ worktreeId, displayName }) => (displayName ? [[worktreeId, displayName] as const] : [])))

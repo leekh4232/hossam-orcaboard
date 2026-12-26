@@ -15,7 +15,7 @@ import {
   type BackupTool
 } from './backup'
 import { botFileRefusal, breaksWithoutLines, hashBytes, toBytes, toText, utf8Text, type Fs, type ReadBundle } from './backupfs'
-import { botSetArgs } from './changes'
+import { botSetArgs, RESET } from './changes'
 import type { Run } from './cli'
 import type { BotRecords, RawBot } from './org'
 import { cleanTool, promptLabel, type RawFullAutomation, type RawPlugin } from './office'
@@ -766,7 +766,8 @@ export async function applyOne(p: Planned, ctx: ApplyContext): Promise<Applied> 
       return { name, ok: true, message: '설정을 바꿨습니다.', steps }
     }
     if (a.type === 'bot-model') {
-      await ctx.run(botSetArgs(ctx.botRef(a.bot), { model: a.model, effort: a.effort }), { purpose: 'bot' })
+      // 비어 있으면 Orca 기본값이다. 보내지 않으면 지금 값이 남는다
+      await ctx.run(botSetArgs(ctx.botRef(a.bot), { model: a.model ?? RESET, effort: a.effort ?? RESET }), { purpose: 'bot' })
       steps.push({ type: 'bot-model', bot: a.bot, before: ctx.botRecord(a.bot), after: { model: a.model, effort: a.effort } })
       return { name, ok: true, message: `모델·강도를 ${choice(a.model, a.effort)}(으)로 바꿨습니다.`, steps }
     }

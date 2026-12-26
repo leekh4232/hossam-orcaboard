@@ -72,7 +72,7 @@ function withCurrent(list, current, label) {
 /** @param {any} catalog @param {string | null} agent @param {string | null} current */
 export function modelChoices(catalog, agent, current) {
   const list = ((agent && catalog?.agents?.[agent]?.models) || []).map((/** @type {any} */ m) => ({ value: m.id, label: `${m.label}${m.isDefault ? ' (기본)' : ''}` }))
-  return withCurrent(list, current ?? '', (v) => (v ? v : 'Orca 기본값'))
+  return withCurrent([{ value: '', label: 'Orca 기본값' }, ...list], current ?? '', (v) => v)
 }
 
 /**
@@ -86,9 +86,9 @@ export function effortChoices(catalog, agent, model, current, currentModel) {
   const picked = models.find((m) => m.id === model)
   /** @type {string[]} */
   const efforts = picked ? picked.efforts : [...new Set(models.flatMap((m) => m.efforts))]
-  const list = efforts.map((e) => ({ value: e, label: e }))
+  const list = [{ value: '', label: '기본' }, ...efforts.map((e) => ({ value: e, label: e }))]
   if ((model ?? '') !== (currentModel ?? '')) return list.map((o) => ({ ...o, current: false }))
-  return withCurrent(list, current ?? '', (v) => (v ? v : '기본'))
+  return withCurrent(list, current ?? '', (v) => v)
 }
 
 /** 옛 지침 구간(SOUL.md에서 읽기만 함)의 이름. 고를 수는 없고 지금 값일 때만 보임 */
@@ -149,8 +149,9 @@ export function saveRequest(detail, edit) {
   const effortChanged = edit.effort !== (detail.effort ?? '')
   return {
     bot: detail.name,
-    model: modelChanged && edit.model ? edit.model : null,
-    effort: (modelChanged || effortChanged) && edit.effort ? edit.effort : null,
+    // default는 Orca 기본값으로 되돌리라는 뜻(src/office/changes.ts의 RESET)
+    model: modelChanged ? edit.model || 'default' : null,
+    effort: modelChanged || effortChanged ? edit.effort || 'default' : null,
     purpose: null,
     guide: edit.guide !== guideNow && edit.guide !== 'broken' ? edit.guide : 'keep',
     soul: edit.soul !== detail.soul ? edit.soul : null,

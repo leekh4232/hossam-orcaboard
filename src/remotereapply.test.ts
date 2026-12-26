@@ -10,11 +10,10 @@ import {
   MAX_LINE,
   MAX_PARTS,
   parseDone,
-  parseState,
   sectionsHash,
   sectionsOf,
   STATE_TAG,
-  stateLine,
+  guideStateLines,
   type AskHead,
   type GuideState
 } from './remotereapply'
@@ -42,10 +41,10 @@ const STATE: GuideState = {
 const HEAD: AskHead = { id: 'r-abc-1', at: 2_000, from: A, to: B, bots: ['b2'] }
 
 test('상태 줄: 남긴 값을 그대로 읽고, 틀린 값은 줄 전체를 버림', () => {
-  const line = stateLine(STATE)!
+  const line = guideStateLines(STATE)![0]
   assert.ok(line.startsWith(STATE_TAG))
-  assert.deepEqual(parseState(line), STATE)
-  const bad = (patch: Record<string, unknown>) => parseState(STATE_TAG + JSON.stringify({ ...STATE, ...patch }))
+  assert.deepEqual(latestState([line]), STATE)
+  const bad = (patch: Record<string, unknown>) => latestState([STATE_TAG + JSON.stringify({ ...STATE, ...patch })])
   assert.equal(bad({ self: 'XYZ' }), null)
   assert.equal(bad({ receive: 'yes' }), null)
   assert.equal(bad({ numbers: { ...NUMBERS, warn5h: 0 } }), null)
@@ -54,17 +53,29 @@ test('상태 줄: 남긴 값을 그대로 읽고, 틀린 값은 줄 전체를 �
   // 다시 쓸 수 있는 봇은 역할과 해시가 모두 있어야 함
   assert.equal(bad({ bots: [{ id: 'b2', name: '개발팀장', role: '팀원', hash: null, skip: null }] }), null)
   assert.equal(bad({ bots: [{ id: 'b2', name: '개발\n팀장', role: '팀원', hash: '00112233aabbccdd', skip: null }] }), null)
-  assert.equal(parseState('orcaboard-usage/1 {}'), null)
+  assert.equal(latestState(['orcaboard-usage/1 {}']), null)
 })
 
 test('상태 줄: 까닭 글이 길면 줄이고, 가장 새 줄을 고름', () => {
   const long = { ...STATE, bots: Array.from({ length: 60 }, (_, i) => ({ id: `b${i}`, name: `봇${i}`, role: null, hash: null, skip: '까닭'.repeat(200) })) }
-  const line = stateLine(long)!
+  const line = guideStateLines(long)![0]
   assert.ok(line.length <= MAX_LINE)
-  assert.ok(parseState(line))
-  const older = stateLine({ ...STATE, at: 500, receive: false })!
-  assert.equal(latestState(['쓸모없는 줄', stateLine(STATE)!, older])?.receive, true)
+  assert.ok(latestState([line]))
+  const older = guideStateLines({ ...STATE, at: 500, receive: false })![0]
+  assert.equal(latestState(['쓸모없는 줄', guideStateLines(STATE)![0], older])?.receive, true)
   assert.equal(latestState([]), null)
+})
+
+test('상태 줄: 봇이 많아 한 줄에 들지 않으면 나눠 남기고, 조각이 모자라면 읽지 않음', () => {
+  const many = { ...STATE, bots: Array.from({ length: 100 }, (_, i) => ({ id: `b${i}`, name: `봇 ${i}`, role: '팀원' as const, hash: '00112233aabbccdd', skip: null })) }
+  const lines = guideStateLines(many)!
+  assert.ok(lines.length > 1 && lines.every((line) => line.length <= MAX_LINE))
+  assert.deepEqual(latestState([...lines].reverse()), many)
+  assert.equal(latestState(lines.slice(1)), null)
+  // 새 상태의 조각이 다 오기 전에는 앞 상태를 그대로 쓴다
+  assert.equal(latestState([guideStateLines({ ...STATE, at: 500 })![0], ...lines.slice(1)])?.at, 500)
+  // 옛 판은 앞 태그만 읽으므로 조각을 전체로 잘못 읽지 않는다
+  assert.ok(lines.every((line) => !line.startsWith(STATE_TAG)))
 })
 
 test('구간 해시: 받는 쪽의 지금 구간과 보내는 쪽이 만들 구간이 같으면 해시가 같음(줄바꿈·옛 안내 차이 무시)', () => {

@@ -6,8 +6,8 @@ import type { DataDir } from './datadir'
 import { CLI_ANSWERS, fakeOrca, memoryFs, NOW, slash, slashed, TEST_PROFILE } from './testdata'
 import { activateWith, type Deps } from './worker'
 import { allowOwnLogs } from './cli'
-import { ASK_TAG, askLines, DONE_TAG, doneLine, expectedHash, parseDone, stateLine, type GuideState } from '../remotereapply'
-import { ORG_ASK_TAG, ORG_DONE_TAG, latestOrgState, orgStateLine, packetsFor, packLines, parseDoneBody, type OrgAskBody, type OrgSet, type OrgState } from '../orgremote'
+import { ASK_TAG, askLines, DONE_TAG, doneLine, expectedHash, guideStateLines, parseDone, type GuideState } from '../remotereapply'
+import { ORG_ASK_TAG, ORG_DONE_TAG, latestOrgState, orgStateLines, packetsFor, packLines, parseDoneBody, type OrgAskBody, type OrgSet, type OrgState } from '../orgremote'
 import { hashText } from './soul'
 import { makeBundle, writeBundle } from './backupfs'
 import { makeZip, unzip } from './zip'
@@ -928,7 +928,7 @@ const logsOf = (...lines: string[]) => ({ lines: lines.map((line) => ({ line }))
 /** 보내는 쪽(A). 원격봇(b3)은 서버 remote에 있음 */
 async function sender(state: GuideState | null) {
   allowOwnLogs(KEY)
-  const answers: Record<string, unknown> = { ...REAPPLY_ANSWERS, 'plugin logs': logsOf(...(state ? [stateLine(state)!] : [])) }
+  const answers: Record<string, unknown> = { ...REAPPLY_ANSWERS, 'plugin logs': logsOf(...(state ? [guideStateLines(state)![0]] : [])) }
   const started = await start([], answers, NO_STATE, TEST_PROFILE, DATA, OLD_MEMBER, { deps: { pluginKey: KEY }, host: { storage: { guideSelf: SELF_A } } })
   return { ...started, answers }
 }
@@ -957,7 +957,7 @@ test('원격 지침 다시 적용(보내는 쪽): 상태 줄로 바뀜·같음�
   // 다른 설치(self)가 남긴 같은 번호의 결과는 받지 않음
   answers['plugin logs'] = logsOf(doneLine({ id: asks[0].id, at: NOW, from: SELF_A, state: 'done', outcomes: [] }))
   assert.equal((await worker.request('guide.reapply.remote'))[0].state, 'sent')
-  answers['plugin logs'] = logsOf(stateLine(B_STATE)!, doneLine({ id: asks[0].id, at: NOW, from: SELF_B, state: 'done', outcomes: [{ name: '원격봇 · SOUL.md', ok: true, message: '다시 썼습니다.' }] }))
+  answers['plugin logs'] = logsOf(guideStateLines(B_STATE)![0], doneLine({ id: asks[0].id, at: NOW, from: SELF_B, state: 'done', outcomes: [{ name: '원격봇 · SOUL.md', ok: true, message: '다시 썼습니다.' }] }))
   const [settled] = await worker.request('guide.reapply.remote')
   assert.equal(settled.state, 'done')
   assert.equal(settled.computer, 'studio')
@@ -1071,7 +1071,7 @@ async function chief(state: OrgState | null = null, answers: Record<string, unkn
   const all: Record<string, unknown> = {
     ...REAPPLY_ANSWERS,
     'bot chats': { chats: [{ id: CHAT }, { id: 'chat-closed', closed: true }] },
-    'plugin logs': logsOf(...(state ? [orgStateLine(state)!] : [])),
+    'plugin logs': logsOf(...(state ? [orgStateLines(state)![0]] : [])),
     ...answers
   }
   const started = await start([], all, NO_STATE, TEST_PROFILE, DATA, CHIEF_SOUL, {
@@ -1138,7 +1138,7 @@ test('0.9.40 원격 조직 설정(보내는 쪽): 「그 밖」 봇을 팀원으
   assert.deepEqual(writes, [])
 
   const done = packLines(ORG_DONE_TAG, { id: request.id, at: NOW, from: SELF_B, to: SELF_A }, { state: 'done', outcomes: [{ name: '원격봇', ok: true, message: '저장했습니다.' }], soul: null })!
-  answers['plugin logs'] = logsOf(orgStateLine(ORG_B)!, ...done)
+  answers['plugin logs'] = logsOf(orgStateLines(ORG_B)![0], ...done)
   const { requests } = await call('result', { id: request.id })
   assert.equal(requests[0].state, 'done')
   assert.deepEqual(requests[0].outcomes.map((o: any) => o.ok), [true])
@@ -1170,7 +1170,7 @@ async function orgReceiver(soulText: string, make: (now: OrgState['bots'][number
   await tick()
   const state = latestOrgState([...started.worker.logs])!
   const lines = packLines(ORG_ASK_TAG, { id: 'o-0123456789abcdef', at, from: SELF_A, to: SELF_B }, make(state.bots.find((b) => b.id === 'b2')!))!
-  answers['plugin logs'] = logsOf(orgStateLine({ ...ORG_B, self: SELF_A, bots: [], reads: [SELF_B] })!, ...lines)
+  answers['plugin logs'] = logsOf(orgStateLines({ ...ORG_B, self: SELF_A, bots: [], reads: [SELF_B] })![0], ...lines)
   await tick()
   await tick()
   const done = packetsFor([...started.worker.logs], ORG_DONE_TAG, SELF_B, SELF_A).map((p) => parseDoneBody(p.value)!)
@@ -1551,4 +1551,55 @@ test('SOUL.md나 지침 문안을 읽지 못하면 총괄 팀장을 정하거나
     }
   })
   await assert.rejects(u.worker.request('soul.preview', { bot: '개발팀장', role: '총괄 팀장' }), /「비서실장」 봇의 SOUL\.md를 읽지 못해/)
+})
+
+test('자동화: 같은 AI에서 모델만 기본값으로 되돌려도 앞 모델이 남지 않음', async () => {
+  const { worker, calls } = await start()
+  const change = async (model: string | null) => {
+    const plan = await worker.request('automations.preview', { ids: ['a1'], agent: 'claude', model, effort: null })
+    return worker.request('changes.apply', { planId: plan.id })
+  }
+  await change('claude-sonnet-5-5')
+  const [done] = await change(null)
+  assert.equal(done.ok, true, done.message)
+  const now = await worker.request('automations.preview', { ids: ['a1'], agent: 'claude', model: null, effort: null })
+  assert.equal(now.rows[0].reason, '이미 같은 값')
+  assert.deepEqual(calls.filter((c) => c[1] === 'edit').at(-1), ['automations', 'edit', 'a1', '--agent', 'claude'])
+})
+
+test('봇 모델·강도를 Orca 기본값으로 되돌림', async () => {
+  const launches = new Map([['b2', { model: 'claude-opus-5-5', effort: 'high' }]])
+  const { worker, calls } = await start([], CLI_ANSWERS, { launches: async () => launches, openItems: async () => null })
+  const save = (model: string | null, effort: string | null) => worker.request('bot.save', { bot: '개발팀장', model, effort, purpose: null, guide: 'keep' })
+  const first = await save('default', 'default')
+  assert.equal(first.outcomes[0].ok, true, first.outcomes[0].message)
+  assert.deepEqual(calls.filter((c) => c[1] === 'set').at(-1), ['bot', 'set', '--bot', '개발팀장', '--model', 'default', '--effort', 'default'])
+  assert.deepEqual([first.detail?.model, first.detail?.effort], [null, null])
+  // 이미 기본값이면 부르지 않음
+  const count = calls.filter((c) => c[1] === 'set').length
+  await save('default', null)
+  assert.equal(calls.filter((c) => c[1] === 'set').length, count)
+})
+
+test('워커 정리: 답을 기다리는 에이전트가 있으면 두고, 봇이 맡긴 워크스페이스는 봇 홈으로 보지 않음', async () => {
+  const at = (name: string) => `r-old::/home/me/orca/old-notes/${name}`
+  const worker = (name: string) => ({ dispatchId: name, workspace: at(name), liveness: 'exited', state: 'succeeded', terminalState: 'active', host: 'local' })
+  const space = (name: string, more: object) => ({ worktreeId: at(name), repoId: 'r-old', path: `/home/me/orca/old-notes/${name}`, displayName: name, workspaceStatus: 'in-review', status: 'inactive', ...more })
+  const answers = {
+    ...CLI_ANSWERS,
+    'orchestration worker-list': { workers: ['w1', 'w2', 'w3', 'w4'].map(worker) },
+    'worktree ps': {
+      worktrees: [space('w1', { status: 'permission' }), space('w2', { bot: '개발팀장' }), space('w3', { bot: '개발팀장', botHome: true }), space('w4', { bot: '개발팀장', path: '/home/me/.orca/bots/bot-1' })]
+    }
+  }
+  const { worker: app, calls } = await start([], answers)
+  const rows = await app.request('cleanup.read')
+  assert.deepEqual(rows.map((r) => [r.name, r.ok, r.reason]).sort(), [
+    ['w1', false, '답을 기다리는 에이전트'],
+    ['w2', true, ''],
+    ['w3', false, '봇 홈'],
+    ['w4', false, '봇 홈']
+  ])
+  // 정하지 않으면 Orca가 200줄까지만 준다
+  assert.deepEqual(calls.find((c) => c[1] === 'ps')?.slice(2, 4), ['--limit', '10000'])
 })

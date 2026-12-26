@@ -6,7 +6,7 @@
 // 요청과 결과는 길 수 있어 JSON 글을 조각으로 나눠 싣는다. 받은 값은 믿지 않고 형식·길이·글자를 검사하며 걸리면 버린다
 import type { Outcome, SoulRole } from './office/protocol'
 import { hashText } from './office/soul'
-import { body, clip, CONTROL, HASH, ID, int, isObject, MAX_LINE, SELF, text, time } from './remotereapply'
+import { body, clip, CONTROL, HASH, ID, int, isObject, newestState, SELF, stateLines, text, time } from './remotereapply'
 
 export const ORG_STATE_TAG = 'orcaboard-org/1 '
 export const ORG_ASK_TAG = 'orcaboard-org-ask/1 '
@@ -86,11 +86,8 @@ export const doneBody = (state: OrgDoneState, outcomes: Outcome[] = [], soul: st
 
 // ── 상태 줄 ─────────────────────────────────────────────────
 
-/** 상태 줄. 한 줄을 넘으면 null(남기지 않음) */
-export function orgStateLine(state: OrgState): string | null {
-  const line = ORG_STATE_TAG + JSON.stringify(state)
-  return line.length <= MAX_LINE ? line : null
-}
+/** 상태 줄. 봇이 많으면 여러 줄로 나눈다 */
+export const orgStateLines = (state: OrgState): string[] | null => stateLines(ORG_STATE_TAG, state)
 
 function orgBotOf(value: unknown): OrgBot | null {
   if (!isObject(value)) return null
@@ -99,9 +96,7 @@ function orgBotOf(value: unknown): OrgBot | null {
   return modelOk(model) && modelOk(effort) ? { id, role: role as OrgBot['role'], hash, model, effort } : null
 }
 
-function parseOrgState(line: string): OrgState | null {
-  const v = body(line, ORG_STATE_TAG)
-  if (!v) return null
+function orgStateOf(v: Record<string, unknown>): OrgState | null {
   const { at, self, receive, guides, bots, reads } = v
   if (!time(at) || typeof self !== 'string' || !SELF.test(self) || typeof receive !== 'boolean' || typeof guides !== 'boolean') return null
   if (!Array.isArray(bots) || bots.length > 64 || !Array.isArray(reads) || reads.length > 16) return null
@@ -111,14 +106,7 @@ function parseOrgState(line: string): OrgState | null {
 }
 
 /** 기록에서 가장 새 상태 줄 */
-export function latestOrgState(lines: string[]): OrgState | null {
-  let found: OrgState | null = null
-  for (const line of lines) {
-    const state = parseOrgState(line)
-    if (state && (!found || state.at >= found.at)) found = state
-  }
-  return found
-}
+export const latestOrgState = (lines: string[]): OrgState | null => newestState(lines, ORG_STATE_TAG, orgStateOf)
 
 // ── 요청·결과 줄 ─────────────────────────────────────────────
 

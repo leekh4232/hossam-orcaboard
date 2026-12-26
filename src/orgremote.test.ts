@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { latestOrgState, ORG_ASK_TAG, orgSetOf, orgStateLine, packetsFor, packLines, parseAskBody, type OrgAskBody, type OrgState } from './orgremote'
+import { latestOrgState, ORG_ASK_TAG, orgSetOf, orgStateLines, packetsFor, packLines, parseAskBody, type OrgAskBody, type OrgState } from './orgremote'
 import { MAX_LINE } from './remotereapply'
 
 const A = '0123456789abcdef'
@@ -10,8 +10,15 @@ const STATE: OrgState = { at: 1_000, self: B, receive: true, guides: false, bots
 
 test('0.9.40 조직 상태 줄: 남긴 값을 그대로 읽고 가장 새 줄을 고르며, 틀린 줄은 버림', () => {
   const newer = { ...STATE, at: 2_000, receive: false }
-  assert.deepEqual(latestOrgState([orgStateLine(newer)!, orgStateLine(STATE)!, 'orcaboard-org/1 {']), newer)
-  assert.equal(latestOrgState([orgStateLine({ ...STATE, self: 'x' })!, orgStateLine({ ...STATE, bots: [{ ...STATE.bots[0], hash: '?' }] })!]), null)
+  assert.deepEqual(latestOrgState([orgStateLines(newer)![0], orgStateLines(STATE)![0], 'orcaboard-org/1 {']), newer)
+  assert.equal(latestOrgState([orgStateLines({ ...STATE, self: 'x' })![0], orgStateLines({ ...STATE, bots: [{ ...STATE.bots[0], hash: '?' }] })![0]]), null)
+})
+
+test('조직 상태 줄: 봇이 100개여도 나눠 남긴 줄을 모아 모두 읽음', () => {
+  const many = { ...STATE, bots: Array.from({ length: 100 }, (_, i) => ({ ...STATE.bots[0], id: `b${i}` })) }
+  const lines = orgStateLines(many)!
+  assert.ok(lines.length > 1 && lines.every((line) => line.length <= MAX_LINE))
+  assert.deepEqual(latestOrgState(lines), many)
 })
 
 test('0.9.40 조직 요청 줄: 긴 글도 조각으로 나눠 그대로 받고, 모자라면 기다리고, 바뀌었거나 다른 설치의 것이면 받지 않음', () => {

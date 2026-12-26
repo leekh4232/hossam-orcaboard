@@ -18,6 +18,8 @@ export const DONE_TAG = 'orcaboard-reapply-done/1 '
 export const MAX_LINE = 8000
 /** 요청 하나를 나눠 싣는 최대 줄 수. 넘으면 보내지 않는다 */
 export const MAX_PARTS = 8
+/** 요청 하나가 맡을 수 있는 봇 수. 넘으면 요청을 나눈다 */
+export const MAX_ASK_BOTS = 64
 /** 받는 쪽이 이보다 오래된 요청은 처리하지 않고 「시간 초과」로 답한다 */
 export const ASK_TTL_MS = 30 * 60_000
 /** 보내는 쪽이 결과를 이만큼 기다려도 없으면 「시간 초과」로 보인다(받는 쪽 유효 시간 + 여유) */
@@ -101,6 +103,49 @@ export const sectionsHash = (sections: GuideSection[]) => hashText(JSON.stringif
 
 // ── 상태 줄 ─────────────────────────────────────────────────
 
+const MAX_STATE_PARTS = 8
+const MAX_LINE_BOTS = 64
+/** 나눈 줄의 태그. 옛 판이 조각을 전체 상태로 읽지 않게 다른 번호를 쓴다 */
+const partTag = (tag: string) => tag.replace('/1 ', '/2 ')
+
+type AnyState = { at: number; self: string; bots: unknown[] }
+
+/** 상태를 줄로 적는다. 봇이 한 줄에 들지 않으면 여러 줄로 나눈다. MAX_STATE_PARTS를 넘으면 null */
+export function stateLines(tag: string, state: AnyState): string[] | null {
+  const lineOf = (bots: unknown[], part: number, parts: number) =>
+    parts === 1 ? tag + JSON.stringify({ ...state, bots }) : partTag(tag) + JSON.stringify({ ...state, bots, part, parts })
+  const groups: unknown[][] = [[]]
+  for (const bot of state.bots) {
+    const next = [...groups.at(-1)!, bot]
+    // 줄 수는 아직 모르므로 나눈 줄의 가장 긴 모양으로 잰다
+    if (next.length <= MAX_LINE_BOTS && lineOf(next, MAX_STATE_PARTS, MAX_STATE_PARTS).length <= MAX_LINE) groups[groups.length - 1] = next
+    else groups.push([bot])
+  }
+  const lines = groups.map((bots, i) => lineOf(bots, i + 1, groups.length))
+  return groups.length <= MAX_STATE_PARTS && lines.every((line) => line.length <= MAX_LINE) ? lines : null
+}
+
+/** 기록에서 가장 새 상태. 나눈 줄은 조각이 다 모인 것만 쓴다 */
+export function newestState<T extends AnyState>(lines: string[], tag: string, read: (value: Record<string, unknown>) => T | null): T | null {
+  let found: T | null = null
+  const partsOf = new Map<string, Map<number, T>>()
+  for (const line of lines) {
+    const whole = body(line, tag)
+    const piece = whole ? null : body(line, partTag(tag))
+    let state = whole || piece ? read((whole ?? piece)!) : null
+    if (state && piece) {
+      const { part, parts } = piece
+      if (!int(parts, 2, MAX_STATE_PARTS) || !int(part, 1, parts)) continue
+      const key = `${state.self} ${state.at} ${parts}`
+      const got = partsOf.get(key) ?? new Map<number, T>()
+      partsOf.set(key, got.set(part, state))
+      state = got.size === parts ? { ...state, bots: [...got].sort(([a], [b]) => a - b).flatMap(([, one]) => one.bots) } : null
+    }
+    if (state && (!found || state.at >= found.at)) found = state
+  }
+  return found
+}
+
 /** 지금 구간의 해시. 옛 안내·옛 표시와 줄바꿈 차이는 같은 것으로 본다(applyBlock의 same 판단과 같게) */
 export function blockHash(soul: string): string | null {
   const found = findBlock(soul)
@@ -110,14 +155,15 @@ export function blockHash(soul: string): string | null {
 /** 보내는 쪽: 그 컴퓨터의 숫자와 이 컴퓨터의 문안으로 만들 구간의 해시 */
 export const expectedHash = (role: GuideRole, numbers: GuideState['numbers'], sections: GuideSection[]) => hashText(soulBlock(role, { ...numbers, sections }))
 
-/** 상태 줄. 길면 까닭 글을 줄이고, 그래도 넘으면 null(남기지 않음) */
-export function stateLine(state: GuideState): string | null {
+/** 상태 줄. 길면 까닭 글을 줄이고, 그래도 넘으면 여러 줄로 나눈다 */
+export function guideStateLines(state: GuideState): string[] | null {
+  let lines: string[] | null = null
   for (const max of [300, 120, 40]) {
     const bots = state.bots.map((b) => ({ ...b, name: clip(b.name, 80), skip: b.skip === null ? null : clip(b.skip, max) }))
-    const line = STATE_TAG + JSON.stringify({ ...state, bots })
-    if (line.length <= MAX_LINE) return line
+    lines = stateLines(STATE_TAG, { ...state, bots })
+    if (lines?.length === 1) break
   }
-  return null
+  return lines
 }
 
 function stateBotOf(value: unknown): StateBot | null {
@@ -132,13 +178,11 @@ function stateBotOf(value: unknown): StateBot | null {
   return { id, name, role: role as GuideRole | null, hash: hash as string | null, skip: skip as string | null }
 }
 
-export function parseState(line: unknown): GuideState | null {
-  const v = body(line, STATE_TAG)
-  if (!v) return null
+function stateOf(v: Record<string, unknown>): GuideState | null {
   const { at, self, receive, numbers, bots, reads } = v
   if (!time(at) || typeof self !== 'string' || !SELF.test(self) || typeof receive !== 'boolean') return null
   if (!isObject(numbers) || !int(numbers.warn5h, 1, 100) || !int(numbers.warnWeekly, 1, 100) || !int(numbers.workerLimit, 0, 32)) return null
-  if (!Array.isArray(bots) || bots.length > 64 || !Array.isArray(reads) || reads.length > 16) return null
+  if (!Array.isArray(bots) || bots.length > MAX_LINE_BOTS || !Array.isArray(reads) || reads.length > 16) return null
   if (!reads.every((r) => typeof r === 'string' && SELF.test(r))) return null
   const parsed = bots.map(stateBotOf)
   if (parsed.some((b) => b === null)) return null
@@ -153,14 +197,7 @@ export function parseState(line: unknown): GuideState | null {
 }
 
 /** 기록에서 가장 새 상태 줄 */
-export function latestState(lines: string[]): GuideState | null {
-  let found: GuideState | null = null
-  for (const line of lines) {
-    const state = parseState(line)
-    if (state && (!found || state.at >= found.at)) found = state
-  }
-  return found
-}
+export const latestState = (lines: string[]): GuideState | null => newestState(lines, STATE_TAG, stateOf)
 
 // ── 요청 줄 ─────────────────────────────────────────────────
 
@@ -187,7 +224,7 @@ function askPartOf(line: unknown): AskPart | null {
   const { id, at, from, to, bots, sha, part, parts, sections } = v
   if (typeof id !== 'string' || !ASK_ID.test(id) || !time(at)) return null
   if (typeof from !== 'string' || !SELF.test(from) || typeof to !== 'string' || !SELF.test(to)) return null
-  if (!Array.isArray(bots) || bots.length === 0 || bots.length > 64 || !bots.every((b) => typeof b === 'string' && ID.test(b))) return null
+  if (!Array.isArray(bots) || bots.length === 0 || bots.length > MAX_ASK_BOTS || !bots.every((b) => typeof b === 'string' && ID.test(b))) return null
   if (typeof sha !== 'string' || !HASH.test(sha) || !int(parts, 1, MAX_PARTS) || !int(part, 1, parts as number)) return null
   if (!Array.isArray(sections) || sections.length === 0) return null
   return { id, at, from, to, bots: bots as string[], sha, part: part as number, parts: parts as number, sections: sections as GuideSection[] }

@@ -10,7 +10,7 @@ import {
   ORG_ASK_TAG,
   ORG_DONE_TAG,
   orgSetOf,
-  orgStateLine,
+  orgStateLines,
   packetsFor,
   packLines,
   parseAskBody,
@@ -23,6 +23,7 @@ import {
   type OrgState,
   type Packet
 } from '../orgremote'
+import { RESET } from './changes'
 import { roleFromGuide, type RawBot } from './org'
 import type { BotSave, BotSaveResult, OrgAsk, OrgPreview, OrgRow, Outcome, SoulRole } from './protocol'
 import { cleanText } from './secrets'
@@ -56,7 +57,7 @@ export type OrgControlDeps = {
   save: (input: BotSave) => Promise<BotSaveResult>
   notify: (title: string, body: string) => unknown
   /** 상태 줄을 바뀌었을 때와 가끔만 남김 */
-  publish: (key: string, line: () => string | null) => Promise<void>
+  publish: (key: string, lines: () => string[] | null) => Promise<void>
   storage: { get: (key: string) => Promise<unknown>; set: (key: string, value: { version: 1; ids: string[] }) => Promise<unknown> }
 }
 
@@ -248,8 +249,9 @@ export function createOrgControl(deps: OrgControlDeps) {
     }
     row('역할', showRole(now.role), set.role === 'none' ? '그 밖' : set.role)
     row('하는 일', now.purpose, set.purpose)
-    row('모델', now.model ?? '기본값', set.model)
-    row('강도', now.effort ?? '기본값', set.effort)
+    const shown = (value: string | null) => (value === RESET ? '기본값' : value)
+    row('모델', now.model ?? '기본값', shown(set.model))
+    row('강도', now.effort ?? '기본값', shown(set.effort))
     const diff = before !== null && after !== null && before !== after ? compactDiff(diffLines(before, after)) : []
     if (rows.length === 0 && diff.length === 0 && problems.length === 0) problems.push('이미 같은 값이라 바꿀 것이 없습니다.')
 
@@ -334,7 +336,7 @@ export function createOrgControl(deps: OrgControlDeps) {
     const [me, local, settings] = await Promise.all([deps.selfId(), deps.local(), deps.settings()])
     const bots = local.map(({ id, role, hash, model, effort }) => ({ id, role, hash, model, effort }))
     const state: OrgState = { at: deps.now(), self: me, ...settings, bots, reads }
-    await deps.publish(JSON.stringify({ ...state, at: 0 }), () => orgStateLine(state))
+    await deps.publish(JSON.stringify({ ...state, at: 0 }), () => orgStateLines(state))
   }
 
   // ── 명령 ──────────────────────────────────────────────

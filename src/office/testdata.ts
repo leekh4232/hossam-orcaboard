@@ -75,8 +75,10 @@ export function fakeOrca(answers: Record<string, unknown> = CLI_ANSWERS): { run:
       const auto = autos.get(args[2])!
       const flag = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
       const agent = flag('--agent')
-      // 실제 Orca와 같은 모양: launch.model, launch.options.effort
-      const launch: { model?: string; options?: { effort: string } } = {}
+      // 실제 Orca와 같은 모양: launch.model, launch.options.effort. 같은 AI면 적지 않은 값이 남는다
+      type Launch = { model?: string; options?: { effort?: string } }
+      const setup = auto.bot?.agentSetup as { agent?: string; launch?: Launch } | undefined
+      const launch: Launch = structuredClone((agent === setup?.agent && setup?.launch) || {})
       if (flag('--model')) launch.model = flag('--model')!
       if (flag('--effort')) launch.options = { effort: flag('--effort')! }
       auto.bot = { ...auto.bot, agentSetup: agent && agent !== 'bot' ? { agent, launch } : {} }

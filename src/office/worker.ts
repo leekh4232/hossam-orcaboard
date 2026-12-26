@@ -13,6 +13,7 @@ import {
   parseModels,
   performAutomationEdit,
   performBotSet,
+  RESET,
   performRegister,
   registerRow,
   type AutomationTarget
@@ -120,11 +121,11 @@ import {
   doneLine,
   expectedHash,
   latestState,
+  MAX_ASK_BOTS,
   parseDone,
-  parseState,
   STATE_BEAT_MS,
   STATE_STALE_MS,
-  stateLine,
+  guideStateLines,
   type Ask,
   type Done,
   type GuideState,
@@ -335,6 +336,8 @@ export function activateWith(deps: Deps) {
     }
 
     /** 모든 워커 기록. Orca는 한 번에 100개까지만 줘서 끝까지 이어 읽음 */
+    /** 정하지 않으면 200줄까지만 와서 나머지 워크스페이스의 보호가 풀린다 */
+    const ALL_ROWS = ['--limit', '10000']
     const readWorkers = async <T>(): Promise<T[]> => {
       const all: T[] = []
       const seen = new Set<string>()
@@ -356,8 +359,8 @@ export function activateWith(deps: Deps) {
       const s = await settings()
       const [repos, worktrees, ps, workers, automations] = await Promise.all([
         deps.run(['repo', 'list']) as Promise<{ repos: RawRepo[] }>,
-        deps.run(['worktree', 'list']) as Promise<{ worktrees: RawWorktree[] }>,
-        deps.run(['worktree', 'ps']) as Promise<{ worktrees: RawPs[] }>,
+        deps.run(['worktree', 'list', ...ALL_ROWS]) as Promise<{ worktrees: RawWorktree[] }>,
+        deps.run(['worktree', 'ps', ...ALL_ROWS]) as Promise<{ worktrees: RawPs[] }>,
         readWorkers<RawWorker>(),
         deps.run(['automations', 'list']) as Promise<{ automations: RawProjectAutomation[] }>
       ])
@@ -811,7 +814,7 @@ export function activateWith(deps: Deps) {
         else if (!state.receive) skipAll('그 컴퓨터에서 「다른 컴퓨터의 지침 다시 적용 받기」 설정이 꺼져 있습니다.')
         else {
           const stale = deps.now() - state.at > STATE_STALE_MS ? ' 그 컴퓨터의 상태가 오래되어 적용할 때 다시 확인합니다.' : ''
-          const send: ReapplySend = { on, computer, to: state.self, bots: [] }
+          const asked: string[] = []
           for (const b of list) {
             const got = state.bots.find((x) => x.id === b.id)
             const row: ReapplyRow = { name: b.name, computer, role: got?.role ?? null, status: 'skip', reason: '' }
@@ -824,10 +827,10 @@ export function activateWith(deps: Deps) {
             } else {
               row.status = 'change'
               row.reason = `${got.role} 지침 구간을 새 문안으로 다시 쓰도록 ${computer}에 요청합니다.${stale}`
-              send.bots.push(b.id)
+              asked.push(b.id)
             }
           }
-          if (send.bots.length > 0) sends.push(send)
+          for (let i = 0; i < asked.length; i += MAX_ASK_BOTS) sends.push({ on, computer, to: state.self, bots: asked.slice(i, i + MAX_ASK_BOTS) })
         }
       }
       return { rows, sends }
@@ -979,21 +982,20 @@ export function activateWith(deps: Deps) {
       }
     }
 
-    /** 상태 줄을 바뀌었거나 30분이 지났거나 기록에서 사라졌을 때만 남김. mine은 자기가 남긴 줄인지 */
-    const stateKeeper = (mine: (line: string) => boolean) => {
+    /** 상태 줄을 바뀌었거나 30분이 지났거나 기록에서 사라졌을 때만 남김. mine은 기록에 자기 상태가 온전히 있는지 */
+    const stateKeeper = (mine: (lines: string[]) => boolean) => {
       let lastKey = ''
       let at = -Infinity
       let checkedAt = -Infinity
-      return async (key: string, make: () => string | null) => {
+      return async (key: string, make: () => string[] | null) => {
         let due = key !== lastKey || deps.now() - at >= STATE_BEAT_MS
         if (!due && deps.now() - checkedAt >= STATE_CHECK_MS) {
           checkedAt = deps.now()
-          due = !(await logLines(null)).some(mine)
+          due = !mine(await logLines(null))
         }
         if (!due) return
-        const line = make()
-        if (!line) return orca.log('상태 줄이 너무 길어 남기지 않았습니다.')
-        orca.log(line)
+        const lines = make() ?? ['이 컴퓨터의 봇이 너무 많아 다른 컴퓨터가 읽을 상태를 남기지 않았습니다.']
+        for (const line of lines) orca.log(line)
         lastKey = key
         at = deps.now()
       }
@@ -1001,7 +1003,7 @@ export function activateWith(deps: Deps) {
 
     /** 자기 상태 줄: 이 컴퓨터 봇마다 역할과 구간 해시(또는 다시 쓰지 않는 까닭) */
     let self = ''
-    const keepGuideState = stateKeeper((line) => parseState(line)?.self === self)
+    const keepGuideState = stateKeeper((lines) => latestState(lines)?.self === self)
     const publishState = async (me: string, reads: string[]) => {
       const s = await settings()
       const bots: StateBot[] = []
@@ -1016,7 +1018,7 @@ export function activateWith(deps: Deps) {
       }
       const state: GuideState = { at: deps.now(), self: me, receive: s.receiveGuides, numbers: { warn5h: s.warn5h, warnWeekly: s.warnWeekly, workerLimit: s.workerLimit }, bots, reads }
       self = me
-      await keepGuideState(JSON.stringify({ ...state, at: 0 }), () => stateLine(state))
+      await keepGuideState(JSON.stringify({ ...state, at: 0 }), () => guideStateLines(state))
     }
 
     /** 다른 컴퓨터 self → 그 상태 줄을 마지막으로 읽은 시각. 잠깐 끊겨도 「한쪽 연결」로 흔들리지 않게 45분 동안 둠 */
@@ -1092,7 +1094,7 @@ export function activateWith(deps: Deps) {
       modelProblem: async (agent, model, effort) => choiceProblem(await catalog(), agent, model, effort),
       save: (input) => saveBot(input),
       notify: (title, body) => notify(title, body),
-      publish: stateKeeper((line) => latestOrgState([line])?.self === self),
+      publish: stateKeeper((lines) => latestOrgState(lines)?.self === self),
       storage: { get: (key) => orca.storage.get(key), set: (key, value) => orca.storage.set(key, value) }
     })
     const orgCommand: OrgCommand = (session, name, input) => busy.run(() => org.command(session, name, input))
@@ -1325,9 +1327,8 @@ export function activateWith(deps: Deps) {
       // 읽지 못하면 모델만 바뀐 채 끝나지 않게 먼저 읽음
       const before = await deps.soul.read(path)
       const rec = await currentModel(bot.id, name)
-      const wantModel = model ?? rec?.model ?? null
-      const wantEffort = effort ?? rec?.effort ?? null
-      if ((model || effort) && (wantModel !== (rec?.model ?? null) || wantEffort !== (rec?.effort ?? null))) {
+      const differs = (want: string | null, now: string | null | undefined) => want !== null && want !== '' && want !== (now ?? RESET)
+      if (differs(model, rec?.model) || differs(effort, rec?.effort)) {
         const problem = choiceProblem(await catalog(), bot.agent, model, effort)
         if (problem) {
           outcomes.push({ name: `${name} · 모델`, ok: false, message: problem })
@@ -1506,7 +1507,7 @@ export function activateWith(deps: Deps) {
     const readCleanup = async (): Promise<CleanupRow[]> => {
       const [workers, ps] = await Promise.all([
         readWorkers<RawWorkerRow>(),
-        deps.run(['worktree', 'ps']) as Promise<{ worktrees: RawWorkspaceRow[] }>
+        deps.run(['worktree', 'ps', ...ALL_ROWS]) as Promise<{ worktrees: RawWorkspaceRow[] }>
       ])
       return buildCleanupRows(workers, ps.worktrees ?? [])
     }
@@ -1577,7 +1578,7 @@ export function activateWith(deps: Deps) {
         readBots(),
         records(),
         deps.run(['automations', 'list']) as Promise<{ automations: RawFullAutomation[] }>,
-        deps.run(['worktree', 'ps']) as Promise<{ worktrees: RawWorkspaceRow[] }>,
+        deps.run(['worktree', 'ps', ...ALL_ROWS]) as Promise<{ worktrees: RawWorkspaceRow[] }>,
         deps.run(['repo', 'list']) as Promise<{ repos: RawRepo[] }>,
         (deps.run(['plugin', 'list']) as Promise<{ plugins: RawPlugin[] }>).catch(() => ({ plugins: [] as RawPlugin[] })),
         (deps.run(['mcp', 'list']) as Promise<{ servers: RawMcp[] }>).catch(() => ({ servers: [] as RawMcp[] })),

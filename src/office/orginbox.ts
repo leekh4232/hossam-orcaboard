@@ -65,7 +65,7 @@ export function cmdLauncher({ file, script, dataDir, home }: Launcher): string {
 }
 
 /** 명령 실행 파일을 두고 요청을 받기 시작한다. 돌려주는 함수를 부르면 멈춘다. active가 거짓이면(같은 컴퓨터의 다른 설치가 맡음) 받지 않는다 */
-export async function startOrgCommands({ dataDir, handle, active, log }: { dataDir: string; handle: Handle; active: () => boolean; log: (line: string) => void }): Promise<() => void> {
+export async function startOrgCommands({ dataDir, handle, active, log, pollMs = POLL_MS }: { dataDir: string; handle: Handle; active: () => boolean; log: (line: string) => void; pollMs?: number }): Promise<() => void> {
   const dir = join(dataDir, 'org-control')
   const bin = join(dataDir, 'bin')
   const target = { file: nodeCommand(), script: fileURLToPath(new URL('../orgctl.mjs', import.meta.url)), dataDir, home: homedir() }
@@ -98,7 +98,7 @@ export async function startOrgCommands({ dataDir, handle, active, log }: { dataD
       running = false
     }
   }
-  const timer = setInterval(tick, POLL_MS)
+  const timer = setInterval(tick, pollMs)
   void tick()
   return () => clearInterval(timer)
 }

@@ -24,16 +24,20 @@ export type RawWorkspaceRow = {
   linkedItems?: unknown[]
   status?: string
   liveTerminalCount?: number
+  /** 이 워크스페이스를 만든 봇. 봇 홈이면 botHome도 참이다 */
   bot?: string | null
+  botHome?: boolean
 }
 
 export const DONE_STATUS = 'completed'
+/** botHome을 알려 주지 않는 옛 Orca에서 봇 홈을 알아본다 */
+const BOT_HOME = /[\\/]\.orca[\\/]bots[\\/]/
 const SETTLED = new Set(['succeeded', 'failed', 'stopped', 'cancelled'])
 
 /** 워커 workspace 값(`<repoId>::<path>`)에서 워크스페이스 id */
 const workspaceOf = (w: RawWorkerRow) => w.workspace ?? ''
 
-/** 끝난 워커만 있던 워크스페이스. 일하는 워커·에이전트, 고정, 연결된 항목, 주 워크스페이스·봇 홈은 정리하지 않음 */
+/** 끝난 워커만 있던 워크스페이스. 일하는 워커, 일하거나 답을 기다리는 에이전트, 고정, 연결된 항목, 주 워크스페이스·봇 홈은 정리하지 않음 */
 export function buildCleanupRows(workers: RawWorkerRow[], workspaces: RawWorkspaceRow[]): CleanupRow[] {
   const byWs = new Map<string, RawWorkerRow[]>()
   for (const w of workers) {
@@ -48,8 +52,9 @@ export function buildCleanupRows(workers: RawWorkerRow[], workspaces: RawWorkspa
     const reasons: string[] = []
     if (list.some((w) => w.liveness === 'live' || !SETTLED.has(w.state ?? ''))) reasons.push('일하는 워커')
     if (ws.status === 'working') reasons.push('일하는 에이전트')
+    if (ws.status === 'permission') reasons.push('답을 기다리는 에이전트')
     if (ws.isMainWorktree) reasons.push('주 워크스페이스')
-    if (ws.bot) reasons.push('봇 홈')
+    if (ws.botHome || (ws.bot && BOT_HOME.test(ws.path ?? ''))) reasons.push('봇 홈')
     if (ws.isPinned) reasons.push('고정됨')
     if ((ws.linkedItems ?? []).length > 0) reasons.push('연결된 항목')
     rows.push({

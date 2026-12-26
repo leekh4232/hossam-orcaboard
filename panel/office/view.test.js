@@ -42,11 +42,12 @@ test('결과·요약·체크', () => {
 
 test('봇 상세 드롭다운: 그대로 없이 지금 값에 ✓, 기본값·지침 없음', () => {
   const cur = (list) => list.filter((c) => c.current).map((c) => c.value)
-  assert.deepEqual(modelChoices(CATALOG, 'claude', 'sonnet').map((c) => c.value), ['opus', 'sonnet'])
+  assert.deepEqual(modelChoices(CATALOG, 'claude', 'sonnet').map((c) => c.value), ['', 'opus', 'sonnet'])
   assert.deepEqual(cur(modelChoices(CATALOG, 'claude', 'sonnet')), ['sonnet'])
   assert.deepEqual(modelChoices(CATALOG, 'claude', null)[0], { value: '', label: 'Orca 기본값', current: true })
   assert.deepEqual(cur(effortChoices(CATALOG, 'claude', 'opus', 'high', 'opus')), ['high'])
   assert.deepEqual(cur(effortChoices(CATALOG, 'claude', 'sonnet', 'high', 'opus')), [])
+  assert.equal(effortChoices(CATALOG, 'claude', 'sonnet', 'high', 'opus')[0].label, '기본')
   assert.deepEqual(guideChoices(null).map((c) => [c.label, c.current]), [['총괄 팀장 지침', false], ['팀원 지침', false], ['없음', true]])
   assert.equal(guideChoices('broken')[0].label, '표시 깨짐')
   // 옛 구간은 지금 값일 때만 보이고 고를 목록에는 없음
@@ -56,6 +57,18 @@ test('봇 상세 드롭다운: 그대로 없이 지금 값에 ✓, 기본값·�
   const keep = { soulHash: 's', forget: [], add: [], memoryHash: 'm' }
   assert.deepEqual(saveRequest(d, { model: 'opus', effort: 'high', guide: '팀장', soul: 'a', forget: [], add: '' }), { bot: '봇', model: null, effort: null, purpose: null, guide: 'keep', soul: null, ...keep })
   assert.deepEqual(saveRequest(d, { model: 'opus', effort: 'low', guide: 'none', soul: 'b', forget: [], add: '' }), { bot: '봇', model: null, effort: 'low', purpose: null, guide: 'none', soul: 'b', ...keep })
+})
+
+test('봇 상세: 정해 둔 모델과 강도를 Orca 기본값으로 되돌려 저장', () => {
+  const d = { name: '봇', model: 'opus', effort: 'high', guide: null, soul: 'a', soulHash: 's', memoryHash: 'm' }
+  const send = (model, effort) => {
+    const req = saveRequest(d, { ...editOf(d), model, effort })
+    return [req.model, req.effort]
+  }
+  assert.deepEqual(send('', ''), ['default', 'default'])
+  assert.deepEqual(send('opus', ''), [null, 'default'])
+  assert.deepEqual(send('', 'high'), ['default', 'high'])
+  assert.deepEqual(changedLabels(d, { ...editOf(d), model: '', effort: '' }), ['모델', '추론 강도'])
 })
 
 test('프로젝트 두 줄', () => {

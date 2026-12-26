@@ -6,6 +6,10 @@ import type { RawAutomation, RawBot, BotRecords } from './org'
 import { automationLock, setupEffort, setupModel } from './org'
 import type { ChangeRow, FolderCandidate, JournalEntry, ModelCatalog, ModelChoice } from './protocol'
 
+/** 모델이나 강도를 Orca 기본값으로 되돌리는 값(`orca bot set --model default`). null은 그대로 둠 */
+export const RESET = 'default'
+const orNull = (value: string | null) => (value === RESET ? null : value)
+
 type Opts = { source: JournalEntry['source']; now: number; id: string; undoOf?: string | null }
 
 const show = (v: string | null | undefined) => v ?? '기본값'
@@ -29,6 +33,9 @@ export function parseModels(raw: unknown): ModelCatalog['agents'][string] {
 /** 고른 모델·강도가 그 AI 목록에 있는지. 맞으면 null */
 export function choiceProblem(catalog: ModelCatalog, agent: string, model: string | null, effort: string | null): string | null {
   const list = catalog.agents[agent]
+  model = orNull(model)
+  effort = orNull(effort)
+  if (!model && !effort) return null
   if (!list || list.models.length === 0) return `${agent} 모델 목록이 없습니다. 「모델 목록 새로 받기」를 눌러 주세요.`
   if (model) {
     const found = list.models.find((m) => m.id === model)
@@ -82,7 +89,9 @@ export async function performBotSet(
   ref = name
 ): Promise<JournalEntry> {
   const entry = baseEntry('bot-set', name, opts)
-  const after = { model: want.model ?? before?.model ?? null, effort: want.effort ?? before?.effort ?? null }
+  // 모델을 되돌리면 Orca가 강도도 함께 되돌린다
+  const effort = want.effort ?? (want.model === RESET ? null : (before?.effort ?? null))
+  const after = { model: orNull(want.model ?? before?.model ?? null), effort: orNull(effort) }
   entry.change = { kind: 'bot', bot: name, before, after }
   try {
     await run(botSetArgs(ref, want), { purpose: 'bot' })
@@ -139,6 +148,17 @@ export function automationEditArgs(id: string, target: { agent: string | null; m
   ]
 }
 
+/**
+ * 같은 AI에서 모델이나 강도만 기본값으로 되돌리는 인자가 Orca에 없어, 앞에 정한 값(봇의 AI를 따르던 자동화는 봇의 값)이 남는다.
+ * 그럴 때 먼저 잠깐 다른 AI로 바꾸면 그 값이 지워진다
+ */
+function clearingAgent(raw: RawAutomation, want: AutomationTarget): string | null {
+  const now = automationChoice(raw)
+  if (want.agent !== (now.agent ?? raw.agentId)) return null
+  const stays = now.agent === null ? !want.model || !want.effort : (now.model && !want.model) || (now.effort && !want.effort)
+  return stays ? (want.agent === 'claude' ? 'codex' : 'claude') : null
+}
+
 /** 바꾸기 전 `automations show` 사본을 떠 두고 바꾼다 */
 export async function performAutomationEdit(run: Run, id: string, want: AutomationTarget, opts: Opts): Promise<JournalEntry> {
   const entry = baseEntry('automation-edit', id, opts)
@@ -149,7 +169,15 @@ export async function performAutomationEdit(run: Run, id: string, want: Automati
     if (lock) throw new Error(lock)
     const before = automationChoice(automation)
     entry.change = { kind: 'automation', id, name: automation.name, before, after: want, snapshot: JSON.stringify(automation) }
-    await run(automationEditArgs(id, want), { purpose: 'automation' })
+    const clearing = clearingAgent(automation, want)
+    if (clearing) await run(automationEditArgs(id, { agent: clearing, model: null, effort: null }), { purpose: 'automation' })
+    try {
+      await run(automationEditArgs(id, want), { purpose: 'automation' })
+    } catch (error) {
+      // 잠깐 바꾼 AI로 남지 않게 되돌린다
+      if (clearing) await run(automationEditArgs(id, before), { purpose: 'automation' })
+      throw error
+    }
     entry.ok = true
     entry.message = `AI·모델·강도를 ${choiceText(want.agent, want.model, want.effort)}(으)로 바꿨습니다.`
   } catch (error) {

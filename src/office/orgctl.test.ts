@@ -19,7 +19,7 @@ async function withCommands(work: (dataDir: string, inputs: Record<string, any>[
     inputs.push(input)
     return { bots: [], bot: { name: '봇', computer: null }, rows: [], diff: [], notes: [], problems: [], plan: 'p1' }
   }
-  const stop = await startOrgCommands({ dataDir, handle, active: () => true, log: (line) => void log.push(line) })
+  const stop = await startOrgCommands({ dataDir, handle, active: () => true, log: (line) => void log.push(line), pollMs: 100 })
   try {
     await work(dataDir, inputs, log)
   } finally {
@@ -53,7 +53,7 @@ test('조직 설정 명령: 켜 둔 동안 폴더가 지워져도 다시 만들�
   await withCommands(async (dataDir, inputs, log) => {
     await wait(300)
     rmSync(join(dataDir, 'org-control'), { recursive: true })
-    await wait(2_500)
+    await wait(300)
     await orgctl(dataDir, 'list')
     assert.equal(inputs.length, 1)
     assert.deepEqual(log, [])
@@ -65,7 +65,7 @@ test('조직 설정 명령: 폴더를 만들 수 없으면 같은 오류를 한 
     await wait(300)
     rmSync(join(dataDir, 'org-control'), { recursive: true })
     writeFileSync(join(dataDir, 'org-control'), '')
-    await wait(6_500)
+    await wait(600)
     assert.equal(log.length, 1)
   })
 })
