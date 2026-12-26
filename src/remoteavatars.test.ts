@@ -1,4 +1,5 @@
 import { assert, test } from 'orca/testing'
+import { slashed } from './office/testdata'
 import { encodePng } from './pngsmall'
 import { cardsOf, createPublisher, createRemoteAvatars, drawCard, lineOf, localCards, MAX_IMAGE, parseLine, REMOTE_OK_MS, REMOTE_RETRY_MS, TAG, type Card } from './remoteavatars'
 
@@ -8,7 +9,7 @@ const PNG_B64 = Buffer.from(encodePng({ width: 2, height: 2, pixels: new Uint8Ar
 const WEBP_B64 = Buffer.from(text('RIFF\u0000\u0000\u0000\u0000WEBPVP8 ')).toString('base64')
 
 function fakeFiles(files: Record<string, Uint8Array>) {
-  return {
+  return slashed({
     list: async (dir: string) => [
       ...new Set(Object.keys(files).flatMap((path) => (path.startsWith(`${dir}/`) ? path.slice(dir.length + 1).split('/')[0] : [])))
     ],
@@ -16,7 +17,7 @@ function fakeFiles(files: Record<string, Uint8Array>) {
       if (!files[path]) throw new Error('없음')
       return files[path]
     }
-  }
+  })
 }
 const assets = fakeFiles({ '/app/F1-abc.svg': text(SVG), '/app/L2-x.svg': text(SVG) })
 const svgOf = (avatar: unknown) => Buffer.from(String((avatar as { image?: string } | null)?.image ?? '').split('base64,')[1] ?? '', 'base64').toString()
@@ -275,7 +276,7 @@ test('짧은 확인은 사진의 수정 시각·크기가 그대로면 avatar.pn
   let mtime = 1
   const reads: string[] = []
   const base = fakeFiles(store)
-  const files = {
+  const files = slashed({
     list: base.list,
     read: async (path: string) => {
       reads.push(path)
@@ -285,7 +286,7 @@ test('짧은 확인은 사진의 수정 시각·크기가 그대로면 avatar.pn
       if (!store[path]) throw new Error('없음')
       return { mtimeMs: mtime, size: store[path].length }
     }
-  }
+  })
   const shrunk = new Map<string, string | null>()
   const first = (await localCards('/bots', files, shrunk))[0]
   assert.equal(first.avatar, 'upload')

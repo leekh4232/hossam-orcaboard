@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { assert, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { activateAll } from './worker'
@@ -18,7 +19,7 @@ test('패널과 대시보드가 부르는 요청을 worker가 모두 받는다',
   }
   activate(orca as unknown as OrcaWorkerApi)
   for (const file of ['../panel/panel.js', '../panel/feedback.js', '../timeline/timeline.js']) {
-    const code = await readFile(decodeURIComponent(new URL(file, import.meta.url).pathname), 'utf8')
+    const code = await readFile(fileURLToPath(new URL(file, import.meta.url)), 'utf8')
     const asked = [...code.matchAll(/(?:plugin\.request|\brequest)\('([\w.]+)'/g)].map((match) => match[1])
     assert.ok(asked.length > 0, file)
     for (const name of asked) assert.ok(handled.has(name), `${file}: ${name}`)
@@ -35,7 +36,7 @@ test('지운 요청은 받지도 부르지도 않고, 카드는 chat.open으로 
     log: () => undefined
   }
   activate(orca as unknown as OrcaWorkerApi)
-  const code = await readFile(decodeURIComponent(new URL('../panel/panel.js', import.meta.url).pathname), 'utf8')
+  const code = await readFile(fileURLToPath(new URL('../panel/panel.js', import.meta.url)), 'utf8')
   for (const name of ['comment.copy', 'card.open', 'asking.open']) {
     assert.ok(!handled.has(name), name)
     assert.ok(!code.includes(`'${name}'`), name)
@@ -55,7 +56,7 @@ test('카드 누름은 chat.open으로 대화를 열고, answer.open은 다른 �
     log: () => undefined
   }
   activate(orca as unknown as OrcaWorkerApi)
-  const code = await readFile(decodeURIComponent(new URL('../panel/panel.js', import.meta.url).pathname), 'utf8')
+  const code = await readFile(fileURLToPath(new URL('../panel/panel.js', import.meta.url)), 'utf8')
   assert.ok(handled.has('chat.open'))
   assert.ok(handled.has('answer.open'))
   assert.match(code, /action === 'answer'\) await orca\.plugin\.request\('answer\.open'/)
@@ -72,10 +73,10 @@ test('편집기 탭에서 돌아가던 요청은 받지 않고, 대시보드는 
   }
   activate(orca as unknown as OrcaWorkerApi)
   for (const name of ['task.return', 'task.canReturn']) assert.ok(!handled.has(name), name)
-  const code = await readFile(decodeURIComponent(new URL('../timeline/timeline.js', import.meta.url).pathname), 'utf8')
+  const code = await readFile(fileURLToPath(new URL('../timeline/timeline.js', import.meta.url)), 'utf8')
   assert.ok(!/\borca\./.test(code))
   const manifest = JSON.parse(
-    await readFile(decodeURIComponent(new URL('../orca-plugin.json', import.meta.url).pathname), 'utf8')
+    await readFile(fileURLToPath(new URL('../orca-plugin.json', import.meta.url)), 'utf8')
   )
   assert.equal(manifest.contributes.customEditors, undefined)
   // 워커 기준의 기본값은 office/worker.ts의 기본값과 같은 0(제한 없음)이다(0.8.6)

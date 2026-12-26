@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { buildRows, homePath, lastUsedAt, normalizePath, planRows, type ProjectInput } from './projects'
+import { buildRows, homePath, lastUsedAt, normalizePath, pathKey, planRows, protectionsOf, type ProjectInput } from './projects'
 
 const HOME = '/home/me'
 const NOW = Date.UTC(2026, 11, 15, 6, 0, 0)
@@ -115,4 +115,14 @@ test('경로 비교: ~, 끝 /, macOS /private/tmp를 맞춤', () => {
   assert.equal(normalizePath('/private/tmp/x', HOME), '/tmp/x')
   assert.equal(homePath('/home/me/workspace/my-app', HOME), '~/workspace/my-app')
   assert.equal(homePath('/opt/x', HOME), '/opt/x')
+  // 대소문자는 윈도우 경로에서만 가리지 않음
+  assert.notEqual(pathKey('/home/me/App', HOME), pathKey('/home/me/app', HOME))
+  assert.equal(homePath('c:/users/홍길동/workspace/My-App', 'C:\\Users\\홍길동'), '~/workspace/My-App')
+})
+
+test('보호 목록: 윈도우에서는 \\ 구분자와 대소문자가 달라도 같은 폴더', () => {
+  const repo = { id: 'a', path: 'C:/Users/홍길동/workspace/My-App', displayName: 'a', addedAt: 5 }
+  const reasons = (path: string) => protectionsOf(repo, input({ home: 'C:\\Users\\홍길동', protectedPaths: [path] }))
+  for (const path of ['~\\workspace\\My-App', '~\\Workspace', '~/workspace/my-app/', 'c:\\users\\홍길동\\WORKSPACE\\my-app']) assert.deepEqual(reasons(path), ['보호 목록'], path)
+  for (const path of ['~\\workspace\\My', 'D:\\Users\\홍길동\\workspace']) assert.deepEqual(reasons(path), [], path)
 })

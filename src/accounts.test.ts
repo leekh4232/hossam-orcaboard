@@ -66,11 +66,11 @@ test('부탁할 봇은 연결된 컴퓨터마다 이름순이고 이 컴퓨터 �
     { id: 'b3', name: '여기' },
     { id: 'b4', server: { name: 'win', on: 'env-2' } }
   ]
-  assert.deepEqual(targetsOf(rows, (name) => (name === 'mac' ? '맥' : name), 97), {
+  assert.deepEqual(targetsOf(rows, (name) => (name === 'mac' ? '맥' : '윈도우'), 97), {
     warn: 97,
     bots: [
-      { computer: 'win', bots: [{ id: 'b4', name: 'b4' }] },
-      { computer: '맥', bots: [{ id: 'b2', name: '가' }, { id: 'b1', name: '나' }] }
+      { computer: '맥', bots: [{ id: 'b2', name: '가' }, { id: 'b1', name: '나' }] },
+      { computer: '윈도우', bots: [{ id: 'b4', name: 'b4' }] }
     ]
   })
 })

@@ -35,6 +35,7 @@ import { computerName as screenName } from '../board'
 import {
   buildRows,
   parseProtectedPaths,
+  pathKey,
   planRows,
   VERIFY0,
   type RawProjectAutomation,
@@ -1675,7 +1676,7 @@ export function activateWith(deps: Deps) {
       // backup.setDir처럼 설정만 바꾸고 변경 기록에는 따로 남기지 않음. 같은 폴더면(~ 풀이 포함) 그대로 둠
       if (entry.ok) {
         const s = await settings()
-        const same = s.backupDir !== '' && checkDir(s.backupDir) === saved.plan.dir
+        const same = s.backupDir !== '' && pathKey(s.backupDir, deps.home) === pathKey(saved.plan.dir, deps.home)
         if (!same) {
           await orca.settings.set('backupDir', saved.plan.dir)
           out.push({ name: '백업 폴더', ok: true, message: '이 폴더를 백업 폴더로 저장했습니다.' })

@@ -1,5 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { createAvatarReader } from './avatars'
+import { slashed } from './office/testdata'
 import type { Avatar } from './protocol'
 
 const SVG = '<svg><rect fill="var(--avatar-bg,#b3dbf4)"/><g opacity="var(--avatar-rim,0)"/></svg>'
@@ -17,24 +18,24 @@ function setup(more: Record<string, Uint8Array> = {}, assets: string | null = '/
     ...more
   }
   const reads: string[] = []
-  const read = createAvatarReader('/bots', assets, {
-    list: async (dir) => [
+  const read = createAvatarReader('/bots', assets, slashed({
+    list: async (dir: string) => [
       ...new Set(
         Object.keys(files).flatMap((path) =>
           path.startsWith(`${dir}/`) ? path.slice(dir.length + 1).split('/')[0] : []
         )
       )
     ],
-    read: async (path) => {
+    read: async (path: string) => {
       reads.push(path)
       if (!files[path]) throw new Error('없음')
       return files[path]
     },
-    stat: async (path) => {
+    stat: async (path: string) => {
       if (!files[path]) throw new Error('없음')
       return { mtimeMs: files[path].length, size: files[path].length }
     }
-  })
+  }))
   return { read, reads, files }
 }
 const svgOf = (avatar: Avatar | null) =>

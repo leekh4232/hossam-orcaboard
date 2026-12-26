@@ -1,7 +1,8 @@
+import { fileURLToPath } from 'node:url'
 import { assert, test } from 'orca/testing'
 import { startDashboard, type Api } from './server'
 
-const ROOT = decodeURIComponent(new URL('..', import.meta.url).pathname)
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const api: Api = {
   'task.read': async (input) => ({ asked: input }),
   'task.usage': async () => {

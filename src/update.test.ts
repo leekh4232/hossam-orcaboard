@@ -1,4 +1,5 @@
 // 자동 업데이트(0.9.0). GitHub 확인, 플러그인 목록, 설치 명령은 모두 가짜로 바꿔 돌린다. 실제 Orca 설치본은 건드리지 않는다.
+import { posix } from 'node:path'
 import { assert, test } from 'orca/testing'
 import { createBusy } from './busy'
 import {
@@ -427,7 +428,7 @@ test('0.9.4 설정을 읽지 못하면 꺼진 것으로 보고 스스로 설치�
 })
 
 test('0.9.4 설치 기록은 공용 임시 폴더가 아니라 자료 폴더 안 update/에 둔다(맥·윈도우)', () => {
-  assert.equal(updateRunDir('/Users/me'), '/Users/me/.orca/hossam-orcaboard/update')
+  assert.equal(updateRunDir('/Users/me', posix.join), '/Users/me/.orca/hossam-orcaboard/update')
   const win = (...p: string[]) => p.join('\\')
   assert.equal(updateRunDir('C:\\Users\\me', win), 'C:\\Users\\me\\.orca\\hossam-orcaboard\\update')
 })

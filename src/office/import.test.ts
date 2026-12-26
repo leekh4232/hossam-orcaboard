@@ -1,15 +1,16 @@
 // HOM 자료 가져오기. 실제 Orca 자료 폴더는 읽지 않고 메모리의 가짜 파일로 돌린다.
 import { assert, test } from 'orca/testing'
 import { afterImport, CARRY_KEY, carryOverInstall, IMPORT_KEY, importOfficeData, type ImportFs } from './import'
+import { slashed } from './testdata'
 
 const ROOT = '/data/plugins-data'
 
 function fakeFs(files: Record<string, { text: string; at: number }>): ImportFs {
-  return {
-    list: async (dir) => [...new Set(Object.keys(files).filter((p) => p.startsWith(dir + '/')).map((p) => p.slice(dir.length + 1).split('/')[0]))],
-    read: async (path) => files[path]?.text ?? null,
-    modified: async (path) => files[path]?.at ?? null
-  }
+  return slashed({
+    list: async (dir: string) => [...new Set(Object.keys(files).filter((p) => p.startsWith(dir + '/')).map((p) => p.slice(dir.length + 1).split('/')[0]))],
+    read: async (path: string) => files[path]?.text ?? null,
+    modified: async (path: string) => files[path]?.at ?? null
+  })
 }
 
 function fakeStore(stored: Record<string, unknown> = {}) {

@@ -3,7 +3,7 @@ import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { FolderCandidate } from './protocol'
 import type { OfficeProfile } from './profile'
 import type { DataDir } from './datadir'
-import { CLI_ANSWERS, fakeOrca, memoryFs, NOW, TEST_PROFILE } from './testdata'
+import { CLI_ANSWERS, fakeOrca, memoryFs, NOW, slash, slashed, TEST_PROFILE } from './testdata'
 import { activateWith, type Deps } from './worker'
 import { allowOwnLogs } from './cli'
 import { ASK_TAG, askLines, DONE_TAG, doneLine, expectedHash, parseDone, stateLine, type GuideState } from '../remotereapply'
@@ -43,16 +43,16 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
     copy: async (text) => void copied.push(text),
     workspaceRoot: '/home/me/workspace',
     scan: async ({ repos, dismissed }) => candidates.filter((c) => !repos.some((r) => r.path === c.path) && !dismissed.includes(c.path)),
-    soul: {
-      home: async (botId) => homes.get(botId) ?? null,
-      read: async (path) => files.get(path) ?? '',
-      write: async (path, text, botIds) => {
+    soul: slashed({
+      home: async (botId: string) => homes.get(botId) ?? null,
+      read: async (path: string) => files.get(path) ?? '',
+      write: async (path: string, text: string, botIds: Set<string>) => {
         assert.ok(botIds.has('b2'))
         writes.push(path)
         files.set(path, text)
       },
-      backup: async (_bot, _at, text) => void backups.push(text)
-    },
+      backup: async (_bot: string, _at: number, text: string) => void backups.push(text)
+    }),
     backup: {
       fs,
       botsDir: '/home/me/.orca/bots',
@@ -453,7 +453,7 @@ test('백업: 내보내기(비밀값 줄 뺌) → 비교 → 고른 것 적용(�
   assert.match(plan.folder, /^orcaboard-backup-test-mac-\d{8}-\d{4}\.zip$/)
   assert.equal(done.name, plan.folder)
   const dir = `/home/me/Dropbox/hom/${plan.folder}`
-  assert.equal(done.message, `내보냈습니다: ${dir} (비밀값처럼 보인 1줄 뺌)`)
+  assert.equal(slash(done.message), `내보냈습니다: ${dir} (비밀값처럼 보인 1줄 뺌)`)
   assert.equal([...files.keys()].filter((k) => k.startsWith('/home/me/Dropbox/hom/')).length, 0)
   const inside = await unzip((await fs.read(dir))!)
   const exported = [...inside.keys()]
@@ -482,7 +482,7 @@ test('백업: 내보내기(비밀값 줄 뺌) → 비교 → 고른 것 적용(�
   // 0.9.2: 되돌리는 방법은 결과 줄에 적힌 복구 지점을 백업 탭 「가져오기」로 고르는 것
   const point = outcomes.at(-1)!
   assert.equal(point.name, '복구 지점')
-  const pointDir = point.message.split(': ').at(-1)!
+  const pointDir = slash(point.message.split(': ').at(-1)!)
   assert.ok(pointDir.startsWith('/home/me/.orca/hossam-orcaboard/restore-points/'))
   const back = await confirmBots(worker, await worker.request('backup.inspect', { path: pointDir }))
   const soulBack = back.items.find((i) => i.name === '개발팀장' && i.what === 'SOUL.md')!
@@ -499,7 +499,7 @@ test('백업 폴더 기억: 내보내기에 성공한 폴더만 저장하고, �
   assert.equal((await worker.request('backup.read')).dir, '')
   const first = await worker.request('backup.previewExport', { dir: '~/Dropbox/hom' })
   assert.equal((await worker.request('backup.export', { planId: first.id })).length, 2)
-  assert.equal((await worker.request('backup.read')).dir, '/home/me/Dropbox/hom')
+  assert.equal(slash((await worker.request('backup.read')).dir), '/home/me/Dropbox/hom')
   // 설정이 ~로 적혀 있어도 같은 폴더면 그대로 둠
   await worker.request('backup.setDir', { dir: '~/Dropbox/hom' })
   const again = await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/hom' })
@@ -508,7 +508,7 @@ test('백업 폴더 기억: 내보내기에 성공한 폴더만 저장하고, �
   // 다른 폴더로 내보내면 그 폴더로 바뀜
   const other = await worker.request('backup.previewExport', { dir: '/home/me/Sync/hom' })
   await worker.request('backup.export', { planId: other.id })
-  assert.equal((await worker.request('backup.read')).dir, '/home/me/Sync/hom')
+  assert.equal(slash((await worker.request('backup.read')).dir), '/home/me/Sync/hom')
 })
 
 test('백업 찾아보기: 비우면 홈의 아래 폴더를 읽어 줌(읽기만)', async () => {

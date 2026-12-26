@@ -26,11 +26,13 @@ test('허용 목록: 지우는 명령은 언제나 막음', () => {
     ['automations', 'remove', 'id'],
     ['bot', 'create'],
     ['bot', 'tools', 'connect', 'x'],
-    ['terminal', 'close', '--all'],
     ['gh', 'repo']
   ]) {
     assert.match(refusal(args) ?? '', /허용 목록에 없는/, args.join(' '))
   }
+  // terminal close는 0.9.43부터 AI 사용량 탭의 로그인에서 연 터미널 하나에만 열림
+  assert.match(refusal(['terminal', 'close', '--all']) ?? '', /로그인 동작에서만/)
+  assert.match(refusal(['terminal', 'close', '--all'], { purpose: 'account-manage' }) ?? '', /받지 않는 인자/)
   assert.match(refusal(['repo', 'add', '--delete-branch'], { purpose: 'register' }) ?? '', /허용하지 않는 인자/)
 })
 

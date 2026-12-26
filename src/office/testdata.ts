@@ -87,6 +87,14 @@ export function fakeOrca(answers: Record<string, unknown> = CLI_ANSWERS): { run:
   return { run, calls }
 }
 
+/** 시험 자료는 / 경로로 적으므로, 윈도우에서 코드가 \\로 이은 경로를 맞춘다 */
+export const slash = (path: string) => path.replace(/\\/g, '/')
+
+/** 첫 인자가 경로인 가짜 파일 함수들을 slash를 거쳐 부르게 한다 */
+export function slashed<T extends Record<string, any>>(fs: T): T {
+  return Object.fromEntries(Object.entries(fs).map(([name, run]) => [name, (path: string, ...rest: unknown[]) => run(slash(path), ...rest)])) as T
+}
+
 // 패널 시험·check용 워커 답(워커를 거치지 않고 화면만 볼 때)
 /** 글 파일만 담는 메모리 Fs. files 맵을 그대로 쓰므로 시험이 내용을 바로 보고 고칠 수 있음 */
 export function memoryFs(files: Map<string, string>, dirs: Set<string> = new Set()): Fs {
@@ -113,7 +121,7 @@ export function memoryFs(files: Map<string, string>, dirs: Set<string> = new Set
       files.set(p, text)
     }
   }
-  return {
+  return slashed({
     async list(dir) {
       const out = new Map<string, Entry>()
       for (const key of [...keys(), ...dirs]) {
@@ -148,7 +156,7 @@ export function memoryFs(files: Map<string, string>, dirs: Set<string> = new Set
       if (!data) throw new Error(`ENOENT ${path}`)
       return data.slice(start, start + length)
     }
-  }
+  })
 }
 
 /** 시험용 지침 문안과 조직 정책(guides.json 모양). 실제 사람의 지침이 아님 */

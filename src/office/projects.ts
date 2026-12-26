@@ -45,22 +45,30 @@ export type ProjectInput = {
 const HOUR = 3_600_000
 const ACTIVE_AGENT = new Set(['working', 'blocked', 'waiting', 'permission'])
 
-/** 비교용 경로: ~ 풀기, 끝 / 빼기, macOS의 /private/tmp·/private/var를 /tmp·/var로 */
+/** 구분자를 /로 맞춘 경로: ~ 풀기, 끝 / 빼기, macOS의 /private/tmp·/private/var를 /tmp·/var로 */
 export function normalizePath(path: string, home: string): string {
-  let p = path.trim()
-  if (p === '~') p = home
-  else if (p.startsWith('~/')) p = home + p.slice(1)
-  p = p.replace(/\\/g, '/').replace(/\/+$/, '')
+  const slash = (text: string) => text.replace(/\\/g, '/')
+  let p = slash(path.trim())
+  if (p === '~') p = slash(home)
+  else if (p.startsWith('~/')) p = slash(home) + p.slice(1)
+  p = p.replace(/\/+$/, '')
   return p.replace(/^\/private\/(tmp|var)(\/|$)/, '/$1$2')
+}
+
+/** 비교용 경로. 윈도우 경로(C:/…, //서버/…)는 대소문자를 가리지 않는다 */
+export function pathKey(path: string, home: string): string {
+  const p = normalizePath(path, home)
+  return /^([a-z]:|\/\/)/i.test(p) ? p.toLowerCase() : p
 }
 
 export function homePath(path: string, home: string): string {
   const p = normalizePath(path, home)
-  const h = normalizePath(home, home)
-  return p === h ? '~' : p.startsWith(h + '/') ? '~' + p.slice(h.length) : p
+  const h = pathKey(home, home)
+  return within(pathKey(path, home), h) ? '~' + p.slice(h.length) : p
 }
 
-function within(path: string, folder: string): boolean {
+/** 둘 다 pathKey를 거친 경로 */
+export function within(path: string, folder: string): boolean {
   return path === folder || path.startsWith(folder + '/')
 }
 
@@ -86,7 +94,7 @@ export function protectionsOf(repo: RawRepo, input: ProjectInput): string[] {
   const prefix = repo.id + '::'
   const mine = input.worktrees.filter((w) => w.repoId === repo.id)
   const minePs = input.ps.filter((w) => w.repoId === repo.id)
-  const path = normalizePath(repo.path, input.home)
+  const path = pathKey(repo.path, input.home)
 
   const workers = input.workers.filter(
     (w) => w.liveness === 'live' && (w.host ?? 'local') === 'local' && (w.workspace ?? '').startsWith(prefix)
@@ -111,9 +119,9 @@ export function protectionsOf(repo: RawRepo, input: ProjectInput): string[] {
 
   if (mine.some((w) => w.isPinned)) reasons.push('고정된 워크스페이스')
 
-  if (input.protectedPaths.some((p) => within(path, normalizePath(p, input.home)))) reasons.push('보호 목록')
+  if (input.protectedPaths.some((p) => within(path, pathKey(p, input.home)))) reasons.push('보호 목록')
 
-  if (within(path, normalizePath('~/.orca', input.home))) reasons.push('Orca 폴더(봇 홈 등)')
+  if (within(path, pathKey('~/.orca', input.home))) reasons.push('Orca 폴더(봇 홈 등)')
   return reasons
 }
 

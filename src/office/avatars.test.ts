@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { readAvatar } from './avatars'
-import { memoryFs } from './testdata'
+import { memoryFs, slash } from './testdata'
 
 const HOME = '/home/me/.orca/bots/bot-1'
 const ASSETS = '/App/assets'
@@ -10,7 +10,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10])
 function fs(avatar: unknown, extra: Record<string, string> = {}, color?: string, png?: Uint8Array) {
   const base = memoryFs(new Map(Object.entries({ [`${HOME}/bot.json`]: JSON.stringify({ id: 'b2', avatar, avatarColor: color }), [`${ASSETS}/G1-abc123.svg`]: SVG, ...extra })))
   // 메모리 Fs는 글만 담아 그림 바이트는 따로 줌
-  return { ...base, read: async (path: string) => (png && path === `${HOME}/avatar.png` ? png : base.read(path)) }
+  return { ...base, read: async (path: string) => (png && slash(path) === `${HOME}/avatar.png` ? png : base.read(path)) }
 }
 const svgOf = (a: unknown) => Buffer.from(String((a as { image: string }).image.split('base64,')[1]), 'base64').toString()
 

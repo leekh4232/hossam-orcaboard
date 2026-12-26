@@ -29,7 +29,7 @@ export type OrcaCommand = { file: string; prefix: string[]; env: Record<string, 
 
 /**
  * orca CLI를 실행할 파일, 앞 인자, 환경 변수.
- * 윈도우의 orca.cmd는 execFile로 실행할 수 없어서(EINVAL) worker를 돌리는 실행 파일로 CLI를 직접 실행한다.
+ * 윈도우의 orca.cmd는 execFile로 실행할 수 없어서(EINVAL) 옆의 orca.exe를 쓰고, 없으면 worker를 돌리는 실행 파일로 CLI를 직접 실행한다.
  * Orca 1.4.317에서 worker가 Bun으로 만든 orca-runtime으로 돌 수 있다. 이 파일은 스크립트 경로를 명령 이름으로 읽으므로
  * Orca의 실행 스크립트(bin/orca)와 같은 인자로 부른다. Electron의 Node로 돌면 CLI 스크립트 경로를 준다
  */
@@ -40,8 +40,14 @@ export function orcaCommand(): OrcaCommand {
     delete env.BUN_OPTIONS
     return { file: process.execPath, prefix: ['--orca-internal-child', 'cli'], env }
   }
-  env.ELECTRON_RUN_AS_NODE = '1'
   const cli = findCli()
+  // 윈도우: Orca.exe를 Node로 켜면 명령 하나에 몇 초가 걸려 15초 제한에 가까워진다. orca.cmd가 부르는 실행 파일을 바로 쓴다
+  const native = cli && process.platform === 'win32' ? join(resourcesOf(cli), 'bin', 'orca.exe') : ''
+  if (native && existsSync(native)) {
+    delete env.ELECTRON_RUN_AS_NODE
+    return { file: native, prefix: [], env }
+  }
+  env.ELECTRON_RUN_AS_NODE = '1'
   return cli ? { file: process.execPath, prefix: [cli], env } : { file: 'orca', prefix: [], env }
 }
 
