@@ -26,7 +26,7 @@ export type RawPs = {
   lastActivityAt?: number
   agents?: { state?: string }[]
 }
-export type RawWorker = { workspace?: string; liveness?: string; host?: string }
+export type RawWorker = { dispatchId?: string; workspace?: string; liveness?: string; host?: string }
 export type RawProjectAutomation = { name: string; projectId?: string | null; workspaceId?: string | null }
 
 export type ProjectInput = {

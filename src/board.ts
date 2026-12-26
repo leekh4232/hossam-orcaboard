@@ -5,6 +5,7 @@ import type { Ai, AnswerAt, Board, CardWorker, DoneTask, Labels, OpenTask, Runne
 import { createWorkerReader, type DispatchLink, type Owners, type WorkerRun } from './detail'
 import { applyGroups, createHandoffReader, mentionedMessages, planGroups, type LinkItem, type Plan } from './represent'
 import { estimate, firstLine, minutesIn, parseSteps, WORKING, type ItemEvent } from './steps'
+import { workerPages } from './workers'
 
 type Bot = { id: string; name: string; server?: { name: string; on: string } }
 type Repo = { id: string; displayName: string }
@@ -31,10 +32,7 @@ export type Item = {
   closeNote?: string | null
 }
 
-type Workers = {
-  workers: { dispatchId: string; taskId?: string | null; workspace: string | null; liveness?: string; agent?: string | null }[]
-  nextCursor?: string | null
-}
+type Worker = { dispatchId: string; taskId?: string | null; workspace: string | null; liveness?: string; agent?: string | null }
 
 /** `orchestration worker-show`의 settings. runtime이 실제 실행값, configured가 설정값이다 */
 type Settings = {
@@ -383,15 +381,11 @@ function openTask(
 /** 한 컴퓨터에서 지금 일하는 워커의 dispatch id, task id, worker-list의 agent. 대화 카드 종료(src/stop.ts)는 task id로 맡긴 대화를 찾는다 */
 export async function readLiveWorkers(runOrca: RunOrca, on: string[], signal?: AbortSignal) {
   const live: { dispatchId: string; taskId: string | null; agent: string | null }[] = []
-  let cursor: string | null | undefined
-  do {
-    const more = cursor ? ['--cursor', cursor] : []
-    const page = (await runOrca(['orchestration', 'worker-list', ...more, ...on], signal)) as Workers
-    for (const { dispatchId, taskId, liveness, agent } of page.workers) {
+  for await (const workers of workerPages<Worker>(runOrca, on, signal)) {
+    for (const { dispatchId, taskId, liveness, agent } of workers) {
       if (liveness === 'live') live.push({ dispatchId, taskId: taskId ?? null, agent: agent ?? null })
     }
-    cursor = page.nextCursor
-  } while (cursor)
+  }
   return live
 }
 
@@ -513,21 +507,15 @@ export function createBoardReader(
 
   async function findProjects(refs: Set<string>, on: string[], repos: Repo[], signal?: AbortSignal) {
     const names = new Map(repos.map((repo) => [repo.id, repo.displayName]))
-    let cursor: string | null | undefined
-    do {
-      const more = cursor ? ['--cursor', cursor] : []
-      const page = (await runOrca(
-        ['orchestration', 'worker-list', ...more, ...on],
-        signal
-      )) as Workers
-      for (const { dispatchId, workspace } of page.workers) {
+    for await (const workers of workerPages<Worker>(runOrca, on, signal)) {
+      for (const { dispatchId, workspace } of workers) {
         if (!refs.delete(dispatchId)) continue
         // workspace는 「저장소 id::폴더」다. Orca에서 지운 저장소는 폴더 이름을 쓴다.
         const [repo, path = ''] = (workspace ?? '').split('::')
         projectOf.set(dispatchId, names.get(repo) ?? (path.split(/[\\/]/).pop() || null))
       }
-      cursor = page.nextCursor
-    } while (cursor && refs.size)
+      if (!refs.size) break
+    }
     for (const ref of refs) projectOf.set(ref, null)
   }
 

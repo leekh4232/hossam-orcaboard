@@ -4,6 +4,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { busy as sharedBusy, createBusy, type Busy } from '../busy'
 import { findAssets } from '../cli'
 import { findPluginKey } from '../tab'
+import { workerPages } from '../workers'
 import { runOrca, type Run } from './cli'
 import { readAvatar } from './avatars'
 import {
@@ -388,19 +389,10 @@ export function activateWith(deps: Deps) {
 
     /** worktree list·ps는 줄 수를 정하지 않으면 200줄까지만 와서 나머지 워크스페이스의 보호가 풀린다 */
     const ALL_ROWS = ['--limit', '10000']
-    /** 모든 워커 기록. Orca는 한 번에 100개까지만 줘서 끝까지 이어 읽음 */
-    const readWorkers = async <T>(): Promise<T[]> => {
+    /** 모든 워커 기록 */
+    const readWorkers = async <T extends { dispatchId?: string }>(): Promise<T[]> => {
       const all: T[] = []
-      const seen = new Set<string>()
-      let cursor: string | null = null
-      do {
-        const page = (await deps.run(['orchestration', 'worker-list', ...(cursor ? ['--cursor', cursor] : [])])) as { workers?: T[]; nextCursor?: string | null }
-        all.push(...(page.workers ?? []))
-        cursor = page.nextCursor ?? null
-        // 읽은 자리를 다시 주면 멈춤
-        if (cursor && seen.has(cursor)) break
-        if (cursor) seen.add(cursor)
-      } while (cursor)
+      for await (const workers of workerPages<T>((args) => deps.run(args))) all.push(...workers)
       return all
     }
 

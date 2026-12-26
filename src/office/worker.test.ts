@@ -1572,6 +1572,39 @@ test('워커 기록이 여러 쪽이면 끝까지 읽어 보호·사용량·정�
   assert.deepEqual((await worker.request('cleanup.read')).map((r) => r.unreleased), [['d2']])
 })
 
+test('워커 목록이 한 Run으로 좁혀져도 모든 Run의 워커로 보호·사용량·정리를 보고, 다 읽지 못하면 등록 해제하지 않음', async () => {
+  const ws = 'r-old::/home/me/orca/old-notes/w1'
+  const old = { workspace: ws, liveness: 'live', state: 'running', dispatchId: 'd1', host: 'local' }
+  let broken = false
+  let ticks: { idle: () => Promise<void> } | undefined
+  const { worker, calls } = await start(
+    [],
+    {
+      ...CLI_ANSWERS,
+      'worktree ps': { worktrees: [{ worktreeId: ws, repoId: 'r-old', path: '/home/me/orca/old-notes/w1', status: 'idle' }] },
+      'orchestration run-list': { runs: [{ id: 'run_empty' }, { id: 'run_old' }], nextCursor: null },
+      'orchestration worker-list': (args: string[]) => {
+        const run = args[args.indexOf('--run') + 1]
+        if (!args.includes('--run')) return { workers: [], scope: { run: 'run_empty', source: 'bound' } }
+        if (broken && run === 'run_old') throw new Error('거절됨')
+        return { workers: run === 'run_old' ? [old] : [], scope: { run, source: 'flag' } }
+      }
+    },
+    NO_STATE, TEST_PROFILE, DATA, SOUL_TEXT,
+    { host: { settings: { autoUnregister: true } }, deps: { hourTicks: (t) => void (ticks = t) } }
+  )
+  const removed = () => calls.filter((c) => c[1] === 'setup-delete')
+  assert.match((await worker.request('projects.read')).rows.find((r) => r.id === 'r-old')!.protections.join(), /일하는 워커 1개/)
+  assert.equal((await worker.request('office.usage.read')).workers, 1)
+  assert.deepEqual((await worker.request('cleanup.read')).map((r) => [r.ok, r.reason]), [[false, '일하는 워커']])
+  await ticks!.idle()
+  broken = true
+  await ticks!.idle()
+  assert.deepEqual(removed(), [])
+  for (const read of ['projects.read', 'office.usage.read', 'cleanup.read'] as const) await assert.rejects(worker.request(read), /거절됨/)
+  await assert.rejects(worker.request('cleanup.apply', { ids: [ws] }), /거절됨/)
+})
+
 test('SOUL.md나 지침 문안을 읽지 못하면 총괄 팀장을 정하거나 예시 문안으로 쓰지 않음', async () => {
   const s = await start([], CLI_ANSWERS, NO_STATE, null, DATA, SOUL_TEXT, {
     deps: {

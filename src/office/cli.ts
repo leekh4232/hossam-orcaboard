@@ -12,6 +12,8 @@ export const READ_COMMANDS = [
   'worktree list',
   'worktree ps',
   'orchestration worker-list',
+  // 워커 목록이 한 Run으로 좁혀졌을 때 Run마다 읽으려고 부름(src/workers.ts)
+  'orchestration run-list',
   'account list',
   'project setups',
   'plugin list',

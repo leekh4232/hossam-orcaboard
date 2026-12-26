@@ -7,6 +7,7 @@ test('허용 목록: 읽기와 기록되는 쓰기만 통과', () => {
     ['worktree', 'ps'],
     ['account', 'list'],
     ['orchestration', 'worker-list'],
+    ['orchestration', 'run-list'],
     ['repo', 'hide', '--repo', 'id:x'],
     ['automations', 'show', 'id'],
     ['agent', 'models', '--agent', 'claude'],
