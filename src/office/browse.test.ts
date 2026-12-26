@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { browse, resolvePath, type BrowseFs } from './browse'
+import { answering, browse, resolvePath, type BrowseFs } from './browse'
 
 /** 경로 → 아래 폴더 이름. 값이 문자열이면 그 code로 읽기 실패 */
 function fakeFs(tree: Record<string, string[] | string>, drives: string[] = []): BrowseFs {
@@ -64,4 +64,9 @@ test('찾아보기: 읽지 못하는 폴더는 멈추지 않고 까닭을 적고
   assert.equal((await browse('/home/me/none', opts)).error, '없는 폴더입니다.')
   assert.equal((await browse('/home/me/a.txt', opts)).error, '폴더가 아닙니다.')
   assert.equal((await browse('Dropbox', opts)).error, '전체 경로로 적어 주세요.')
+})
+
+test('찾아보기(윈도우): 답하지 않는 네트워크 드라이브를 기다리지 않음', async () => {
+  const probe = (drive: string) => (drive === 'Z:' ? new Promise(() => undefined) : drive === 'Q:' ? Promise.reject(new Error('없음')) : Promise.resolve())
+  assert.deepEqual(await answering(['C:', 'Q:', 'Z:', 'D:'], probe, 20), ['C:', 'D:'])
 })

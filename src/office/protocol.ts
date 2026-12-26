@@ -481,6 +481,8 @@ export type BotForm = {
 
 // ── 0.3.0 워커 정리 ──────────────────────────────────────────
 
+export type LateResults = { running: string[]; done: { title: string; outcomes: Outcome[] }[] }
+
 export type CleanupRow = {
   id: string
   name: string
@@ -495,6 +497,8 @@ export type CleanupRow = {
 declare module 'orca' {
   interface PluginRequests {
     'org.read': { output: Org }
+    /** 아직 도는 쓰기와, 화면이 받지 못한 채 끝난 쓰기의 결과. 읽으면 비운다 */
+    'office.late': { output: LateResults }
     'projects.read': { output: Projects }
     'projects.preview': { input: { action: Action; ids: string[] }; output: Plan }
     'projects.apply': { input: { planId: string }; output: Outcome[] }
@@ -556,6 +560,8 @@ declare module 'orca' {
   interface PluginPanelEvents {
     /** 프로젝트나 기록이 바뀌어 다시 읽어야 함 */
     'office.changed': { at: number }
+    /** 화면이 받지 못한 쓰기 결과가 생김. office.late로 읽는다 */
+    'office.late': { at: number }
     /** 패널이 보일 탭(board = 작업 현황). 열린 패널을 그 탭으로 옮긴다 */
     'panel.tab': { tab: string }
   }

@@ -69,6 +69,7 @@ import type {
   JournalEntry,
   ModelCatalog,
   ModelChoice,
+  LateResults,
   Outcome,
   Plan,
   ProjectRow,
@@ -204,30 +205,70 @@ export type Deps = {
 type OrgCommand = (session: unknown, name: unknown, input: Record<string, unknown>) => Promise<unknown>
 
 /** 0.9.0 중간에 끊기면 안 되는 요청(백업·복원·봇 저장·설정 쓰기 등). 진행 중이면 자동 업데이트가 끝날 때까지 미룸 */
-export const WRITE_HANDLERS = new Set([
-  'projects.apply',
-  'projects.act',
-  'changes.apply',
-  'soul.apply',
-  'guide.reapply.apply',
-  'org.remote.apply',
-  'bot.save',
-  'bot.tools.add',
-  'bot.tools.rm',
-  'bot.copy',
-  'cleanup.apply',
-  'backup.setDir',
-  'backup.export',
-  'backup.apply'
+export const WRITE_HANDLERS = new Map([
+  ['projects.apply', '프로젝트 바꾸기'],
+  ['projects.act', '프로젝트 바꾸기'],
+  ['changes.apply', '설정 바꾸기'],
+  ['soul.apply', 'SOUL.md 바꾸기'],
+  ['guide.reapply.apply', '지침 다시 적용'],
+  ['org.remote.apply', '다른 컴퓨터 봇 설정'],
+  ['bot.save', '봇 저장'],
+  ['bot.tools.add', '도구 더하기'],
+  ['bot.tools.rm', '도구 빼기'],
+  ['bot.copy', '설정 복사'],
+  ['cleanup.apply', '워커 정리'],
+  ['backup.setDir', '백업 폴더 정하기'],
+  ['backup.export', '내보내기'],
+  ['backup.apply', '복원']
 ])
 
-/** 쓰기 요청 처리기를 busy로 감싼 orca. 나머지는 그대로 */
-function withBusy(orca: OrcaWorkerApi, busy: Busy): OrcaWorkerApi {
+/** 화면이 답을 기다리는 시간(2분)에 가까운 값. 이보다 오래 걸린 일의 결과는 화면이 받지 못한다 */
+const ANSWER_MS = 115_000
+
+/** 쓰기 결과에서 화면에 보일 줄 */
+function outcomesOf(result: unknown): Outcome[] {
+  const { outcomes = result } = (result ?? {}) as { outcomes?: unknown }
+  return (Array.isArray(outcomes) ? outcomes : [outcomes]).filter((o): o is Outcome => typeof (o as Outcome | null)?.ok === 'boolean')
+}
+
+/**
+ * 쓰기 요청 처리기를 busy로 감싼 orca. 나머지는 그대로.
+ * 화면이 기다리다 그만뒀거나 닫힌 뒤에 끝난 일의 결과는 기억해 두었다가 office.late로 준다
+ */
+function withBusy(orca: OrcaWorkerApi, busy: Busy, now: () => number): OrcaWorkerApi {
   const panels = orca.panels
   type Handler = (input: unknown, context: unknown) => unknown
   const raw = panels.handle as unknown as (name: string, handler: Handler) => { dispose(): void }
-  const handle = ((name: string, handler: Handler) =>
-    raw.call(panels, name, WRITE_HANDLERS.has(name) ? (input, context) => busy.run(async () => handler(input, context)) : handler)) as unknown as OrcaWorkerApi['panels']['handle']
+  const running: string[] = []
+  let done: LateResults['done'] = []
+  const write = (title: string, handler: Handler): Handler => async (input, context) => {
+    const at = now()
+    const keep = (outcomes: Outcome[]) => {
+      if (!(context as { signal?: AbortSignal } | undefined)?.signal?.aborted && now() - at < ANSWER_MS) return
+      done = [...done, { title, outcomes }].slice(-5)
+      panels.post('office.late', { at: now() })
+    }
+    running.push(title)
+    try {
+      const result = await busy.run(async () => handler(input, context))
+      keep(outcomesOf(result))
+      return result
+    } catch (error) {
+      keep([{ name: title, ok: false, message: error instanceof Error ? error.message : String(error) }])
+      throw error
+    } finally {
+      running.splice(running.indexOf(title), 1)
+    }
+  }
+  const handle = ((name: string, handler: Handler) => {
+    const title = WRITE_HANDLERS.get(name)
+    return raw.call(panels, name, title ? write(title, handler) : handler)
+  }) as unknown as OrcaWorkerApi['panels']['handle']
+  handle('office.late', async () => {
+    const late: LateResults = { running: [...running], done }
+    done = []
+    return late
+  })
   return { ...orca, panels: { ...panels, handle, post: panels.post.bind(panels) } }
 }
 
@@ -283,7 +324,7 @@ let stopTimers: (() => void) | null = null
 export function activateWith(deps: Deps) {
   return function activate(given: OrcaWorkerApi): void {
     const busy = deps.busy ?? createBusy()
-    const orca = withBusy(given, busy)
+    const orca = withBusy(given, busy, deps.now)
     const plans = new Map<string, Plan>()
     let seq = 0
     const newId = (prefix: string) => `${prefix}-${deps.now().toString(36)}-${(seq++).toString(36)}`

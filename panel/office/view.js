@@ -131,6 +131,9 @@ export function splitSoul(text) {
   return { before: text.slice(0, s.at), block: text.slice(s.at, end), after: text.slice(end) }
 }
 
+/** 입력 칸은 줄바꿈을 모두 \\n으로 바꾸므로, 원래 파일이 쓰던 줄바꿈으로 되돌린다 @param {string} text @param {string} original */
+export const keepEol = (text, original) => (original.includes('\r\n') ? text.replace(/\r?\n/g, '\r\n') : text)
+
 /** MEMORY.md의 줄(빈 줄 빼고, 줄 전체 글). 지우기는 이 글을 그대로 bot memory forget --fact에 넘김 */
 /** @param {string | null | undefined} memory @returns {string[]} */
 export function memoryLines(memory) {

@@ -74,8 +74,11 @@ test('알림은 같은 창에서 한 번만', () => {
   const first = newAlerts(usage, {})
   assert.equal(first.messages.length, 1)
   assert.equal(newAlerts(usage, first.keys).messages.length, 0)
+  // 풀리는 시각이 조금 밀린 것은 같은 창이다
+  const moved = buildUsage({ rateLimits: { claude: { session: { usedPercent: 85, resetsAt: NOW + 65_000 } } } }, 0, SETTINGS, NOW)
+  assert.equal(newAlerts(moved, first.keys).messages.length, 0)
   // 다음 창(풀리는 시각이 바뀜)에서는 다시 알림
-  const next = buildUsage({ rateLimits: { claude: { session: { usedPercent: 85, resetsAt: NOW + 99 } } } }, 0, SETTINGS, NOW)
+  const next = buildUsage({ rateLimits: { claude: { session: { usedPercent: 85, resetsAt: NOW + 5 * 3_600_000 } } } }, 0, SETTINGS, NOW)
   assert.equal(newAlerts(next, first.keys).messages.length, 1)
 })
 

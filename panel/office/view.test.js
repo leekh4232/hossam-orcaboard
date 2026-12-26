@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { BOT_LOADS, BOT_STATES, ORG_SORTS, botLoads, botStates, botWork, orgSortOf, sortBots, afterSave, agoText, changedLabels, draftOf, editOf, memoryLines, restoreDraft, splitSoul, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, orNull, projectGuard, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle, workerCount } from './view.js'
+import { BOT_LOADS, BOT_STATES, ORG_SORTS, botLoads, botStates, botWork, orgSortOf, sortBots, afterSave, agoText, changedLabels, draftOf, editOf, memoryLines, restoreDraft, splitSoul, keepEol, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, orNull, projectGuard, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle, workerCount } from './view.js'
 
 const CATALOG = {
   agents: {
@@ -280,4 +280,9 @@ test('정렬: 작업 상태는 글자가 아니라 바쁨·보통·한가함 순
   const none = botLoads(null, SORT_BOTS)
   assert.deepEqual(names(sortBots(SORT_BOTS, 'load-desc', none)), names(sortBots(SORT_BOTS, 'name-asc')))
   assert.equal(sortBots(SORT_BOTS, 'load-asc').length, SORT_BOTS.length)
+})
+
+test('CRLF로 쓴 SOUL.md는 입력 칸에서 고쳐도 줄바꿈이 섞이지 않음', () => {
+  assert.equal(keepEol('가\n나\n', '가\r\n'), '가\r\n나\r\n')
+  assert.equal(keepEol('가\n나\n', '가\n'), '가\n나\n')
 })

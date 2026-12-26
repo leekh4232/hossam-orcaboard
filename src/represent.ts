@@ -295,12 +295,23 @@ type Inbox = { messages?: { id?: unknown; type?: unknown; from?: unknown; to?: u
  */
 export function createHandoffReader(runOrca: RunOrca) {
   const known = new Map<string, Handoff | null>()
+  /** 기록이 한 번에 받을 수 있는 크기를 넘으면 최근 것만 읽는다 */
+  const readInbox = async (signal?: AbortSignal): Promise<Inbox> => {
+    for (const limit of ['100000', '10000']) {
+      try {
+        return (await runOrca(['orchestration', 'inbox', '--limit', limit], signal)) as Inbox
+      } catch (error) {
+        if (!(error instanceof Error && error.message.includes('maxBuffer'))) throw error
+      }
+    }
+    return (await runOrca(['orchestration', 'inbox', '--limit', '1000'], signal)) as Inbox
+  }
   let missed = ''
   return async function readHandoffs(ids: string[], signal?: AbortSignal): Promise<Map<string, Handoff>> {
     const unknown = ids.filter((id) => !known.has(id)).sort()
     const key = unknown.join(' ')
     if (unknown.length && key !== missed) {
-      const inbox = (await runOrca(['orchestration', 'inbox', '--limit', '100000'], signal)) as Inbox
+      const inbox = await readInbox(signal)
       for (const message of inbox.messages ?? []) {
         if (typeof message.id !== 'string') continue
         known.set(

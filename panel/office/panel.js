@@ -23,6 +23,7 @@ import {
   effortChoices,
   effortOptions,
   guideChoices,
+  keepEol,
   modelChoices,
   projectMeta,
   projectTags,
@@ -259,6 +260,14 @@ function showResult(title, list) {
   result.className = ok ? 'ok' : 'fail'
   result.replaceChildren(el('strong', {}, title), ...lines.map((l) => el('p', { class: 'small' }, l)), button('닫기', () => (result.hidden = true), { class: 'link' }))
   result.hidden = false
+}
+
+/** 화면을 닫았거나 기다리다 그만둔 동안 끝난 일의 결과. 아직 도는 일이 있으면 그것을 알림 @param {boolean} [opening] 화면을 막 열었는지 */
+async function showLate(opening) {
+  const late = await orca.plugin.request('office.late', null, MID).catch(() => null)
+  if (!late) return
+  if (late.done.length) showResult(late.done.map((one) => one.title).join(', '), late.done.flatMap((one) => (one.outcomes.length ? one.outcomes : [{ name: one.title, ok: true, message: '끝났습니다.' }])))
+  else if (opening && late.running.length) showResult('진행 중', { name: late.running.join(', '), ok: true, message: '앞에 시킨 일이 아직 끝나지 않았습니다. 끝나면 결과를 여기에 보입니다.' })
 }
 
 /** 워커에 일을 맡기고 결과를 위 상자에 보임 */
@@ -786,10 +795,11 @@ function openInOrca(d) {
 }
 
 /** SOUL.md 편집: 사무실 지침 구간은 읽기만 하고 그 앞뒤 글만 고침. 구간은 「사무실 지침」 드롭다운으로 바꿈 */
-function soulEditor(e, touched) {
+/** original은 화면에 띄운 파일 글 */
+function soulEditor(e, touched, original) {
   const parts = splitSoul(e.soul)
   const area = (value, label, rows, put) =>
-    el('textarea', { class: 'soul', rows, 'aria-label': label, spellcheck: 'false', onInput: (ev) => { touched(); put(ev.target.value); drawBar() } }, value)
+    el('textarea', { class: 'soul', rows, 'aria-label': label, spellcheck: 'false', onInput: (ev) => { touched(); put(keepEol(ev.target.value, original)); drawBar() } }, value)
   if (!parts.block) return [area(e.soul, 'SOUL.md', 16, (v) => (e.soul = v))]
   return [
     area(parts.before, 'SOUL.md 지침 구간 앞', 8, (v) => { const p = splitSoul(e.soul); e.soul = v + p.block + p.after }),
@@ -937,7 +947,7 @@ function botView() {
     state.draftNote ? el('p', { class: 'small muted' }, state.draftNote) : null,
     el('h3', { style: 'margin:14px 0 4px' }, 'SOUL.md'),
     lostBox(e),
-    ...soulEditor(e, touched),
+    ...soulEditor(e, touched, d.soul),
     el('h3', { style: 'margin:14px 0 4px' }, 'MEMORY.md'),
     memoryEditor(d, e, touched),
     el(
@@ -1576,6 +1586,7 @@ function drawAll() {
   keepDraft()
 }
 
+orca.plugin.on('office.late', () => void showLate())
 // 다른 곳에서 바뀌면 지금 보는 목록을 다시 읽음(설정·양식 화면은 입력 중이라 건드리지 않음)
 orca.plugin.on('office.changed', () => {
   if (state.view === 'list' && !(state.tab in PANEL_ROOTS)) void reload()
@@ -1611,6 +1622,7 @@ orca.storage
     state.orgSort = orgSortOf(await orca.storage.get('orgSort').catch(() => null))
     draw()
     void loaders[state.tab]()
+    void showLate(true)
     // 저장하지 않은 봇 상세 편집이 있으면 그 봇을 다시 엶
     const draft = await orca.storage.get('draft').catch(() => null)
     if (state.tab === 'org' && state.view === 'list' && draft && typeof draft.bot === 'string') void openBot(draft.bot)

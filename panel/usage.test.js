@@ -402,3 +402,11 @@ test('7일이 넘게 남은 풀림은 요일이 아니라 날짜로 적는다', 
   assert.equal(meters(usage({ limits: [sessionLimit(10, tenDays)] }), NOW)[0].detail.split('에')[0], '12월 24일 03:00')
   assert.equal(meters(usage({ limits: [sessionLimit(10, TUESDAY)] }), NOW)[0].detail.split('에')[0], '화요일 03:00')
 })
+
+test('메일만, 원본 id만, 둘 다 아는 세 곳의 같은 계정은 순서와 관계없이 한 칸으로 합치고, 다른 조직은 합치지 않음', () => {
+  const [mail, id, both] = [acct({ org: null }), acct({ email: null, org: 'o1' }), acct({ org: 'o1' })]
+  for (const [a, b, c] of [[mail, id, both], [id, both, mail], [both, mail, id]]) {
+    assert.equal(mergeAccounts(localOf([a]), [remote('나', 'ok', NOW, [], [b]), remote('다', 'ok', NOW, [], [c])], NOW).cards.length, 1)
+  }
+  assert.equal(mergeAccounts(localOf([both]), [remote('나', 'ok', NOW, [], [acct({ org: 'o2' })]), remote('다', 'ok', NOW, [], [mail])], NOW).cards.length, 2)
+})

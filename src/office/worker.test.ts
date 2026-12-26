@@ -1603,3 +1603,15 @@ test('워커 정리: 답을 기다리는 에이전트가 있으면 두고, 봇�
   // 정하지 않으면 Orca가 200줄까지만 준다
   assert.deepEqual(calls.find((c) => c[1] === 'ps')?.slice(2, 4), ['--limit', '10000'])
 })
+
+test('화면이 기다리는 시간을 넘긴 일의 결과는 다시 열어도 한 번 보임', async () => {
+  let clock = NOW
+  const answers = { ...CLI_ANSWERS, 'bot tools': (args: string[]) => ((clock += args[2] === 'add' ? 130_000 : 0), {}) }
+  const { worker } = await start([], answers, undefined, undefined, undefined, undefined, { deps: { now: () => clock } })
+  await worker.request('bot.save', { bot: '개발팀장', model: null, effort: null, purpose: null, guide: '팀원' })
+  assert.deepEqual((await worker.request('office.late')).done.map((one) => one.title), [])
+  await worker.request('bot.tools.add', { bot: '개발팀장', source: 'npx x', name: null })
+  const late = await worker.request('office.late')
+  assert.deepEqual([late.running, late.done.map((one) => [one.title, one.outcomes.length])], [[], [['도구 더하기', 1]]])
+  assert.deepEqual((await worker.request('office.late')).done, [])
+})

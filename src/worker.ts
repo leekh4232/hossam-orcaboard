@@ -64,14 +64,15 @@ const PROJECTS = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'
 /** 매니페스트의 이름과 버전. 화면 코드에는 버전 숫자를 따로 적지 않는다(0.9.0) */
 const MANIFEST = JSON.parse(readFileSync(join(ROOT, 'orca-plugin.json'), 'utf8')) as { name: string; version: string }
 
-export default function activate(orca: OrcaWorkerApi): void {
+export default function activate(raw: OrcaWorkerApi): void {
   // 0.9.0: 설치 방식이 바뀌어 플러그인 key가 달라졌으면 옛 설치본의 저장소·설정을 먼저 이어받고,
   // 그다음 사무실 관리(옛 Hossam Office Manager)가 저장한 설정과 기록을 처음 한 번 가져온다. 그 전에는 저장소를 읽고 쓰지 않는다.
   const imported = (async () => {
-    await carryOverInstall(orca, installedKey(ROOT)).catch((error) => orca.log(`옛 설치본 자료를 이어받지 못함: ${error}`))
-    await importOfficeData(orca).catch((error) => orca.log(`사무실 관리 자료를 가져오지 못함: ${error}`))
+    await carryOverInstall(raw, installedKey(ROOT)).catch((error) => raw.log(`옛 설치본 자료를 이어받지 못함: ${error}`))
+    await importOfficeData(raw).catch((error) => raw.log(`사무실 관리 자료를 가져오지 못함: ${error}`))
   })()
-  const api = afterImport(orca, imported)
+  // 아래에서는 raw를 쓰지 않는다. 이어받기 전에 저장하면 그 키를 이어받지 못한다
+  const orca = afterImport(raw, imported)
   // 같은 컴퓨터에 이 플러그인이 둘 켜졌을 때 자동 작업은 한쪽만(0.9.0). key는 실행 중인 자기 설치의 것(local.·leekh4232. 모두)
   const myKey = installedKey(ROOT) ?? `dev:${ROOT}`
   const instance = createInstance({ fs: LEASE_FS, dir: join(homedir(), '.orca', DATA_DIR_NAME), join, key: myKey, version: MANIFEST.version, now: () => Date.now() })
@@ -84,9 +85,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   ;(setInterval(tickInstance, LEASE_MS) as unknown as { unref?: () => void }).unref?.()
   const updater = createUpdater({
     manifest: MANIFEST,
-    storage: api.storage,
+    storage: orca.storage,
     // 0.9.4: 기본 꺼짐. 설정이 true일 때만 스스로 설치함
-    autoEnabled: async () => autoUpdateOn(await api.settings.get('autoUpdate')),
+    autoEnabled: async () => autoUpdateOn(await orca.settings.get('autoUpdate')),
     now: () => Date.now(),
     fetchLatest: fetchLatestRelease,
     readInstall: () => readInstall(runOrca, ROOT),
@@ -107,13 +108,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   const remote = logs ? remoteReader(logs) : async () => null
   const remoteUsage = logs ? usageReader(logs, orca.storage) : async () => []
   // 0.9.40 계정마다 마지막으로 받은 사용량. 화면과 기록 줄이 같은 것을 쓴다
-  const usageMemory = createUsageMemory({ get: (key) => api.storage.get(key), set: (key, value) => api.storage.set(key, value as never) }, () => Date.now())
+  const usageMemory = createUsageMemory({ get: (key) => orca.storage.get(key), set: (key, value) => orca.storage.set(key, value as never) }, () => Date.now())
   startPublishing(orca, ownKey, usageMemory)
   activateAll(
     orca,
     () =>
       activateOffice(
-        api,
+        orca,
         () => void instanceReady.then(() => updater.start(true)),
         () => instance.active(),
         remote,

@@ -1,7 +1,7 @@
 // Orca가 저장한 봇 상태를 읽기만 한다. CLI에 읽는 명령이 없는 것(봇 모델·강도, 항목 수)만 여기서 읽는다.
 // Orca 1.4.310 확인: profiles/<프로필>/profile-state.db의 profile_state_documents(domain 'bots') payload에
 // 봇마다 launch.model·launch.options.effort가 있고, launch가 없으면 Orca 기본값. 항목은 bot-items.sqlite의 items 표
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -33,6 +33,15 @@ export function openCounts(rows: { owner: string | null; n: number }[]): Map<str
   return out
 }
 
+/** 지금 쓰는 Orca 프로필. 목록 파일이 없거나 읽지 못하면 처음 프로필 */
+export function activeProfile(root: string): string {
+  try {
+    const { activeProfileId } = JSON.parse(readFileSync(join(root, 'orca-profile-index.json'), 'utf8')) as { activeProfileId?: unknown }
+    if (typeof activeProfileId === 'string' && /^[A-Za-z0-9][\w-]{0,127}$/.test(activeProfileId)) return activeProfileId
+  } catch {}
+  return 'local-default'
+}
+
 type Db = { prepare(sql: string): { all(...args: unknown[]): Record<string, unknown>[] }; close(): void }
 
 async function openReadOnly(path: string): Promise<Db | null> {
@@ -52,7 +61,7 @@ async function withDb<T>(path: string, read: (db: Db) => T): Promise<T | null> {
 }
 
 export function createOrcaState(root = userDataPath(process.env, process.platform, homedir())) {
-  const profileDb = () => join(root, 'profiles', 'local-default', 'profile-state.db')
+  const profileDb = () => join(root, 'profiles', activeProfile(root), 'profile-state.db')
   return {
     /** 봇 id → 모델·강도. 읽지 못하면 null(화면은 HOM 기록이나 Orca 기본값) */
     launches: async (): Promise<Map<string, Launch> | null> => {

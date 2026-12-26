@@ -247,24 +247,25 @@ function agentRank(agent) {
 }
 
 /** @typedef {import('../src/protocol').AiAccount} AiAccount */
+/** @typedef {Pick<AiAccount, 'agent' | 'email' | 'org' | 'provider' | 'workspace'>} AccountKeys */
 
 /**
  * 0.9.15 계정 둘이 같은 계정인지. Orca가 계정을 구분하는 규칙과 같게 본다:
  * 원본 계정 id(org·provider·workspace)는 양쪽에 다 있으면 같아야 하고, 이메일도 양쪽에 다 있으면 같아야 한다(대소문자 무시).
  * 그 위에서 양쪽에 다 있는 원본 id가 하나라도 같으면 같은 계정, 없으면 이메일이 같을 때만 같은 계정이다
- * @param {Pick<AiAccount, 'agent' | 'email' | 'org' | 'provider' | 'workspace'>} a
- * @param {Pick<AiAccount, 'agent' | 'email' | 'org' | 'provider' | 'workspace'>} b
+ * @param {AccountKeys} a @param {AccountKeys} b
  */
 export function sameAccount(a, b) {
-  if (a.agent !== b.agent) return false
-  const ids = /** @type {const} */ (['org', 'provider', 'workspace'])
-  if (ids.some((key) => a[key] && b[key] && a[key] !== b[key])) return false
-  const mail = (/** @type {string | null} */ email) => email?.trim().toLowerCase() || null
-  const [x, y] = [mail(a.email), mail(b.email)]
-  if (x && y && x !== y) return false
-  if (ids.some((key) => a[key] && a[key] === b[key])) return true
-  return x !== null && x === y
+  return !otherAccount(a, b) && KEYS.some((key) => keyOf(a, key) !== null && keyOf(a, key) === keyOf(b, key))
 }
+
+const KEYS = /** @type {const} */ (['org', 'provider', 'workspace', 'email'])
+
+/** @param {AccountKeys} account @param {typeof KEYS[number]} key */
+const keyOf = (account, key) => (key === 'email' ? account.email?.trim().toLowerCase() : account[key]) || null
+
+/** 둘 다 아는 값이 하나라도 달라 분명히 다른 계정 @param {AccountKeys} a @param {AccountKeys} b */
+const otherAccount = (a, b) => a.agent !== b.agent || KEYS.some((key) => keyOf(a, key) !== null && keyOf(b, key) !== null && keyOf(a, key) !== keyOf(b, key))
 
 /**
  * 받은 곳마다의 계정 하나. from은 다른 컴퓨터 이름이고 이 컴퓨터면 null
@@ -348,10 +349,14 @@ export function mergeAccounts(local, remotes, now) {
   /** @type {Seen[][]} */
   const groups = []
   for (const seen of all) {
-    const known = seen.account.email || seen.account.org || seen.account.provider || seen.account.workspace
-    const group = known ? groups.find((list) => sameAccount(list[0].account, seen.account)) : undefined
-    if (group) group.push(seen)
-    else groups.push([seen])
+    // 메일만 아는 것과 원본 id만 아는 것은 둘 다 아는 계정이 나온 뒤에야 같은 계정으로 이어진다
+    let group = [seen]
+    for (const list of groups.filter((one) => one.some(({ account }) => sameAccount(account, seen.account)))) {
+      if (list.some((x) => group.some((y) => otherAccount(x.account, y.account)))) continue
+      groups.splice(groups.indexOf(list), 1)
+      group = [...list, ...group]
+    }
+    groups.push(group)
   }
   return { cards: groups.map((group) => cardOf(group, remotes, local !== null, now)).sort(cardOrder), missing }
 }

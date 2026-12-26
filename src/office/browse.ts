@@ -68,6 +68,15 @@ export async function browse(input: string, opts: { home: string; platform: stri
   }
 }
 
+/** 끊긴 네트워크 드라이브는 답이 늦어 이 시간 안에 답한 드라이브만 보인다 */
+const DRIVE_MS = 1_500
+
+export async function answering(drives: string[], probe: (drive: string) => Promise<unknown>, ms = DRIVE_MS): Promise<string[]> {
+  const late = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms))
+  const up = await Promise.all(drives.map((drive) => Promise.race([probe(drive).then(() => true, () => false), late])))
+  return drives.filter((_, i) => up[i])
+}
+
 export const nodeBrowseFs: BrowseFs = {
   async list(dir) {
     // 폴더가 아니면 readdir가 ENOTDIR를 던진다
@@ -81,8 +90,6 @@ export const nodeBrowseFs: BrowseFs = {
     )
   },
   async drives() {
-    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')
-    const found = await Promise.all(letters.map((l) => access(`${l}:\\`).then(() => `${l}:\\`, () => null)))
-    return found.filter((d): d is string => d !== null)
+    return answering('ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((letter) => `${letter}:\\`), access)
   }
 }

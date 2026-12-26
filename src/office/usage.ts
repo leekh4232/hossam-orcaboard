@@ -74,6 +74,9 @@ export function statusText(
   return { text, tone: usage && usage.warnings.length > 0 ? 'warning' : 'neutral', tooltip: lines.join('\n') }
 }
 
+/** 풀리는 시각이 이만큼 안에서 밀리면 같은 창으로 본다. 다시 읽을 때마다 시각이 조금씩 달라진다 */
+const SAME_WINDOW_MS = 10 * 60_000
+
 /** 알림을 보낼 새 경고. 같은 창(풀리는 시각)에서는 한 번만 */
 export function newAlerts(usage: Usage, sent: Record<string, number>): { keys: Record<string, number>; messages: string[] } {
   const keys: Record<string, number> = {}
@@ -83,7 +86,7 @@ export function newAlerts(usage: Usage, sent: Record<string, number>): { keys: R
     const key = `${m.agent}:${m.window}`
     const mark = m.resetsAt ?? 0
     keys[key] = mark
-    if (sent[key] !== mark) messages.push(`${m.agent} ${m.window} 사용량 ${m.usedPercent}% (기준 ${m.limit}%)`)
+    if (sent[key] === undefined || Math.abs(sent[key] - mark) > SAME_WINDOW_MS) messages.push(`${m.agent} ${m.window} 사용량 ${m.usedPercent}% (기준 ${m.limit}%)`)
   }
   if (usage.workerLimit > 0 && usage.workers > usage.workerLimit) {
     keys.workers = 1

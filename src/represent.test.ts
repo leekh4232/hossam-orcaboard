@@ -2,7 +2,7 @@
 import { assert, test } from 'orca/testing'
 import { createBoardReader } from './board'
 import type { OpenTask } from './protocol'
-import { applyGroups, chatOfHandle, combineEta, mentionedMessages, planGroups, type Handoff, type LinkItem } from './represent'
+import { applyGroups, chatOfHandle, combineEta, createHandoffReader, mentionedMessages, planGroups, type Handoff, type LinkItem } from './represent'
 import { summary } from '../panel/format.js'
 
 const NOW = new Date(2026, 11, 16, 15, 0).getTime() // 수요일
@@ -420,4 +420,22 @@ test('접은 추가 전달은 따로 카드·완료 이력에 두지 않고, 답
   )
   assert.equal(ended.open.length, 0)
   assert.deepEqual(ended.done.map(({ id, closedAt, memberCount }) => [id, closedAt, memberCount ?? null]), [['first', 40, 1], ['both', 20, null]])
+})
+
+test('메시지 기록이 너무 커서 받지 못하면 최근 것만 읽고, 다른 오류는 다시 묻지 않음', async () => {
+  const asked: string[] = []
+  const read = createHandoffReader(async (args: string[]) => {
+    asked.push(args[3])
+    if (args[3] !== '1000') throw new Error('stdout maxBuffer length exceeded')
+    return { messages: [{ id: 'msg_1', type: 'handoff', from: null, to: null }] }
+  })
+  assert.equal((await read(['msg_1'])).size, 1)
+  assert.deepEqual(asked, ['100000', '10000', '1000'])
+  let calls = 0
+  const broken = createHandoffReader(async () => {
+    calls++
+    throw new Error('연결 안 됨')
+  })
+  await assert.rejects(broken(['msg_1']), /연결 안 됨/)
+  assert.equal(calls, 1)
 })

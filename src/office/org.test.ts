@@ -1,7 +1,10 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 // 일정 글과 모델 읽기 우선순위
 import { assert, test } from 'orca/testing'
 import { botModel, scheduleText } from './org'
-import { launchesOf, openCounts, userDataPath } from './orcastate'
+import { activeProfile, launchesOf, openCounts, userDataPath } from './orcastate'
 import { slash } from './testdata'
 
 test('일정: 평일·매일·요일·모르는 모양', () => {
@@ -21,4 +24,18 @@ test('모델: Orca 값이 있으면 그것, launch 없으면 기본값(null), �
   assert.deepEqual([...openCounts([{ owner: 'b1', n: 2 }, { owner: null, n: 5 }])], [['b1', 2]])
   assert.equal(slash(userDataPath({}, 'darwin', '/home/me')), '/home/me/Library/Application Support/orca')
   assert.equal(userDataPath({ ORCA_USER_DATA_PATH: '/x' }, 'darwin', '/home/me'), '/x')
+})
+
+test('Orca에서 지금 쓰는 프로필의 자료를 읽고, 목록이 없거나 이상하면 처음 프로필을 씀', () => {
+  const root = mkdtempSync(join(tmpdir(), 'orcaboard-profile-'))
+  try {
+    const put = (activeProfileId: string) => writeFileSync(join(root, 'orca-profile-index.json'), JSON.stringify({ activeProfileId }))
+    assert.equal(activeProfile(root), 'local-default')
+    put('work-2')
+    assert.equal(activeProfile(root), 'work-2')
+    put('../../밖')
+    assert.equal(activeProfile(root), 'local-default')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
