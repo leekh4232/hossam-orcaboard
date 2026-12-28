@@ -198,6 +198,16 @@ nav#tabs button[aria-selected='true'] {
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 10px;
 }
+/* 0.9.53 봇 카드와 그 아래 「업무 보고」. 줄마다 카드 높이를 맞춰 단추가 나란히 놓인다 */
+#office-root .card-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+#office-root .card-box .card {
+  flex: 1;
+}
 #office-root .card {
   display: flex;
   flex-direction: column;

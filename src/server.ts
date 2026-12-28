@@ -44,6 +44,8 @@ const COOKIE = 'orcaboard'
 export type Dashboard = {
   /** 그 화면을 여는 한 번짜리 주소. 한 번 들어오면 못 쓰게 되고, 페이지 주소에는 토큰이 없다 */
   link(file: 'index' | 'flow' | 'org', query?: Record<string, string | undefined>): string
+  /** 페이지가 한 번이라도 붙었으면 참. ms 안에 붙지 않으면 거짓(0.9.53) */
+  joined(ms: number): Promise<boolean>
   /** 지금 열려 있는 대시보드 페이지 수 */
   clients(): number
   close(): void
@@ -92,6 +94,8 @@ export async function startDashboard({
   let origin = ''
   let finish: () => void = () => undefined
   const closed = new Promise<void>((resolve) => (finish = resolve))
+  let attach: () => void = () => undefined
+  const attached = new Promise<void>((resolve) => (attach = resolve))
 
   const server = createServer((req, res) => {
     handle(req, res).catch((error) => {
@@ -143,6 +147,7 @@ export async function startDashboard({
     res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive' })
     res.write(': open\n\n')
     streams.add(res)
+    attach()
     clearTimeout(stopTimer)
     res.on('close', () => {
       streams.delete(res)
@@ -183,6 +188,14 @@ export async function startDashboard({
       tickets.set(ticket, `/${room}/timeline/${file}.html${search ? `?${search}` : ''}`)
       return `${origin}/${room}/open/${ticket}`
     },
+    joined: (ms) =>
+      new Promise((resolve) => {
+        const late = setTimeout(() => resolve(false), ms)
+        void attached.then(() => {
+          clearTimeout(late)
+          resolve(true)
+        })
+      }),
     clients: () => streams.size,
     close,
     closed

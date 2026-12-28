@@ -21,9 +21,11 @@ import {
   PERIODS,
   replyKey,
   holdCards,
+  isIdle,
   itemless,
   looseWorkerText,
   replyLead,
+  reportText,
   sentText,
   staleText,
   STOP_LABELS,
@@ -735,6 +737,46 @@ function flowButton() {
   return button
 }
 
+/** 「전체 업무 보고」의 결과 글을 다른 단추처럼 다루려고 id 자리에 둔다 */
+const REPORT = 'report'
+/** 0.9.53 업무 보고 요청을 보내는 중인지 */
+let reporting = false
+
+/** 0.9.53 「흐름 보기」 왼쪽의 「전체 업무 보고」. 총괄 팀장 봇에게 모든 봇의 업무 보고를 요청한다 */
+function reportButton() {
+  const button = el('button', 'open-button report', reporting ? '보내는 중' : '전체 업무 보고')
+  button.setAttribute('type', 'button')
+  button.title = '총괄 팀장 봇의 Home 채팅에 모든 봇의 업무 보고를 요청합니다. 보고서는 봇이 만들어 브라우저로 띄웁니다'
+  if (reporting) button.setAttribute('aria-disabled', 'true')
+  button.dataset.task = REPORT
+  button.dataset.action = REPORT
+  button.addEventListener('click', () => void askReport())
+  return button
+}
+
+/** 총괄 팀장은 조직 탭과 같은 역할(사무실 지침 구간)로 찾는다 */
+async function askReport() {
+  if (reporting) return
+  reporting = true
+  opened = null
+  draw()
+  /** @type {Opened} */
+  let result
+  try {
+    const { bots } = await limited(orca.plugin.request('org.read'))
+    const chiefs = bots.filter((bot) => bot.role === '총괄 팀장')
+    if (chiefs.length !== 1) throw new Error(chiefs.length ? `총괄 팀장 봇이 ${chiefs.length}명이라 누구에게 보낼지 알 수 없습니다. 조직 탭에서 한 명만 남겨 주세요.` : '총괄 팀장 봇을 찾지 못했습니다. 조직 탭에서 역할을 확인해 주세요. 다른 컴퓨터의 봇이면 연결된 뒤 1분쯤 지나 다시 눌러 주세요.')
+    const sent = await settled(orca.plugin.request('report.ask', { botId: chiefs[0].id, all: true }, WRITE))
+    result = { id: REPORT, text: reportText(sent, true), failed: false }
+  } catch (error) {
+    result = { id: REPORT, text: failText('업무 보고를 요청하지 못했습니다.', error), failed: true }
+  }
+  opened = result
+  openStatus.textContent = result.text
+  reporting = false
+  draw(true)
+}
+
 /** 0.9.39 페어링된 서버의 화면 이름. 읽지 못하면 앞서 읽은 것을 둔다 @type {string[]} */
 let servers = []
 
@@ -1066,7 +1108,6 @@ function drawWorker(task, worker, now) {
 /** 항목 없이 대화에서 일하는 봇이나 항목 없이 도는 워커. 항목이 없어 대시보드는 없다 @param {WorkingChat} chat @param {number} now */
 function drawWorkingChat(chat, now) {
   const { worker } = chat
-  const idle = worker?.state && worker.state !== 'working'
   return taskBox(
     // 0.9.12 일하는 대화 작업이라 종료 단추를 둔다(canStop)
     { ...chat, chatWork: true },
@@ -1074,7 +1115,7 @@ function drawWorkingChat(chat, now) {
     // 봇을 모르는 워커는 열 대화가 없고, 까닭은 아래 줄에 적는다
     chat.replyBlocked ? null : chat.answerAt,
     'task',
-    [opening?.id === chat.id ? el('span', '', '여는 중') : null, idle ? null : spinner()],
+    [opening?.id === chat.id ? el('span', '', '여는 중') : null, isIdle(worker) ? null : spinner()],
     false,
     worker
       ? el(
@@ -1168,8 +1209,8 @@ function draw(force = false) {
     ...workingChats.map((chat) => drawWorkingChat(chat, now))
   ]
   redraw(get('rest', HTMLElement), [
-    el('div', 'rest-head', el('h2', '', '남은 작업'), flowButton(), foldAllButton('fold-all:rest', restCards)),
-    ...(opened?.id === FLOW ? [/** @type {HTMLElement} */ (drawOpened(FLOW))] : []),
+    el('div', 'rest-head', el('h2', '', '남은 작업'), reportButton(), flowButton(), foldAllButton('fold-all:rest', restCards)),
+    ...(opened?.id === FLOW || opened?.id === REPORT ? [/** @type {HTMLElement} */ (drawOpened(opened.id))] : []),
     ...restCards,
     ...(rest.length || workingChats.length ? [] : [el('p', 'muted', '남은 작업이 없습니다')])
   ])
@@ -1781,7 +1822,14 @@ async function refresh() {
 
 /** @param {string} id @param {Action} action @param {string} text 열었을 때 보일 글 @param {string} [worker] 워커 줄에서 누른 워커. flow면 서버 단추의 서버 이름(0.9.39) */
 async function open(id, action, text, worker) {
-  if (opening) return
+  if (opening) {
+    // 누른 것이 말없이 버려지지 않게 까닭을 보인다
+    if (opening.id !== id) {
+      opened = { id, text: '다른 화면을 여는 중입니다. 다 열린 뒤 다시 눌러 주세요.', failed: true }
+      draw()
+    }
+    return
+  }
   opening = { id, action, worker }
   opened = null
   openStatus.textContent = ''
@@ -1802,8 +1850,7 @@ async function open(id, action, text, worker) {
       draw()
     }, 5000)
   } catch (error) {
-    const reason = /** @type {Error} */ (error).message
-    result = { id, text: `화면에 띄우지 못했습니다. (${reason})`, failed: true }
+    result = { id, text: failText('화면에 띄우지 못했습니다.', error), failed: true }
   }
   opened = result
   openStatus.textContent = result.text

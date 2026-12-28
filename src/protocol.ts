@@ -165,6 +165,9 @@ export type LooseWorker = {
   chatBusy: boolean
 }
 
+/** 0.9.53 업무 보고 요청을 보낸 결과. computer는 다른 컴퓨터의 봇이면 그 이름 */
+export type WorkReportSent = { bot: string; computer: string | null; queued: boolean }
+
 export type OfflineComputer = {
   name: string
   /** done에 넣은 이 컴퓨터의 끝낸 작업을 읽은 시각. 읽은 적이 없으면 null */
@@ -399,6 +402,8 @@ declare module 'orca' {
     'account.remove': { input: { agent: string; id: string }; output: UsageReport }
     /** 0.9.28 조직 탭: 다른 컴퓨터 봇에게 주인이 고친 SOUL.md·MEMORY.md 글을 반영해 달라고 부탁한다(src/remoteguide.ts). 쓰지는 않는다 */
     'guide.ask': { input: { computer: string; botId: string; file: 'SOUL.md' | 'MEMORY.md'; text: string }; output: { queued: boolean } }
+    /** 0.9.53 그 봇의 Home 채팅에 업무 보고 요청을 보낸다(src/workreport.ts). all이면 모든 봇의 업무이고 botId는 총괄 팀장이다. 3분 안에 같은 요청은 보내지 않고 던진다 */
+    'report.ask': { input: { botId: string; all: boolean }; output: WorkReportSent }
     /** 작업의 요약과 타임라인. 마지막으로 읽은 현황이 오래됐으면 현황부터 다시 읽는다 */
     'task.read': { input: { id: string }; output: TaskDetail }
     /** 대화 기록 파일을 훑으므로 대시보드를 열 때와 누를 때만 부른다 */

@@ -599,6 +599,7 @@ nav#tabs {
 }
 #board-root .open-button.timeline,
 #board-root .open-button.flow,
+#board-root .open-button.report,
 #board-root .open-button.fold-all,
 #usage-root .fold-all {
   border-color: var(--orca-border);
@@ -610,16 +611,17 @@ nav#tabs {
 /* 카드 둘째 줄(봇·프로젝트)의 오른쪽 끝에 「대시보드」. 줄이 넘치면 다음 줄의 오른쪽 끝으로 간다. */
 #board-root .rest-head {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: baseline;
-  gap: 0 10px;
+  gap: 4px 10px;
   margin: 20px 0 8px;
 }
 /* 0.9.26 「내 답을 기다리는 일」도 이 줄을 쓴다. 단추는 오른쪽 끝에 모이고 「모두 접기」가 맨 끝에 온다 */
 #board-root .rest-head h2 {
   margin: 0 auto 0 0;
 }
-#board-root .rest-head :is(.flow-open, .fold-all),
+#board-root .rest-head :is(.flow-open, .report, .fold-all),
 #usage-root .fold-all {
   padding: 1px 8px;
   font-size: 12px;

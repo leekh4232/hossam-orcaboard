@@ -4,7 +4,7 @@
 // 0.9.39 주소에 computer가 있으면 그 컴퓨터 봇의 작업만 보인다(작업 현황의 「서버 대시보드」).
 // @ts-check
 import { connect, request } from './api.js'
-import { avatarStore, AVATAR_EVERY_MS, cardPress, clock, colorOf, columnTitle, duration, flowColumns, flowLinked, nowText, workerLines } from '../panel/format.js'
+import { avatarStore, AVATAR_EVERY_MS, cardPress, clock, colorOf, columnTitle, duration, flowColumns, flowLinked, flowLoose, itemless, nowText, workerLines } from '../panel/format.js'
 import { aiName } from '../panel/usage.js'
 import { holdFocus } from '../panel/screen.js'
 import { unfold } from '../panel/office/view.js'
@@ -34,12 +34,14 @@ let opened = null
 /** 이 컴퓨터의 작업만 보인다. 빈 글이면 모든 봇 */
 const computer = new URL(location.href).searchParams.get('computer') ?? ''
 
-/** 화면에 놓을 작업 @param {Board} from @returns {OpenTask[]} */
+/** 화면에 놓을 작업 @param {Board} from @returns {import('../panel/format.js').FlowTask[]} */
 function shownTasks(from) {
+  // 0.9.53 항목 없이 맡긴 워커와 대화도 작업 현황처럼 보인다. 항목만 그리면 항목을 쓰지 않는 봇의 일이 하나도 나오지 않는다
+  const loose = flowLoose(from)
   // 이 컴퓨터의 대표 카드에 묶인 그 서버의 실행 항목도 보이게 대표 카드를 펼쳐서 거른다
-  if (computer) return unfold(from.open).filter((task) => task.ai.computer === computer)
+  if (computer) return [...unfold(from.open), ...loose].filter((task) => task.ai.computer === computer)
   // 대표 카드에 묶인 실행 항목이 답을 기다려 따로 나온 카드(rep)는 대표 카드로 이미 세므로 뺀다
-  return from.open.filter((task) => !task.rep)
+  return [...from.open.filter((task) => !task.rep), ...loose]
 }
 
 /**
@@ -81,7 +83,7 @@ function drawAvatar({ bot, botId }) {
   return node
 }
 
-/** 상태 줄. 진행 중이면 패널 카드처럼 도는 표시와 진행률을 붙인다 @param {OpenTask} task */
+/** 상태 줄. 진행 중이면 패널 카드처럼 도는 표시와 진행률을 붙인다 @param {import('../panel/format.js').FlowTask} task */
 function drawState(task) {
   const { steps } = task
   const done = steps.filter((step) => step.state === 'done').length
@@ -92,7 +94,7 @@ function drawState(task) {
     spin.setAttribute('aria-hidden', 'true')
   }
   // 0.9.6 「답했음」으로 내린 카드는 패널의 남은 작업 카드와 같은 글을 쓴다
-  const state = el('p', 'state', spin, `${task.answered ? '답함, 봇 처리 대기' : STATUS[task.status]}${percent}`)
+  const state = el('p', 'state', spin, `${task.answered ? '답함, 봇 처리 대기' : (task.stateText ?? STATUS[task.status])}${percent}`)
   // 카드는 짧게 두고, 무엇을 기다리는지는 마우스를 올리면 보인다.
   if (task.waitsOn) state.title = `기다리는 것: ${task.waitsOn}`
   return state
@@ -190,7 +192,7 @@ function drawDetail(task) {
 
 const OPENS = { chat: '채팅', task: '대시보드' }
 
-/** 작업의 타임라인과 맡은 봇의 대화를 여는 단추. 「채팅」은 패널 카드처럼 이 컴퓨터에서 열 수 있는 작업에만 둔다 @param {OpenTask} task */
+/** 작업의 타임라인과 맡은 봇의 대화를 여는 단추. 「대시보드」는 항목이 있는 작업에만, 「채팅」은 패널 카드처럼 이 컴퓨터에서 열 수 있는 작업에만 둔다 @param {OpenTask} task */
 function drawActions(task) {
   const mine = opened?.id === task.id ? opened : null
   /** @param {Opens} what */
@@ -205,7 +207,7 @@ function drawActions(task) {
   return el(
     'div',
     'actions',
-    button('task'),
+    itemless(task.id) ? null : button('task'),
     cardPress(undefined, task.chatAt) === 'chat' ? button('chat') : null,
     mine && !mine.busy ? el('p', 'muted said', mine.text) : null
   )

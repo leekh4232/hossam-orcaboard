@@ -149,8 +149,12 @@ export async function askRemoteBot(
 ): Promise<{ queued: boolean }> {
   const row = rows.find((one) => one.id === botId && one.server?.on && computerName(one.server.name) === computer)
   if (!row?.server) throw new Error('그 컴퓨터의 봇을 찾지 못했습니다. 새로고침한 뒤 다시 골라 주세요.')
-  const key = 'ask'
-  const target: ReplyTarget = { number: null, botId: row.id, chatId: null, computer: String(computer), on: row.server.on }
-  const sent = await sendReply(runOrca, new Map([[key, target]]), key, text, async () => undefined)
-  return { queued: sent.queued }
+  return sendToHome(runOrca, row, computerName, text)
+}
+
+/** 봇의 홈 대화에 글 하나를 보낸다. 다른 컴퓨터의 봇이면 그 컴퓨터로 보내고, 대화 화면은 열지 않는다 */
+export async function sendToHome(runOrca: RunOrca, { id, server }: BotRow, computerName: (server: string) => string, text: string): Promise<{ queued: boolean }> {
+  const target: ReplyTarget = { number: null, botId: id, chatId: null, computer: server ? computerName(server.name) : null, on: server?.on ?? null }
+  const { queued } = await sendReply(runOrca, new Map([[id, target]]), id, text, async () => undefined)
+  return { queued }
 }

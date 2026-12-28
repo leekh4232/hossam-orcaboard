@@ -2,6 +2,7 @@
 // @ts-check
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').Board} Board */
+/** 흐름 보기의 카드. stateText는 항목 없는 일의 상태 글 @typedef {OpenTask & { stateText?: string }} FlowTask */
 
 const MINUTE = 60_000
 
@@ -83,6 +84,9 @@ export function replyLead(task) {
   return task.worker ? `[워커 「${task.title}」(${task.worker.id})에 이어서]` : null
 }
 
+/** 살아 있지만 일하지 않는 워커인지. 도는 표시를 붙이지 않는다 @param {import('../src/protocol').LooseWorker | undefined} worker */
+export const isIdle = (worker) => Boolean(worker?.state && worker.state !== 'working')
+
 /**
  * 워커 카드의 상태와 걸린 시간(0.9.52). 상태를 모르면 살아 있는 워커라 「작업 중」으로 적는다
  * @param {import('../src/protocol').LooseWorker} worker @param {number} now
@@ -100,6 +104,12 @@ export function sentText({ queued, opened, note, computer }) {
   const how = queued ? '보냈습니다. 대화가 하던 일을 마칠 때까지 차례를 기다립니다.' : '보냈습니다.'
   if (computer) return `${how} 이 대화는 ${computer}의 Orca에서 열립니다`
   return opened ? how : `${how} 대화는 열지 못했습니다. (${note})`
+}
+
+/** 0.9.53 업무 보고 요청을 보낸 뒤 보일 글 @param {import('../src/protocol').WorkReportSent} sent @param {boolean} all */
+export function reportText({ bot, computer, queued }, all) {
+  const where = computer ? `${computer}의 ${bot}` : bot
+  return `${where} 봇의 Home 채팅에 ${all ? '전체 업무 보고' : '업무 보고'}를 요청했습니다.${queued ? ' 봇이 하던 차례가 끝나면 읽습니다.' : ''} 보고서가 완성되면 봇이 브라우저로 띄웁니다.`
 }
 
 /** 0.9.11 종료 단추 이름. 둘이 한눈에 갈리게 「완료」·「취소」를 앞에 둔다 */
@@ -292,6 +302,26 @@ export function flowColumns(tasks) {
   for (const task of tasks) (columns[place(task.id)] ??= []).push(task)
   const links = tasks.flatMap(({ id }) => (before.get(id) ?? []).map((from) => ({ from, to: id })))
   return { columns, links }
+}
+
+/**
+ * 흐름 보기에 놓을, 항목 없는 일(0.9.53): 확인이 필요한 대화, 일하는 대화, 워커. 단계와 선행이 없어 첫 열에 놓인다.
+ * 흐름 보기가 읽는 칸만 채우고, 상태 글은 stateText로 준다
+ * @param {Board} board @returns {FlowTask[]}
+ */
+export function flowLoose(board) {
+  const blank = { steps: [], after: [], workers: [], waitsOn: null, question: null, answered: false }
+  const cards = [
+    ...board.waitingChats.map(({ id, title, labels, answerAt }) => {
+      const ai = { computer: answerAt.kind === 'computer' ? answerAt.name : null, runners: [], unread: false }
+      return { ...blank, id, title: title ? `대화: ${title}` : '대화', labels, ai, chatAt: answerAt, status: 'needs_you', stateText: '대화에서 확인이 필요함' }
+    }),
+    ...board.workingChats.map(({ id, title, labels, answerAt, ai, worker, replyBlocked }) => {
+      const stateText = worker ? `워커 작업 · ${looseWorkerText(worker, board.readAt)}` : '대화 작업'
+      return { ...blank, id, title, labels, ai, chatAt: replyBlocked ? { kind: 'none' } : answerAt, status: isIdle(worker) ? 'waiting' : 'in_progress', stateText }
+    })
+  ]
+  return /** @type {FlowTask[]} */ (/** @type {unknown} */ (cards))
 }
 
 /**

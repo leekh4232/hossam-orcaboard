@@ -42,8 +42,8 @@ import {
   TABS,
   toggle
 } from './view.js'
-import { avatarStore, AVATAR_EVERY_MS, mailMark } from '../format.js'
-import { errorText, failText, holdFocus, isTyping, moveIn } from '../screen.js'
+import { avatarStore, AVATAR_EVERY_MS, mailMark, reportText } from '../format.js'
+import { errorText, failText, holdFocus, isTyping, moveIn, settled, WRITE } from '../screen.js'
 
 /** 일하는 워커 계기판. 기준이 0이면 수만 보이고 넘침 표시를 하지 않는다 @param {number} workers @param {number} limit */
 function workerMeter(workers, limit) {
@@ -81,6 +81,8 @@ const state = {
   bot: '',
   /** 0.9.28 다른 컴퓨터 봇 화면 { bot, file, text, confirm, busy, result, role, plan }. role·plan은 0.9.40 역할 바꾸기에서 고른 값과 미리보기 */
   remote: null,
+  /** 0.9.53 업무 보고 요청을 보내는 중인 봇의 id */
+  reporting: '',
   /** 「지침 다시 적용」 확인 창 { bot, plan }. bot이 null이면 모든 봇(조직 탭 머리), 이름이면 그 봇 상세, `remote:<봇 id>`면 다른 컴퓨터 봇 화면 */
   reapply: null,
   /** 0.9.36 다른 컴퓨터에 보낸 「지침 다시 적용」 요청과 결과(guide.reapply.remote) */
@@ -433,19 +435,54 @@ function orgList() {
       { class: 'cards' },
       sortBots(org.bots, state.orgSort, loads).map((b) =>
         el(
-          'button',
-          { type: 'button', class: 'card', onClick: () => (b.computer ? openRemote(b) : openBot(b.name)), 'aria-label': `${b.name} 설정` },
-          loads.has(b.id) ? el('span', { class: `load load-${loads.get(b.id)}` }, loadText(loads.get(b.id))) : null,
-          avatar(b.name, 'lg', b.id),
-          el('span', { class: 'name' }, b.paused ? `${b.name} (멈춤)` : b.name),
-          el('span', { class: 'badges' }, b.role ? el('span', { class: 'badge' }, roleText(b.role)) : null, states ? el('span', { class: `badge state-${states.get(b.id)}` }, stateText(states.get(b.id))) : null),
-          b.purpose ? el('span', { class: 'purpose' }, b.purpose) : null,
-          el('span', { class: 'small muted' }, modelLine(b)),
-          work.has(b.id) ? workList(work.get(b.id)) : null
+          'div',
+          { class: 'card-box' },
+          el(
+            'button',
+            { type: 'button', class: 'card', onClick: () => (b.computer ? openRemote(b) : openBot(b.name)), 'aria-label': `${b.name} 설정` },
+            loads.has(b.id) ? el('span', { class: `load load-${loads.get(b.id)}` }, loadText(loads.get(b.id))) : null,
+            avatar(b.name, 'lg', b.id),
+            el('span', { class: 'name' }, b.paused ? `${b.name} (멈춤)` : b.name),
+            el('span', { class: 'badges' }, b.role ? el('span', { class: 'badge' }, roleText(b.role)) : null, states ? el('span', { class: `badge state-${states.get(b.id)}` }, stateText(states.get(b.id))) : null),
+            b.purpose ? el('span', { class: 'purpose' }, b.purpose) : null,
+            el('span', { class: 'small muted' }, modelLine(b)),
+            work.has(b.id) ? workList(work.get(b.id)) : null
+          ),
+          reportButton(b)
         )
       )
     ),
     el('p', {}, button(`자동화 ${org.automations.length}개 ›`, () => go('autos'), { class: 'link' }))
+  )
+}
+
+/** 0.9.53 봇마다의 「업무 보고」. 그 봇의 Home 채팅에 맡은 업무 전부의 보고를 요청하고 결과를 위 상자에 보인다 */
+function reportButton(bot) {
+  const ask = async () => {
+    try {
+      const sent = await settled(orca.plugin.request('report.ask', { botId: bot.id, all: false }, WRITE))
+      return { name: bot.name, ok: true, message: reportText(sent, false) }
+    } finally {
+      state.reporting = ''
+    }
+  }
+  const press = async () => {
+    state.reporting = bot.id
+    await act('업무 보고', ask)
+    // 아래쪽 카드에서 눌러도 위 상자의 결과가 보이게 한다
+    result.scrollIntoView({ block: 'nearest' })
+  }
+  return el(
+    'button',
+    {
+      type: 'button',
+      class: 'report',
+      disabled: state.busy,
+      'aria-label': `업무 보고: ${bot.name}`,
+      title: '이 봇의 Home 채팅에 지금 맡은 업무의 보고를 요청합니다. 보고서는 봇이 만들어 브라우저로 띄웁니다',
+      onClick: press
+    },
+    state.reporting === bot.id ? '보내는 중' : '업무 보고'
   )
 }
 

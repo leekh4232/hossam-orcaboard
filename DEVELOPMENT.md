@@ -92,11 +92,11 @@
 ## 흐름 보기
 
 - 화면: `timeline/flow.html`, `flow.js`, `flow.css`. 색 변수와 봇 그림·색은 `timeline.css`를 함께 씀
-- 대상: 작업 현황과 같은 자료(`board.read`)의 남은 작업 전부(`open`, 답을 기다리는 작업 포함). 패널의 봇·프로젝트 필터를 걸지 않음. 항목 없는 대화(일하는 대화, 확인이 필요한 대화)는 `선행:`을 가질 수 없어 넣지 않음
+- 대상: 작업 현황과 같은 자료(`board.read`)의 남은 작업 전부(`open`, 답을 기다리는 작업 포함). 패널의 봇·프로젝트 필터를 걸지 않음. 0.9.53부터 항목 없는 확인 필요 대화(`waitingChats`)와 일하는 대화·워커(`workingChats`)도 `panel/format.js`의 `flowLoose`로 카드로 바꿔 뒤에 붙임. `선행:`이 없어 늘 첫 열이고, 항목이 없어 「대시보드」 단추를 두지 않음. 0.9.52까지는 항목만 그려, 항목을 쓰지 않게 된 뒤로 화면이 늘 비어 있었음
 - 열 계산: `panel/format.js`의 `flowColumns`. `선행:` 읽기(`after`)를 그대로 씀. 보드에 없는(끝났거나 다른 컴퓨터에서 찾지 못한) 선행은 버리고, 남은 선행이 없으면 0열, 있으면 선행들의 열 가운데 가장 큰 값 + 1열. 선은 남은 선행마다 하나. 서로 닿는 두 작업 사이의 연결(고리 안의 연결)은 모두 버림. 열 안의 차례는 보드의 차례
 - 열 제목: `columnTitle`. 첫 열 「지금 풀 일」, 마지막 열 「마지막」, 사이 「그다음」. 열이 하나면 「지금 풀 일」뿐
 - 선: 그린 뒤 카드 자리(`getBoundingClientRect`)로 선행 카드 오른쪽 가운데에서 기다리는 카드 왼쪽 가운데로 3차 베지어 곡선을 SVG에 그음. 색 `--wire`는 본문 색 45%를 바탕에 섞은 색이라 어두운 테마에서도 보임. 창 폭이 바뀌면 선만 다시 그음
-- 열기: `flow.open`이 대시보드와 같은 `openPage`(`src/worker.ts`)로 `timeline/flow.html`을 시스템 기본 브라우저에 엶
+- 열기: `flow.open`이 대시보드와 같은 `openPage`(`src/worker.ts`)로 `timeline/flow.html`을 시스템 기본 브라우저에 엶. 열기 명령은 화면이 뜨지 않아도 성공으로 끝나므로, 0.9.53부터 페이지의 SSE 연결이 붙는 것(`joined`)을 15초(`JOIN_MS`)까지 기다리고 붙지 않으면 오류로 알림. 대시보드와 조직도도 같음
 - 갱신: 대시보드와 같이 보이는 동안 30초마다 읽고 가려지면 멈춤
 - 서버 대시보드(0.9.39): 작업 현황 요약 아래 단추. `servers.read`가 `environment list`에서 이름만 꺼내 `computerName`으로 바꿔 넘김(답에 접속 주소가 있어 그대로 넘기지 않음). 누르면 `flow.open`에 `{ computer }`를 넘겨 `flow.html?computer=<이름>`을 엶. 화면은 `board.read`를 `unfold`로 펼쳐 `ai.computer`로 거름. 서버로 새로 보내는 요청은 없음
 - 고르기(0.8.6): 카드를 누르면(Enter·Space도 같음) 그 카드를 고름. `panel/format.js`의 `flowLinked`가 선을 거슬러 올라간 선행 전부와 따라 내려간 후속 전부를 찾고, 이 밖의 카드는 흐리게(`opacity` 0.35), 두 끝이 모두 밝지 않은 선도 흐리게(0.2) 둠. 후속의 다른 선행은 이어진 것으로 보지 않음. 흐린 카드를 누르면 그 카드로 옮겨 가고, 같은 카드나 카드 없는 곳을 누르면 풀림. 글자를 끌어 선택한 것은 누른 것으로 치지 않음. 카드에 더한 모양은 커서와 키보드 초점 테두리뿐임
@@ -329,6 +329,7 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - `src/remoteusage.ts`: 0.9.2 원격 사용량. `orca account list`는 `--environment`를 받지 않아 그림과 같은 플러그인 기록 통로를 씀. 남기는 쪽(`startPublishing`)은 1분마다 `usage.read`와 같은 값을 읽어 `orcaboard-usage/1 {"at","ais"}` 한 줄을 남김. 0.9.31부터 줄에 `name`(시스템 설정의 컴퓨터 이름, 63자 이하에 `<>"'&\`와 제어 문자 없음, 틀리면 그 칸만 버림)을 더함. ais는 AI마다 agent, updatedAt, failed, limits(name, kind, used는 정수로 반올림, resetsAt), extra(spent, limit, currency), account뿐임. 값이 바뀌어도 10분(`USAGE_MIN_MS`)에 한 번을 넘기지 않고, updatedAt만 바뀐 것은 바뀐 것으로 치지 않으며, 바뀌지 않아도 30분(`USAGE_BEAT_MS`)마다 남김. 자기 기록을 다시 맞출 때(켜고 20초 뒤와 10분마다) 줄이 없으면 바로 다시 남김. 하루 최대 144줄이라 그림 줄(봇마다 한 줄)이 200줄 밖으로 밀려나지 않음. 줄은 8000자를 넘으면 남기지 않음. 읽는 쪽(`usage.remote`)은 화면이 사용량을 읽을 때만 서버마다 기록을 읽고, 그림과 같은 캐시(`createLogCache`, 45초·실패 60초)를 함께 씀. 서버 목록은 `bot list`를 60초 캐시함. 받은 값은 agent `[a-z][a-z0-9-]{0,19}`, kind 네 가지, name 24자 이하, used 0~10000, 통화 대문자 세 글자, 계정 254자 이하에 공백과 `<>"'&\` 없음, AI 8개·기간 12개 이하로 검사하고 걸리면 그 줄을 버림. state는 ok, stale(받은 지 45분 넘음), none(받은 줄 없음, 0.9.1 이하이거나 아직 안 남김), offline(기록을 읽지 못함)이고 앞서 받은 값은 지우지 않음. 가장 늦은 반영은 10분 + 1분 + 45초 + 화면 새로고침
 - `src/pngsmall.ts`: 0.9.1 올린 사진(avatar.png)을 가운데 정사각형으로 잘라 56·48·40·32px 순으로 줄여 base64 7400자 안에 드는 첫 크기를 씀. 새 의존성 없이 `node:zlib`로 PNG를 풀고 만듦(겹침 없는 8·16비트와 팔레트만, 4096px·8MB까지). 받지 않는 형식이면 사진 없이 남겨 받는 쪽은 첫 글자
 - `src/usage.ts`: `account list`에서 AI마다 사용량 숫자와 그 숫자를 읽은 계정의 이메일(`accountOf`: `readingAccount` → `activeAccountIdsByRuntime.host`·`activeAccountId` → 시스템 기본 계정 순)을 고름. 이메일은 화면으로만 보내고 기록·백업·`org.json`에 저장하지 않음. 계정 id는 보내지 않음. 작업 목록과 따로 읽어 느리거나 실패해도 목록을 막지 않음
+- `src/workreport.ts`: 0.9.53 업무 보고 요청(`report.ask`). 보낼 글(`workReportText`)과 같은 요청을 3분(`REPORT_GAP_MS`) 동안 막는 일을 맡음. 막는 기록은 worker 메모리에만 두고, 확실히 보내지 못했으면 풀며 갔는지 모르면(`SentUnknown`) 그대로 둠. 보내기는 `src/accounts.ts`의 `sendToHome`(계정 부탁과 같은 길)을 씀. 총괄 팀장은 패널이 `org.read`의 `role`로 찾음
 - `src/reply.ts`: 0.9.9 답글 보내기(`sendReply`, `replyHead`)
 - `src/stop.ts`: 0.9.11 작업 종료(`stopTask`, `stopText`, `closeCommand`, `applyStopAsked`), 0.9.12 대화 작업 종료(`chatWorkers`)
 - `src/represent.ts`: 0.9.9 대표 카드 묶기(`planGroups`, `applyGroups`, `createHandoffReader`)

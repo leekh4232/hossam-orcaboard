@@ -27,6 +27,7 @@ import { createFeedback } from './feedback'
 import { createAccount, post } from './github'
 import { copyText } from './office/clipboard'
 import { countSpending, type Files } from './spending'
+import { createWorkReport } from './workreport'
 import { activateOffice } from './office/worker'
 import { afterImport, carryOverInstall, importOfficeData } from './office/import'
 import { busy } from './busy'
@@ -60,6 +61,9 @@ const PUBLISH_MS = 10 * 60_000
 /** 0.9.2 자기 사용량을 읽어 남길지 보는 간격 */
 const USAGE_CHECK_MS = 60_000
 const PROJECTS = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')
+
+/** 브라우저에 연 화면이 서버에 붙기를 기다리는 시간. 브라우저를 처음 켜는 시간을 넉넉히 잡는다 */
+const JOIN_MS = 15_000
 
 /** 매니페스트의 이름과 버전. 화면 코드에는 버전 숫자를 따로 적지 않는다(0.9.0) */
 const MANIFEST = JSON.parse(readFileSync(join(ROOT, 'orca-plugin.json'), 'utf8')) as { name: string; version: string }
@@ -341,6 +345,9 @@ export function activateAll(
     })
   )
 
+  // 0.9.53 작업 현황 탭의 「전체 업무 보고」와 조직 탭 봇마다의 「업무 보고」. 채팅창은 열지 않는다
+  orca.panels.handle('report.ask', createWorkReport({ runOrca, bots: botRows, computerName, here: systemComputerName, now: () => Date.now() }))
+
   // 0.9.11 「완료로 종료」·「취소로 종료」. 워커 멈춤 → 봇에게 닫기 요청. 다른 컴퓨터 봇은 그 컴퓨터에서 한다(--environment)
   orca.panels.handle('task.stop', async ({ id, kind }) => {
     const result = await stopTask(runOrca, replying, id, kind)
@@ -414,6 +421,11 @@ export function activateAll(
     const server = await startDashboard({ root: ROOT, api, awake: () => orca.storage.get('view'), log: orca.log })
     void server.closed.then(() => orca.log('대시보드 탭이 닫혀 서버를 끔'))
     await openUrl(server.link(...page))
+    // 열기 명령은 브라우저가 화면을 띄우지 못해도 성공으로 끝난다. 화면이 서버에 붙은 것까지 본다(0.9.53)
+    if (!(await server.joined(JOIN_MS))) {
+      orca.log('대시보드 화면이 서버에 붙지 않음')
+      throw new Error(`브라우저에 화면이 뜬 것을 ${JOIN_MS / 1000}초 안에 확인하지 못했습니다. 창이 없으면 다시 눌러 주세요.`)
+    }
     return null
   }
 
