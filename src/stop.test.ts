@@ -18,6 +18,7 @@ const replying = (): Replying =>
     ['chat:c1', { number: null, botId: BOT, chatId: CHAT, computer: null, on: null }],
     ['chat:w', { number: null, botId: BOT, chatId: CHAT, computer: null, on: null, chatWork: true }],
     ['chat:r', { number: null, botId: BOT, chatId: CHAT, computer: '윈도우', on: 'windows', chatWork: true }],
+    ['worker:a1', { number: null, botId: BOT, chatId: CHAT, computer: null, on: null, chatWork: true, worker: { id: 'a1', title: '일' } }],
     ['nobot', { number: 5, botId: null, chatId: null, computer: null, on: null, dispatches: ['c5'] }]
   ])
 
@@ -245,4 +246,18 @@ test('종료 요청이 시간을 넘기면 보내지 못했다고 단정하지 �
   }
   await assert.rejects(() => stopTask(slow('agent send'), replying(), 't1', 'done'), /워커 1개를 멈췄습니다\. 봇에게 종료 요청을 보냈는지 확인하지 못했습니다/)
   await assert.rejects(() => stopTask(slow('orchestration worker-stop'), replying(), 't1', 'done'), /1개는 멈췄는지 확인하지 못했습니다/)
+})
+
+test('워커 카드는 그 워커 하나만 멈추고, 맡긴 대화에 어느 워커인지와 다른 일은 이어서 할 것을 알린다(0.9.52)', async () => {
+  const { run, calls } = fake({ live: CHAT_LIVE })
+  assert.deepEqual(await stopTask(run, replying(), 'worker:a1', 'done'), { stopped: 1, queued: false })
+  assert.deepEqual(calls.filter((call) => call[1] === 'worker-stop').map((call) => call[3]), ['a1'])
+  const sent = calls.find((call) => call[1] === 'send')
+  assert.equal(sent?.[2], `orca_session_id:${CHAT}`)
+  assert.equal(sent?.[3], `[워커 「일」(a1)에 이어서] ${stopText('done', null, 1, true)}`)
+  assert.ok(sent?.[3].includes('다른 워커는 멈추지 말고'))
+  // 그사이 끝난 워커면 다른 워커를 멈추거나 글을 보내지 않는다
+  const ended = fake({ live: [['a2', 'ta2']] })
+  await assert.rejects(stopTask(ended.run, replying(), 'worker:a1', 'done'), /이미 끝났거나 멈춰/)
+  assert.deepEqual(names(ended.calls), ['orchestration worker-list', 'orchestration worker-list'])
 })

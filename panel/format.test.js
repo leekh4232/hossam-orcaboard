@@ -6,6 +6,8 @@ import {
   numbered,
   replyKey,
   holdCards,
+  looseWorkerText,
+  replyLead,
   sentText,
   avatarStore,
   AVATAR_EVERY_MS,
@@ -579,4 +581,17 @@ test('0.9.11 종료 알림은 한 일만 적고 항목이 닫혔다고 쓰지 �
 test('0.9.12 대화 작업의 종료 알림에는 「항목은 봇이 닫습니다」가 없다', () => {
   assert.equal(stoppedText({ stopped: 1, queued: false }, true), '워커 1개 멈춤, 봇에게 종료 요청 보냄')
   assert.equal(stoppedText({ stopped: 0, queued: true }, true), '봇에게 종료 요청 보냄(대화가 하던 일을 마친 뒤 읽음)')
+})
+
+test('워커 카드는 상태와 걸린 시간을 적고, 봇을 알 때만 종료 단추를 두며, 답글 머리말로 워커를 가리킨다(0.9.52)', () => {
+  const at = 100 * 60_000
+  const worker = { id: 'k1', startedAt: at - 12 * 60_000, chatBusy: false }
+  assert.equal(looseWorkerText({ ...worker, state: 'working' }, at), `작업 중 · ${duration(12)}째`)
+  assert.equal(looseWorkerText({ ...worker, state: 'done' }, at), `쉬는 중 · ${duration(12)}째`)
+  assert.equal(looseWorkerText({ ...worker, state: 'blocked', startedAt: null }, at), '확인 필요')
+  assert.equal(canStop({ id: 'worker:k1', chatWork: true, replyBlocked: null }), true)
+  assert.equal(canStop({ id: 'worker:k1', chatWork: true, replyBlocked: '봇 모름' }), false)
+  assert.equal(replyLead({ title: '일', worker }), '[워커 「일」(k1)에 이어서]')
+  assert.equal(replyLead({ number: 3 }), '[항목 #3에 이어서]')
+  assert.equal(replyLead({ title: '대화' }), null)
 })

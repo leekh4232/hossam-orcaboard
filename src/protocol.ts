@@ -139,16 +139,30 @@ export type WaitingChat = {
   answerAt: AnswerAt
 }
 
-/** 항목 없이 대화에서 일하는 봇. 단계가 없어 진행률과 예상 시각에서 뺀다. answerAt은 대화를 열 곳이다 */
+/** 항목 없이 대화에서 일하는 봇이나 항목 없이 도는 워커(worker가 있음). 단계가 없어 진행률과 예상 시각에서 뺀다. answerAt은 대화를 열 곳이다 */
 export type WorkingChat = {
   id: string
-  /** 마지막 요청의 첫 줄. 없으면 대화 제목 */
+  /** 마지막 요청의 첫 줄. 없으면 대화 제목. 워커 카드는 맡긴 일의 이름 */
   title: string
   labels: Labels
   answerAt: AnswerAt
   ai: Ai
   /** 0.9.12 이 컴퓨터에서 종료를 요청했지만 아직 일하는 대화 */
   stopAsked?: import('./stop').StopKind
+  /** 0.9.52 항목 없이 도는 워커의 카드에만 있음. 봇과 대화는 그 워커를 맡긴 것이다 */
+  worker?: LooseWorker
+  /** 답글과 종료를 할 수 없는 까닭(맡긴 봇을 모름). 할 수 있으면 null이거나 없음 */
+  replyBlocked?: string | null
+}
+
+export type LooseWorker = {
+  /** dispatch id */
+  id: string
+  startedAt: number | null
+  /** agent list의 상태(working, blocked, waiting, done). 터미널 워커처럼 모르면 null */
+  state: string | null
+  /** 맡긴 봇의 대화도 일하는 중인지. 그 대화의 카드를 따로 두지 않는 대신 적는다 */
+  chatBusy: boolean
 }
 
 export type OfflineComputer = {
@@ -161,10 +175,12 @@ export type Board = {
   readAt: number
   open: OpenTask[]
   waitingChats: WaitingChat[]
-  /** 진행 중 항목과 이어지지 않은, 일하는 봇의 대화 */
+  /** 진행 중 항목과 이어지지 않은, 일하는 봇의 대화와 항목 없이 도는 워커 */
   workingChats: WorkingChat[]
   /** 연결은 됐지만 기다리는 대화를 다 읽지 못한 컴퓨터 */
   chatsUnread: string[]
+  /** 0.9.52 연결은 됐지만 일하는 워커를 읽지 못한 컴퓨터 */
+  workersUnread?: string[]
   /** 이번 주(월요일 0시부터) 끝낸 작업, 최근 순 */
   done: DoneTask[]
   /** 연결되지 않아 읽지 못한 컴퓨터 */

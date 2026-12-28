@@ -1096,3 +1096,86 @@ test('기록 읽기 시간이 다해 질문 열쇠를 모르는 작업은 「답
   assert.equal(marked.changed, false)
   assert.equal(marked.board.open[0].answered, true)
 })
+
+/** 항목 없는 워커(0.9.52). live의 열쇠는 dispatch id. chat은 맡긴 대화, session은 워커 자신의 대화 */
+type Loose = { chat: string | null; session: string; origin?: string; done?: boolean }
+function looseOrca(here: Record<string, Loose>, there: Record<string, Loose> = {}, agents: unknown[] = [], items: unknown[] = []) {
+  const run = async (args: string[]) => {
+    const line = args.join(' ')
+    const far = line.endsWith('--environment windows')
+    const live = far ? there : here
+    if (line === 'bot list') return { bots: [local, remote], unreachable: [] }
+    if (line.startsWith('agent list')) return { agents: far ? [] : agents }
+    if (line.startsWith('bot item list')) return { items: line.includes('b1') && !line.includes('done') ? items : [] }
+    if (line.startsWith('bot item show')) return { events: [] }
+    if (line.startsWith('bot chats --bot b1')) return { chats: [{ id: 'c1', title: 'Home' }] }
+    if (line.startsWith('bot chats --bot b2')) return { chats: [{ id: 'w1', title: 'Home' }] }
+    if (line.startsWith('repo list')) return { repos: [{ id: 'r1', displayName: 'soriamp' }] }
+    if (line.startsWith('worktree ps')) return { worktrees: [] }
+    if (line.startsWith('orchestration worker-list')) {
+      return { workers: Object.keys(live).map((id) => ({ dispatchId: id, taskId: `t-${id}`, liveness: 'live', agent: 'claude/m', workspace: 'r1::/w/x' })) }
+    }
+    if (line.startsWith('orchestration dispatch-show')) {
+      const id = args[3].slice(2)
+      return { dispatch: { id, creator_orca_session_id: live[id].chat, origin_ref: live[id].origin ?? null } }
+    }
+    if (line.startsWith('orchestration worker-show')) {
+      const one = live[args[3]]
+      const completedAt = one.done ? '2026-12-16 05:59:00' : null
+      return {
+        dispatch: { id: args[3], runId: 'run1', taskId: `t-${args[3]}`, processIncarnation: `structured:${one.session}`, createdAt: new Date(NOW - 12 * MIN).toISOString(), completedAt },
+        worker: { state: one.done ? 'succeeded' : 'ready' },
+        settings: { runtime: { model: 'm', effort: 'high' } }
+      }
+    }
+    if (line.startsWith('orchestration task-list')) return { tasks: Object.keys(live).map((id) => ({ id: `t-${id}`, task_title: `일 ${id}` })) }
+    throw new Error(`모르는 명령: ${line}`)
+  }
+  const talking: Talking = new Map()
+  const replying: Replying = new Map()
+  return { talking, replying, read: createBoardReader(run, undefined, talking, undefined, undefined, replying) }
+}
+
+test('봇이 차례를 마쳐도 항목 없는 워커는 워커마다 보이고, 항목에 이어진 워커와 끝난 워커는 빠진다(0.9.52)', async () => {
+  const { read, talking, replying } = looseOrca(
+    {
+      k1: { chat: 'C1', session: 's1' },
+      k2: { chat: 'c1', session: 's2' },
+      linked: { chat: 'c1', session: 's3' },
+      origin: { chat: 'c1', session: 's4', origin: 'bot-item:gone' },
+      ended: { chat: 'c1', session: 's5', done: true },
+      lost: { chat: null, session: 's6' }
+    },
+    { far: { chat: 'w1', session: 's7' }, k1: { chat: null, session: 's1' } },
+    [agent('c1', 'done'), agent('s1', 'working'), agent('s2', 'done')],
+    [item(1, 'waiting', { links: [worker('linked')] })]
+  )
+  const board = await read(NOW)
+  assert.deepEqual(board.workingChats.map(({ id }) => id), ['worker:k1', 'worker:k2', 'worker:lost', 'worker:far'])
+  assert.deepEqual(board.workersUnread, [])
+  assert.deepEqual(board.workingChats[0], {
+    id: 'worker:k1',
+    title: '일 k1',
+    labels: { bot: '팀장', botId: 'b1', projects: ['soriamp'], listed: ['soriamp'] },
+    answerAt: { kind: 'chat' },
+    ai: { computer: null, runners: [{ agent: 'claude', model: 'm', effort: 'high', configured: false }], unread: false },
+    worker: { id: 'k1', startedAt: NOW - 12 * MIN, state: 'working', chatBusy: false },
+    replyBlocked: null
+  })
+  const [, idle, lost, far] = board.workingChats
+  assert.equal(idle.worker?.state, 'done')
+  // 맡긴 봇을 모르면 대화·답글·종료의 대상을 두지 않는다
+  assert.deepEqual([lost.labels.bot, lost.answerAt.kind, !!lost.replyBlocked], ['봇 모름', 'none', true])
+  assert.deepEqual([...talking.keys()].filter((id) => id.startsWith('worker:')), ['worker:k1', 'worker:k2'])
+  assert.deepEqual([...replying.keys()].filter((id) => id.startsWith('worker:')), ['worker:k1', 'worker:k2', 'worker:far'])
+  assert.deepEqual([far.labels.bot, far.answerAt], ['비서(윈도우)', { kind: 'computer', name: '윈도우' }])
+  assert.deepEqual(replying.get('worker:far'), { number: null, botId: 'b2', chatId: 'w1', computer: '윈도우', on: 'windows', chatWork: true, worker: { id: 'far', title: '일 far' } })
+})
+
+test('워커 카드가 있는 대화는 일하는 중이어도 대화 작업으로 한 번 더 넣지 않고 워커 카드에 적는다(0.9.52)', async () => {
+  const busy = [agent('c1', 'working'), agent('s1', 'working')]
+  const { workingChats } = await looseOrca({ k1: { chat: 'c1', session: 's1' } }, {}, busy).read(NOW)
+  assert.deepEqual(workingChats.map(({ id, worker }) => [id, worker?.chatBusy]), [['worker:k1', true]])
+  const without = await looseOrca({}, {}, busy).read(NOW)
+  assert.deepEqual(without.workingChats.map(({ id }) => id), ['chat:c1'])
+})

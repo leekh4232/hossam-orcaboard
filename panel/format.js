@@ -71,6 +71,27 @@ export function numbered(task, title) {
   return typeof task.number === 'number' ? `#${task.number} ${title}` : title
 }
 
+/** 항목 없는 대화(chat:)나 워커(worker:)의 카드인지 @param {string} id */
+export const itemless = (id) => /^(chat|worker):/.test(id)
+
+/**
+ * 답글 앞에 붙는 머리말(src/reply.ts의 replyHead·workerHead와 같은 글). 항목 없는 대화는 없음
+ * @param {{ number?: number, title?: string, worker?: { id: string } }} task
+ */
+export function replyLead(task) {
+  if (typeof task.number === 'number') return `[항목 #${task.number}에 이어서]`
+  return task.worker ? `[워커 「${task.title}」(${task.worker.id})에 이어서]` : null
+}
+
+/**
+ * 워커 카드의 상태와 걸린 시간(0.9.52). 상태를 모르면 살아 있는 워커라 「작업 중」으로 적는다
+ * @param {import('../src/protocol').LooseWorker} worker @param {number} now
+ */
+export function looseWorkerText({ state, startedAt }, now) {
+  const label = state === 'blocked' || state === 'waiting' ? '확인 필요' : state === 'done' ? '쉬는 중' : '작업 중'
+  return startedAt === null ? label : `${label} · ${duration((now - startedAt) / MINUTE)}째`
+}
+
 /**
  * 답글을 보낸 뒤 보일 글
  * @param {import('../src/reply').ReplyResult} result
@@ -86,11 +107,11 @@ export const STOP_LABELS = /** @type {const} */ ({ done: '완료로 종료', can
 
 /**
  * 0.9.11 「완료로 종료」·「취소로 종료」를 둘 카드인지. 열린 항목 카드이고 봇을 알아 답글을 보낼 수 있어야 한다.
- * 0.9.12부터 일하는 대화 작업 카드(chatWork)에도 둔다. 답을 기다리는 대화 카드, 끝낸 작업, 항목은 닫히고 실행 항목만 남은 대표 카드에는 두지 않는다
+ * 0.9.12부터 일하는 대화 작업 카드(chatWork)에도, 0.9.52부터 맡긴 봇을 아는 워커 카드에도 둔다. 답을 기다리는 대화 카드, 끝낸 작업, 항목은 닫히고 실행 항목만 남은 대표 카드에는 두지 않는다
  * @param {{ id: string, status?: string, replyBlocked?: string | null, closed?: boolean, chatWork?: boolean }} task
  */
 export function canStop(task) {
-  const open = task.id.startsWith('chat:')
+  const open = itemless(task.id)
     ? task.chatWork === true
     : ['planned', 'in_progress', 'waiting', 'needs_you'].includes(task.status ?? '')
   return open && !task.replyBlocked && !task.closed

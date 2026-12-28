@@ -40,6 +40,9 @@ type Settings = {
   configured?: { model?: string; effort?: string } | null
 } | null
 
+/** 살아 있는 워커 하나 */
+type LiveWorker = { dispatchId: string; taskId: string | null; agent: string | null; workspace: string | null }
+
 type Ask = { questions?: { prompt?: string }[] }
 
 /**
@@ -378,15 +381,29 @@ function openTask(
   }
 }
 
-/** 한 컴퓨터에서 지금 일하는 워커의 dispatch id, task id, worker-list의 agent. 대화 카드 종료(src/stop.ts)는 task id로 맡긴 대화를 찾는다 */
+/** 한 컴퓨터에서 지금 일하는 워커의 dispatch id, task id, worker-list의 agent와 작업 공간. 대화 카드 종료(src/stop.ts)는 task id로 맡긴 대화를 찾는다 */
 export async function readLiveWorkers(runOrca: RunOrca, on: string[], signal?: AbortSignal) {
-  const live: { dispatchId: string; taskId: string | null; agent: string | null }[] = []
+  const live: LiveWorker[] = []
   for await (const workers of workerPages<Worker>(runOrca, on, signal)) {
-    for (const { dispatchId, taskId, liveness, agent } of workers) {
-      if (liveness === 'live') live.push({ dispatchId, taskId: taskId ?? null, agent: agent ?? null })
+    for (const { dispatchId, taskId, liveness, agent, workspace } of workers) {
+      if (liveness === 'live') live.push({ dispatchId, taskId: taskId ?? null, agent: agent ?? null, workspace: workspace ?? null })
     }
   }
   return live
+}
+
+/** dispatch-show의 dispatch 가운데 쓰는 값. 이름은 Orca가 준 그대로다 */
+type Dispatched = { id?: string; creator_orca_session_id?: string | null; origin_ref?: string | null }
+
+/**
+ * 워커를 맡긴 대화와, 항목에 이어진 워커인지(origin_ref가 bot-item). 대화 id는 소문자로 준다.
+ * 맡긴 대화가 다른 컴퓨터에 있으면 Orca가 알려 주지 않아 null이다. task를 모르거나 task의 지금 dispatch가 그 워커가 아니면 null을 준다
+ */
+export async function readOrigin(runOrca: RunOrca, { dispatchId, taskId }: Pick<LiveWorker, 'dispatchId' | 'taskId'>, on: string[], signal?: AbortSignal) {
+  if (!taskId) return null
+  const { dispatch } = (await runOrca(['orchestration', 'dispatch-show', '--task', taskId, ...on], signal)) as { dispatch?: Dispatched | null }
+  if (dispatch?.id !== dispatchId) return null
+  return { chatId: dispatch.creator_orca_session_id?.toLowerCase() ?? null, itemed: !!dispatch.origin_ref?.startsWith('bot-item:') }
 }
 
 /** 한 컴퓨터에서 지금 일하는 워커의 dispatch id와 worker-list의 agent. 종료 단추(src/stop.ts)도 쓴다 */
@@ -440,6 +457,10 @@ export function createBoardReader(
 
   // 워커가 일한 프로젝트는 바뀌지 않으므로 한 번 찾으면 다시 묻지 않는다. 없는 워커는 null
   const projectOf = new Map<string, string | null>()
+
+  // 워커를 맡긴 대화와 그 대화의 봇도 바뀌지 않는다. 찾은 것만 남긴다
+  const originOf = new Map<string, NonNullable<Awaited<ReturnType<typeof readOrigin>>>>()
+  const botOfChat = new Map<string, string>()
 
   // 실제 실행값은 워커가 끝날 때까지 바뀌지 않으므로 한 번 읽으면 다시 묻지 않는다.
   const ranWith = new Map<string, Runner>()
@@ -505,14 +526,17 @@ export function createBoardReader(
     }
   }
 
+  /** 작업 공간의 프로젝트 이름. workspace는 「저장소 id::폴더」다. Orca에서 지운 저장소는 폴더 이름을 쓴다 */
+  function projectAt(workspace: string | null, repos: Repo[]): string | null {
+    const [repo, path = ''] = (workspace ?? '').split('::')
+    return repos.find(({ id }) => id === repo)?.displayName ?? (path.split(/[\\/]/).pop() || null)
+  }
+
   async function findProjects(refs: Set<string>, on: string[], repos: Repo[], signal?: AbortSignal) {
-    const names = new Map(repos.map((repo) => [repo.id, repo.displayName]))
     for await (const workers of workerPages<Worker>(runOrca, on, signal)) {
       for (const { dispatchId, workspace } of workers) {
         if (!refs.delete(dispatchId)) continue
-        // workspace는 「저장소 id::폴더」다. Orca에서 지운 저장소는 폴더 이름을 쓴다.
-        const [repo, path = ''] = (workspace ?? '').split('::')
-        projectOf.set(dispatchId, names.get(repo) ?? (path.split(/[\\/]/).pop() || null))
+        projectOf.set(dispatchId, projectAt(workspace, repos))
       }
       if (!refs.size) break
     }
@@ -544,6 +568,8 @@ export function createBoardReader(
     const server = bots[0].server
     const on = server ? ['--environment', server.on] : []
     const found: { bot: Bot; chat: Chat; working: boolean; agent: string | null }[] = []
+    // 대화마다의 상태. 대화형 워커의 상태도 여기 있다
+    const states = new Map<string, string>()
     let complete = true
     try {
       const { agents, truncated } = (await runOrca(['agent', 'list', ...on], signal)) as Agents
@@ -553,6 +579,7 @@ export function createBoardReader(
       const agentOf = new Map<string, string | null>()
       for (const { kind, state, orcaSessionId, agent } of agents) {
         if (kind !== 'chat' || !orcaSessionId) continue
+        states.set(orcaSessionId, state)
         agentOf.set(orcaSessionId, agent ?? null)
         if (state === 'blocked' || state === 'waiting') working.set(orcaSessionId, false)
         else if (state === 'working') working.set(orcaSessionId, true)
@@ -580,7 +607,7 @@ export function createBoardReader(
     } catch {
       complete = false
     }
-    return { computer, found, complete }
+    return { computer, found, states, complete }
   }
 
   return async function readBoard(now: number, signal?: AbortSignal): Promise<Board> {
@@ -610,16 +637,20 @@ export function createBoardReader(
     const numbered = new Map<string, string>()
     const afterOf = new Map<string, { computer: string | null; numbers: number[] }>()
     // 일하는 워커는 컴퓨터마다 한 번만 읽는다. 읽지 못하면 null
-    const liveOn = new Map<string, Promise<Map<string, string | null> | null>>()
+    const liveOn = new Map<string, Promise<LiveWorker[] | null>>()
+    function liveWorkers(on: string[]) {
+      const key = on.join(' ')
+      if (!liveOn.has(key)) liveOn.set(key, readLiveWorkers(runOrca, on, signal).catch(() => null))
+      return liveOn.get(key)!
+    }
 
     /** 열린 항목마다 일하는 AI. 워커 기록이 없는 항목에는 묻지 않는다 */
     async function learnAis(items: Item[], on: string[], computer: string | null) {
       const ais = new Map<string, Ai>()
       const refs = items.filter(({ status }) => status !== 'done').flatMap(workingDispatches)
       if (!refs.length) return ais
-      const key = on.join(' ')
-      if (!liveOn.has(key)) liveOn.set(key, readLive(runOrca, on, signal).catch(() => null))
-      const live = await liveOn.get(key)
+      const listed = await liveWorkers(on)
+      const live = listed && new Map(listed.map(({ dispatchId, agent }) => [dispatchId, agent]))
       const runners = new Map<string, Runner | null>()
       if (live) {
         await Promise.all(
@@ -721,6 +752,75 @@ export function createBoardReader(
         // 0.9.10 목록에는 등록된 이름만 올린다. 등록 목록을 못 읽은 컴퓨터는 적힌 이름 그대로 둔다
         listed: registered ? projects.filter((name) => registered.has(name)) : projects
       }
+    }
+
+    /** 워커를 맡긴 대화들의 봇을 익힌다. 봇의 대화가 아니거나 읽지 못한 것은 모르는 채로 둔다 */
+    async function learnBots(chatIds: string[], bots: Bot[], on: string[]) {
+      if (chatIds.every((id) => botOfChat.has(id))) return
+      await Promise.allSettled(
+        bots.map(async (bot) => {
+          const { chats } = (await runOrca(['bot', 'chats', '--bot', bot.id, ...on], signal)) as { chats: Chat[] }
+          for (const { id } of chats) botOfChat.set(id.toLowerCase(), bot.id)
+        })
+      )
+    }
+
+    /**
+     * 0.9.52 항목에 이어지지 않은, 한 컴퓨터의 일하는 워커 카드. 봇이 차례를 마쳐 대화 작업 카드가 없어도 워커가 일하면 보인다.
+     * 항목에 이어진 워커(항목의 dispatch 링크나 워커의 origin_ref)는 항목 카드의 것이라 뺀다. 워커 목록을 읽지 못하면 null
+     * @param linked 이번에 읽은 모든 항목에 이어진 dispatch id
+     */
+    async function readWorkerCards(computer: string | null, bots: Bot[], linked: Set<string>, states: Map<string, string>) {
+      const on = bots[0].server ? ['--environment', bots[0].server.on] : []
+      const live = await liveWorkers(on)
+      if (!live) return null
+      await Promise.all(
+        live.map(async (worker) => {
+          if (linked.has(worker.dispatchId) || originOf.has(worker.dispatchId)) return
+          const origin = await readOrigin(runOrca, worker, on, signal).catch(() => null)
+          if (origin) originOf.set(worker.dispatchId, origin)
+        })
+      )
+      const loose = new Map(
+        live.flatMap((worker) => (linked.has(worker.dispatchId) || originOf.get(worker.dispatchId)?.itemed ? [] : [[worker.dispatchId, worker] as const]))
+      )
+      if (!loose.size) return []
+      const links = [...loose.keys()].map((ref) => ({ kind: 'dispatch', ref }))
+      const [{ runs }, repos] = await Promise.all([
+        readRuns('', links, new Map(), on, !computer, signal),
+        reposOf(on),
+        learnBots(links.flatMap(({ ref }) => originOf.get(ref)?.chatId ?? []), bots, on)
+      ])
+      return Promise.all(
+        // 일을 마치고 열려만 있는 워커도 live다
+        runs.filter(({ outcome }) => outcome === 'running').map(async (run) => {
+          const { agent, workspace } = loose.get(run.id)!
+          const chatId = originOf.get(run.id)?.chatId ?? null
+          const bot = chatId === null ? undefined : bots.find(({ id }) => id === botOfChat.get(chatId))
+          const project = repos && projectAt(workspace, repos)
+          const runner = await readRunner(run.id, agent, on, signal)
+          const card: WorkingChat = {
+            id: `worker:${run.id}`,
+            title: run.title,
+            labels: {
+              bot: botLabel(bot?.name ?? '봇 모름', computer),
+              botId: bot?.id ?? null,
+              projects: project ? [project] : [],
+              listed: project && repos.some(({ displayName }) => displayName === project) ? [project] : []
+            },
+            answerAt: !bot ? { kind: 'none' } : computer ? { kind: 'computer', name: computer } : { kind: 'chat' },
+            ai: { computer, runners: runner ? [runner] : [], unread: !runner },
+            worker: {
+              id: run.id,
+              startedAt: run.startedAt,
+              state: (run.sessionId && states.get(run.sessionId)) || null,
+              chatBusy: chatId !== null && states.get(chatId) === 'working'
+            },
+            replyBlocked: bot ? null : '이 워커를 맡긴 봇을 Orca가 알려 주지 않아 여기서 답글을 보내거나 종료할 수 없습니다'
+          }
+          return { card, from: bot && chatId ? { botId: bot.id, chatId } : null }
+        })
+      )
     }
 
     async function readBot(bot: Bot, computer: string | null) {
@@ -850,13 +950,36 @@ export function createBoardReader(
     const waitingChats: WaitingChat[] = []
     const workingChats: WorkingChat[] = []
     const chatsUnread: string[] = []
-    for (const { computer, found, complete } of await chats) {
+    const workersUnread: string[] = []
+    const linked = new Set([...tasks.values()].flatMap(({ item }) => workingDispatches(item)))
+    // 다른 컴퓨터에 맡긴 워커는 두 컴퓨터의 목록에 같은 dispatch id로 나올 수 있어 한 번만 넣는다
+    const workerCards = new Map<string, WorkingChat>()
+    const seen = await Promise.all(
+      (await chats).map(async (read) => {
+        const { computer, states } = read
+        const off = computer !== null && offline.has(computer)
+        return { ...read, cards: off ? [] : await readWorkerCards(computer, computers.get(computer)!, linked, states).catch(() => null) }
+      })
+    )
+    for (const { computer, found, complete, cards } of seen) {
+      if (!cards) workersUnread.push(computer ?? '이 컴퓨터')
+      // 워커 카드가 있는 대화는 같은 일을 대화 작업으로 한 번 더 세지 않는다. 대화도 일하는 중이면 워커 카드에 적는다
+      const shownChats = new Set<string>()
+      for (const { card, from } of cards ?? []) {
+        if (from) shownChats.add(from.chatId)
+        if (workerCards.has(card.id)) continue
+        workerCards.set(card.id, card)
+        if (!from) continue
+        if (!computer) talkable.set(card.id, from)
+        const on = computers.get(computer)![0].server?.on ?? null
+        replyable.set(card.id, { number: null, ...from, computer, on, chatWork: true, worker: { id: card.worker!.id, title: card.title } })
+      }
       if (!complete && !(computer && offline.has(computer))) {
         chatsUnread.push(computer ?? '이 컴퓨터')
       }
       for (const { bot, chat, working, agent } of found) {
         // 항목으로 보이는 일을 대화로 한 번 더 세지 않는다.
-        if (working && (busyChats.has(chat.id) || busyBots.has(bot.id))) continue
+        if (working && (busyChats.has(chat.id) || busyBots.has(bot.id) || shownChats.has(chat.id.toLowerCase()))) continue
         const id = `chat:${chat.id}`
         if (!computer) talkable.set(id, { botId: bot.id, chatId: chat.id })
         // 0.9.12 일하는 대화 작업 카드만 「완료로 종료」·「취소로 종료」를 받는다
@@ -899,8 +1022,9 @@ export function createBoardReader(
       readAt: now,
       open: [...open.values()],
       waitingChats,
-      workingChats,
+      workingChats: [...workerCards.values(), ...workingChats],
       chatsUnread,
+      workersUnread,
       done: [...done.values()].sort((a, b) => b.closedAt - a.closedAt),
       offline: [...offline].map((name) => ({
         name,

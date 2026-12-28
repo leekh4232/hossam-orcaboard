@@ -19,6 +19,8 @@ export type ReplyTarget = {
   dispatches?: string[]
   /** 0.9.12 일하는 대화 작업 카드에만 있음. 종료 단추가 멈출 워커는 이 대화가 맡긴 것(dispatch의 creator_orca_session_id)으로만 고른다 */
   chatWork?: true
+  /** 0.9.52 항목 없이 도는 워커의 카드에만 있음. 종료는 이 워커만 멈추고, 글 앞에는 어느 워커의 일인지 적는다 */
+  worker?: { id: string; title: string }
 }
 
 export type Replying = Map<string, ReplyTarget>
@@ -51,6 +53,11 @@ export function replyText(number: number | null, text: string): string {
   return number === null ? text.trim() : `${replyHead(number)}${text.trim()}`
 }
 
+/** 워커 카드의 머리말. 한 대화가 워커를 여럿 맡겼어도 어느 일인지 알게 한다. 패널의 replyLead(panel/format.js)와 같아야 한다 */
+export function workerHead({ id, title }: { id: string; title: string }): string {
+  return `[워커 「${title}」(${id})에 이어서] `
+}
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /**
@@ -67,7 +74,8 @@ export async function sendReply(
   const target = typeof id === 'string' ? replying.get(id) : undefined
   if (!target) throw new Error('지금 남은 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
   if (typeof text !== 'string' || !text.trim()) throw new Error('보낼 글을 써 주세요.')
-  const { number, botId, computer } = target
+  const { number, botId, computer, worker } = target
+  const body = `${worker ? workerHead(worker) : ''}${replyText(number, text)}`
   if (!botId) throw new Error(computer ? `${computer}의 Orca에서 답하세요.` : '이 작업의 봇을 몰라 보낼 수 없습니다.')
   const on = target.on ? ['--environment', target.on] : []
 
@@ -99,7 +107,7 @@ export async function sendReply(
     // 거절은 CLI가 오류로 끝내므로 아래 catch로 온다.
     // --now: 대화가 일하는 중이어도 줄 세우지 않고 지금 차례에 넣는다(채팅의 「지금 보내기」와 같음). 쉬는 대화에는 보통으로 간다.
     const send = (now: boolean) =>
-      runOrca(['agent', 'send', `orca_session_id:${chatId}`, replyText(number, text), ...(now ? ['--now'] : []), ...on])
+      runOrca(['agent', 'send', `orca_session_id:${chatId}`, body, ...(now ? ['--now'] : []), ...on])
     let sent: unknown
     try {
       sent = await send(true)
