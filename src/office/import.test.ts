@@ -100,7 +100,7 @@ test('설치 방식이 바뀌면 옛 설치본의 저장소·바꾼 설정을 �
   const old = { journal: { version: 1, entries: [{ id: 'j9' }] }, officeImport: { version: 1 }, tab: 'org', update: { version: 1, ran: '0.9.0' } }
   const files = {
     [`${ROOT}/local.hossam-orcaboard/storage.json`]: { text: JSON.stringify(old), at: 20 },
-    [`${ROOT}/local.hossam-orcaboard/settings.json`]: { text: JSON.stringify({ backupDir: '/sync', autoUpdate: false, unknown: 1 }), at: 20 },
+    [`${ROOT}/local.hossam-orcaboard/settings.json`]: { text: JSON.stringify({ backupDir: '/sync', autoUpdate: false, receiveOrg: false, unknown: 1 }), at: 20 },
     [`${ROOT}/leekh4232.hossam-orcaboard/storage.json`]: { text: '{}', at: 30 }
   }
   const before = JSON.stringify(files)
@@ -110,8 +110,8 @@ test('설치 방식이 바뀌면 옛 설치본의 저장소·바꾼 설정을 �
   // HOM 가져오기 표시도 이어받아 다시 가져오지 않음. 마지막 탭은 가져오지 않음
   assert.deepEqual(store.storage.get(IMPORT_KEY), old.officeImport)
   assert.equal(store.storage.has('tab'), false)
-  assert.deepEqual([...store.settings], [['backupDir', '/sync'], ['autoUpdate', false]])
-  assert.deepEqual(store.storage.get(CARRY_KEY), { version: 1, at: 1000, from: 'local.hossam-orcaboard', storage: ['journal', 'officeImport', 'update'], settings: ['backupDir', 'autoUpdate'] })
+  assert.deepEqual([...store.settings], [['backupDir', '/sync'], ['autoUpdate', false], ['receiveOrg', false]])
+  assert.deepEqual(store.storage.get(CARRY_KEY), { version: 1, at: 1000, from: 'local.hossam-orcaboard', storage: ['journal', 'officeImport', 'update'], settings: ['backupDir', 'autoUpdate', 'receiveOrg'] })
   assert.equal(JSON.stringify(files), before)
   // 두 번째부터는 하지 않음
   store.storage.delete('journal')

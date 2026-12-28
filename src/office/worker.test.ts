@@ -8,6 +8,7 @@ import { activateWith, deactivate, type Deps } from './worker'
 import { allowOwnLogs } from './cli'
 import { ASK_TAG, askLines, DONE_TAG, doneLine, expectedHash, guideStateLines, parseDone, type GuideState } from '../remotereapply'
 import { ORG_ASK_TAG, ORG_DONE_TAG, latestOrgState, orgStateLines, packetsFor, packLines, parseDoneBody, type OrgAskBody, type OrgSet, type OrgState } from '../orgremote'
+import { KEPT_OPTIONS } from '../options'
 import { hashText } from './soul'
 import { makeBundle, writeBundle } from './backupfs'
 import { makeZip, unzip } from './zip'
@@ -71,6 +72,7 @@ async function start(candidates: FolderCandidate[] = [], answers: Record<string,
     timers: false,
     profile: async () => profile,
     started: (done) => void (ready = done),
+    options: async () => KEPT_OPTIONS,
     ...extra.deps
   })
   let ready: Promise<unknown> = Promise.resolve()
@@ -834,7 +836,7 @@ test('0.8.9 옛 표시가 든 SOUL.md에 지침을 다시 적용하면 새 표�
 test('0.9.2 자료 폴더: 옛 폴더가 남았거나 옮기지 못하면 알림 한 번, 옮긴 것은 알리지 않음', async () => {
   const both = { ...DATA, outcome: 'both' as const, message: '옛 자료 폴더 /home/me/.orca/hossam-office-manager가 남아 있습니다.' }
   const first = await start([], CLI_ANSWERS, NO_STATE, TEST_PROFILE, both)
-  assert.deepEqual(first.host.callsOf('notifications.show'), [{ title: '사무실 자료 폴더', body: both.message }])
+  assert.deepEqual(first.host.callsOf('notifications.show'), [{ title: 'OrcaBoard 자료 폴더', body: both.message }])
   const moved = { ...DATA, outcome: 'moved' as const, message: '자료 폴더를 옮겼습니다.' }
   const second = await start([], CLI_ANSWERS, NO_STATE, TEST_PROFILE, moved)
   assert.deepEqual(second.host.callsOf('notifications.show'), [])
@@ -843,7 +845,7 @@ test('0.9.2 자료 폴더: 옛 폴더가 남았거나 옮기지 못하면 알림
 // ── 0.9.0 복구할 때 대상 봇 고르기 ─────────────────────────────
 
 /** 다른 컴퓨터(studio)의 백업: 이 컴퓨터에서 내보낸 것의 봇 이름 앞에 [1팀]을 붙이고 개발팀장 파일을 바꿈. 옛 폴더 모양으로 둠 */
-async function teamBackup(worker: Worker, fs: Awaited<ReturnType<typeof start>>['fs'], files: Record<string, string>, extraBots: string[] = []) {
+async function teamBackup(worker: Worker, fs: Awaited<ReturnType<typeof start>>['fs'], files: Record<string, string>, extraBots: string[] = [], projects: object[] = []) {
   const plan = await worker.request('backup.previewExport', { dir: '/home/me/Dropbox/hom' })
   const [done] = await worker.request('backup.export', { planId: plan.id })
   const inside = await unzip((await fs.read(`/home/me/Dropbox/hom/${done.name}`))!)
@@ -852,6 +854,7 @@ async function teamBackup(worker: Worker, fs: Awaited<ReturnType<typeof start>>[
   const tag = (name: string) => `[1팀] ${name}`
   office.bots = office.bots.map((b: { name: string }) => ({ ...b, name: tag(b.name) }))
   for (const extra of extraBots) office.bots.push({ name: extra, folder: extra, agent: 'claude', model: null, effort: null, files: [] })
+  office.projects.push(...projects)
   office.automations = office.automations.map((a: { bot: string | null }) => ({ ...a, bot: a.bot ? tag(a.bot) : null }))
   const botFiles = new Map([...inside].filter(([k]) => k !== 'office.json' && k !== 'manifest.json'))
   for (const [rel, text] of Object.entries(files)) botFiles.set(`bots/개발팀장/${rel}`, new TextEncoder().encode(text))
@@ -894,6 +897,21 @@ test('0.9.0 복구: 이름이 다른 컴퓨터의 봇은 추천하지 않고 주
   assert.deepEqual(second.items.filter((i) => i.selectable && i.group === '봇').map((i) => i.key), [])
   assert.equal(files.get(MEMORY_PATH), '# Memory\n- 첫 사실\n- 1팀 사실\n')
   assert.ok(![...files.keys()].some((k) => k.includes('note.from-studio-2')))
+})
+
+test('0.9.55 복구: 홈 폴더 밖 프로젝트는 폴더를 짝지으면 등록할 수 있고, 짝짓기만으로는 아무것도 쓰지 않음', async () => {
+  const { worker, files, fs } = await start()
+  const dir = await teamBackup(worker, fs, {}, [], [{ name: 'app', home: null, path: 'D:\\work\\app', kind: 'folder', remote: null, hidden: false }])
+  files.set('/mnt/work/app/a.txt', 'x')
+  const plan = await worker.request('backup.inspect', { path: dir })
+  assert.deepEqual([plan.outside, plan.folders], [['D:\\work\\'], []])
+  const row = (items: typeof plan.items) => items.find((i) => i.name === 'app')!
+  assert.deepEqual([row(plan.items).status, row(plan.items).selectable], ['manual', false])
+  const before = JSON.stringify([...files])
+  const next = await worker.request('backup.folders', { planId: plan.id, folders: [{ from: 'D:\\work\\', to: '/mnt/work' }] })
+  assert.deepEqual([row(next.items).status, row(next.items).selectable], ['new', true])
+  assert.equal(JSON.stringify([...files]), before)
+  await assert.rejects(worker.request('backup.folders', { planId: next.id, folders: [{ from: 'D:\\work\\', to: 'work' }] }), /전체 경로/)
 })
 
 test('0.9.0 복구: 덮어쓰기는 이름을 두고 SOUL.md·기억을 백업 내용으로(자기 이름은 대상 이름으로)', async () => {
@@ -1136,7 +1154,7 @@ test('0.9.40 조직 설정 명령: 미리보기는 쓰지 않고, 적용은 계�
 
 test('0.9.40 조직 설정 명령: 총괄 팀장 역할, 지침 구간을 바꾼 글, 본 뒤에 바뀐 파일은 쓰지 않음', async () => {
   const { call, files, writes } = await chief()
-  await assert.rejects(call('preview', { bot: '비서실장', set: { role: '총괄 팀장' } }), /주인이 그 컴퓨터의 조직 탭/)
+  await assert.rejects(call('preview', { bot: '비서실장', set: { role: '총괄 팀장' } }), /사용자가 그 컴퓨터의 조직 탭/)
   const demote = await call('preview', { bot: '개발팀장', set: { role: '팀원' } })
   assert.equal(demote.plan, null)
   assert.match(demote.problems.join(), /총괄 팀장의 역할은/)

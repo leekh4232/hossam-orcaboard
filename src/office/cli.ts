@@ -2,6 +2,7 @@
 // 파일·워크트리·저장소·자동화를 지우는 명령(worktree rm, repo delete, automations remove, gh …)은 목록에 없다.
 // 봇 도구 빼기(bot tools rm)는 봇 상세에서 주인이 고른 도구에만 연다(0.8.0, 아래 TOOL_WRITES).
 import { orcaCommand, runWith } from '../cli'
+import { isOwnKey } from '../pluginkey'
 
 /** 읽기만 하는 명령 */
 export const READ_COMMANDS = [
@@ -126,7 +127,8 @@ export function refusal(args: readonly string[], context: RunContext = {}): stri
     }
     if (command === 'bot chats' && args[2] !== undefined && args[2] !== 'open' && !args[2].startsWith('--')) return '허용 목록에 없는 명령입니다: orca bot chats ' + args[2]
     if (command === 'bot chats' && context.purpose === 'org-caller' && (args.length !== 4 || args[2] !== '--bot')) return '요청자 확인은 봇의 대화 목록만 읽습니다.'
-    if (command === 'plugin logs' && (ownPluginKey === null || args[2] !== ownPluginKey)) return '이 플러그인 자신의 기록만 읽을 수 있습니다: orca plugin logs ' + (args[2] ?? '')
+    // 0.9.55 다른 컴퓨터에는 이 플러그인이 다른 방법으로 설치되어 key의 앞부분이 다를 수 있다
+    if (command === 'plugin logs' && (ownPluginKey === null || (args[2] !== ownPluginKey && !(args[3] === '--environment' && isOwnKey(args[2]))))) return '이 플러그인 자신의 기록만 읽을 수 있습니다: orca plugin logs ' + (args[2] ?? '')
     if (command === 'plugin logs' && !(args.length === 3 || (args.length === 5 && args[3] === '--environment'))) return '원격 봇 그림·사용량·지침 요청 읽기는 --environment 하나만 받습니다.'
     if (command === 'terminal create' && !LOGIN_COMMAND.test(args[args.indexOf('--command') + 1] ?? '')) return '터미널에는 정해 둔 로그인 명령만 넣을 수 있습니다.'
     if (command === 'bot memory' && args[2] !== 'forget') return '허용 목록에 없는 명령입니다: orca bot memory ' + (args[2] ?? '')

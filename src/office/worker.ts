@@ -27,7 +27,7 @@ import { buildCleanupRows, performCleanup, type RawWorkerRow, type RawWorkspaceR
 import { buildOffice, cleanDetail, type RawFullAutomation, type RawGoogle, type RawMcp, type RawPlugin } from './office'
 import { cleanJson } from './secrets'
 import { orgFileText } from './orgfile'
-import { applyOne, GUIDES_REL, guardedWrite, planRestore, type FileWrite, type LocalState, type Planned } from './restore'
+import { applyOne, GUIDES_REL, guardedWrite, outsideFolders, planRestore, type FileWrite, type LocalState, type Planned } from './restore'
 import { choiceProblems, defaultChoices, recommendTarget, type BotChoice } from './pairing'
 import { scanFolders } from './folders'
 import { buildGuides } from './guides'
@@ -81,7 +81,8 @@ import type {
   SoulPlan,
   Usage,
   Avatar,
-  AutoReapply
+  AutoReapply,
+  FolderPair
 } from './protocol'
 import {
   applyBlock,
@@ -134,6 +135,8 @@ import {
   type StateBot
 } from '../remotereapply'
 import { latestOrgState, type Packet } from '../orgremote'
+import { NEW_OPTIONS } from '../options'
+import type { Options } from '../protocol'
 
 export type Deps = {
   run: Run
@@ -194,6 +197,10 @@ export type Deps = {
    * 없으면 다른 컴퓨터 봇은 보낼 수 없다고 보이고 요청도 받지 않는다
    */
   pluginKey?: string | null
+  /** 0.9.55 맨 위 「설정」의 값. 새 설치인지 정하지 못했으면 던짐 */
+  options: () => Promise<Options>
+  /** 0.9.55 그 서버에 설치된 이 플러그인의 key(설치 방법이 다르면 앞부분이 다름) */
+  keyOn?: (on: string) => Promise<string>
   /** 시험용: 받는 쪽 30초 주기 일(요청 읽기·처리·상태 줄 남기기)을 받음. 시험은 타이머가 꺼져 있어 직접 부름 */
   remoteTick?: (tick: () => Promise<void>) => void
   /** 시험용: 0.9.37 지침이 바뀌었는지 보는 30초 주기 일을 받음 */
@@ -286,6 +293,7 @@ const IDLE_MS = 3_600_000
 const FOLDER_MS = 10 * 60_000
 const MODELS_MS = 24 * 3_600_000
 const MODELS_RETRY_MS = 60_000
+/** 모델 목록을 늘 읽는 AI. 봇과 자동화가 쓰는 다른 AI의 것도 읽는다(0.9.55). Orca가 그 AI의 모델을 알려 주지 못하면 까닭을 보인다 */
 const AGENTS = ['claude', 'codex']
 const PLAN_TTL_MS = 10 * 60_000
 const RESTORE_TTL_MS = 30 * 60_000
@@ -308,9 +316,11 @@ type Settings = {
   protectedPaths: string[]
   backupDir: string
   autoExportHours: number
-  /** 0.9.36 다른 컴퓨터에서 온 「지침 다시 적용」 요청을 받는지(기본 켜짐) */
+  /** 기본 지침에 더할 것의 id(문안 파일이 없을 때만 씀) */
+  extras: string[]
+  /** 0.9.36 다른 컴퓨터에서 온 「지침 다시 적용」 요청을 받는지. 0.9.55부터 새 설치는 꺼짐(src/options.ts) */
   receiveGuides: boolean
-  /** 0.9.40 다른 컴퓨터에서 온 조직 설정(역할·하는 일·SOUL.md·모델·강도) 요청을 받는지(기본 켜짐) */
+  /** 0.9.40 다른 컴퓨터에서 온 조직 설정(역할·하는 일·SOUL.md·모델·강도) 요청을 받는지. 새 설치는 꺼짐 */
   receiveOrg: boolean
   /** 0.9.37 guides.json 문안이 바뀌면 이 컴퓨터 봇에 스스로 다시 적용하는지(기본 켜짐) */
   autoReapply: boolean
@@ -366,7 +376,8 @@ export function activateWith(deps: Deps) {
           return null
         }
       }
-      const [all, profile] = (await Promise.all([orca.settings.get(), readGuidesFile()])) as [Record<string, unknown>, OfficeProfile | null]
+      // 새 설치인지 정하지 못했으면(null) 받기를 끈 것으로 본다
+      const [all, profile, options] = (await Promise.all([orca.settings.get(), readGuidesFile(), deps.options().catch(() => null)])) as [Record<string, unknown>, OfficeProfile | null, Options | null]
       return {
         warn5h: num(all.warn5h, 80),
         warnWeekly: num(all.warnWeekly, 90),
@@ -378,8 +389,9 @@ export function activateWith(deps: Deps) {
         protectedPaths: parseProtectedPaths(all.protectedPaths),
         backupDir: typeof all.backupDir === 'string' ? all.backupDir.trim() : '',
         autoExportHours: num(all.autoExportHours, 0),
-        receiveGuides: all.receiveGuides !== false,
-        receiveOrg: all.receiveOrg !== false,
+        extras: options?.guideExtras ?? [],
+        receiveGuides: options !== null && all.receiveGuides !== false,
+        receiveOrg: options !== null && all.receiveOrg !== false,
         autoReapply: all.autoReapplyGuides !== false,
         sections: profile?.sections ?? null,
         guidesError,
@@ -511,11 +523,18 @@ export function activateWith(deps: Deps) {
     // ── 모델 목록 ──────────────────────────────────────────
     // `agent models`는 AI 쪽에 임시 세션을 열 수 있어(origin: probe) 저장해 두고 하루에 한 번만 다시 부른다. 받지 못한 AI는 1분 뒤부터 다시 부른다.
     let modelsTriedAt = 0
+    /** 사용자가 적은 경로 앞의 ~를 홈 폴더로 */
+    const fromTilde = (path: string) => (path.startsWith('~') ? join(deps.home, path.slice(1)) : path)
+    const usedAgents = async () => {
+      const [bots, autos] = await Promise.all([readBots().catch(() => []), readAutos().catch(() => [])])
+      const used = [...bots.filter((b) => !b.server).map((b) => b.agent), ...autos.map((a) => a.bot?.agentSetup?.agent ?? a.agentId)]
+      return [...new Set([...AGENTS, ...used.filter((agent) => typeof agent === 'string' && /^[a-z][a-z0-9-]*$/.test(agent))])] as string[]
+    }
     const catalog = async (refresh = false): Promise<ModelCatalog> => {
       const stored = (await orca.storage.get('models')) as { version: 1; at?: number; catalog: ModelCatalog } | null
       const next: ModelCatalog = { agents: { ...stored?.catalog.agents }, errors: { ...stored?.catalog.errors } }
       const old = !stored || deps.now() - (stored.at ?? 0) >= MODELS_MS
-      const due = refresh || !stored || deps.now() - modelsTriedAt >= MODELS_RETRY_MS ? AGENTS.filter((agent) => refresh || old || agent in next.errors) : []
+      const due = refresh || !stored || deps.now() - modelsTriedAt >= MODELS_RETRY_MS ? (await usedAgents()).filter((agent) => refresh || old || agent in next.errors || !(agent in next.agents)) : []
       if (due.length === 0) return next
       modelsTriedAt = deps.now()
       for (const agent of due) {
@@ -616,10 +635,12 @@ export function activateWith(deps: Deps) {
     async function readFolders(): Promise<Folders> {
       const s = await settings()
       const dismissed = await dismissedList()
-      const base = { root: deps.workspaceRoot, dismissed, autoRegister: s.autoRegister, scannedAt: deps.now() }
+      const { watchDir } = await deps.options()
+      const root = watchDir ? fromTilde(watchDir) : deps.workspaceRoot
+      const base = { root, dismissed, autoRegister: s.autoRegister, scannedAt: deps.now() }
       try {
         const { repos } = (await deps.run(['repo', 'list'])) as { repos: RawRepo[] }
-        const candidates = await deps.scan({ root: deps.workspaceRoot, repos: repos ?? [], home: deps.home, dismissed, protectedPaths: s.protectedPaths })
+        const candidates = await deps.scan({ root, repos: repos ?? [], home: deps.home, dismissed, protectedPaths: s.protectedPaths })
         return { ...base, candidates, error: '' }
       } catch (error) {
         return { ...base, candidates: [], error: error instanceof Error ? error.message : String(error) }
@@ -751,7 +772,7 @@ export function activateWith(deps: Deps) {
         const written = await deps.soul.read(plan.path)
         entry.change = { kind: 'soul', bot: plan.bot, path: plan.path, backup: now, beforeHash: saved.beforeHash, afterHash: hashText(written) }
         entry.ok = true
-        entry.message = `${plan.role} 지침을 ${plan.mode === 'insert' ? '더했습니다' : '바꿨습니다'}. 반영 전 원본은 사무실 자료 폴더의 backups/soul/에 남겼습니다.`
+        entry.message = `${plan.role} 지침을 ${plan.mode === 'insert' ? '더했습니다' : '바꿨습니다'}. 반영 전 원본은 OrcaBoard 자료 폴더의 backups/soul/에 남겼습니다.`
       } catch (error) {
         entry.message = error instanceof Error ? error.message : String(error)
       }
@@ -804,7 +825,7 @@ export function activateWith(deps: Deps) {
           outcomes.push({ name: `${w.name} · SOUL.md`, ok: false, message: '구간 밖 글이 달라져 쓰지 않았습니다.' })
           continue
         }
-        outcomes.push(await writeSoulWithRecord(w.name, w.path, w.before, w.next, ids, '사무실 지침 구간을 새 문안으로 다시 썼습니다. 바꾸기 전 원본은 사무실 자료 폴더의 backups/soul/에 남겼습니다.'))
+        outcomes.push(await writeSoulWithRecord(w.name, w.path, w.before, w.next, ids, '봇 지침 구간을 새 문안으로 다시 썼습니다. 바꾸기 전 원본은 OrcaBoard 자료 폴더의 backups/soul/에 남겼습니다.'))
       }
       return outcomes
     }
@@ -823,7 +844,8 @@ export function activateWith(deps: Deps) {
     /** 이 플러그인이 그 서버(null이면 이 컴퓨터)에 남긴 기록 줄. 읽지 못하면 throw */
     const logLines = async (on: string | null): Promise<string[]> => {
       if (!deps.pluginKey) throw new Error('이 설치의 플러그인 key를 모릅니다.')
-      const args = ['plugin', 'logs', deps.pluginKey, ...(on === null ? [] : ['--environment', on])]
+      const key = on === null ? deps.pluginKey : ((await deps.keyOn?.(on)) ?? deps.pluginKey)
+      const args = ['plugin', 'logs', key, ...(on === null ? [] : ['--environment', on])]
       const result = (await deps.run(args, { purpose: 'avatar' })) as { lines?: { line?: unknown }[] } | null
       return (result?.lines ?? []).map((entry) => String(entry?.line ?? ''))
     }
@@ -857,7 +879,7 @@ export function activateWith(deps: Deps) {
           skipAll('연결 안 됨: 그 컴퓨터의 기록을 읽지 못했습니다.')
           continue
         }
-        if (!state) skipAll('옛 판이라 요청을 받지 못합니다. 그 컴퓨터에 새 판을 설치해 주세요.')
+        if (!state) skipAll('그 컴퓨터의 OrcaBoard가 남긴 상태가 없습니다. 설치되어 켜져 있는지, 옛 판(0.9.35 이하)은 아닌지 확인해 주세요. 방금 켰다면 1분 뒤 다시 눌러 주세요.')
         else if (!state.reads.includes(me)) skipAll('연결 안 됨: 그 컴퓨터가 이 컴퓨터의 기록을 읽지 못해 요청이 닿지 않습니다(한쪽 연결). 이 컴퓨터에서 방금 켰다면 1분 뒤 다시 눌러 주세요.')
         else if (!state.receive) skipAll('그 컴퓨터에서 「다른 컴퓨터의 지침 다시 적용 받기」 설정이 꺼져 있습니다.')
         else {
@@ -985,7 +1007,7 @@ export function activateWith(deps: Deps) {
         if (JSON.stringify(obj.sections) === JSON.stringify(sections)) return { name, ok: true, message: '지침 문안이 이미 같아 쓰지 않았습니다.' }
         if (raw) await fs.write(join(dir, 'backups', 'guides', `guides-${deps.now()}.json`), raw)
         await fs.write(path, toBytes(`${JSON.stringify({ ...obj, sections }, null, 2)}\n`))
-        return { name, ok: true, message: '지침 문안(sections)을 받은 문안으로 바꿨습니다. 바꾸기 전 파일은 사무실 자료 폴더의 backups/guides/에 남겼습니다.' }
+        return { name, ok: true, message: '지침 문안(sections)을 받은 문안으로 바꿨습니다. 바꾸기 전 파일은 OrcaBoard 자료 폴더의 backups/guides/에 남겼습니다.' }
       } catch (error) {
         return { name, ok: false, message: `지침 문안을 쓰지 못해 봇 지침도 바꾸지 않았습니다: ${error instanceof Error ? error.message : String(error)}` }
       }
@@ -1010,7 +1032,7 @@ export function activateWith(deps: Deps) {
       const count = written.filter((o) => o.ok).length
       if (count > 0) {
         changed()
-        void notify('지침 다시 적용', `다른 컴퓨터의 요청으로 봇 ${count}개의 사무실 지침 구간을 다시 썼습니다. 바꾸기 전 원본은 backups/soul/에 있습니다.`)
+        void notify('지침 다시 적용', `다른 컴퓨터의 요청으로 봇 ${count}개의 봇 지침 구간을 다시 썼습니다. 바꾸기 전 원본은 backups/soul/에 있습니다.`)
       }
       return done('done', [guides, ...written, ...others, ...missing])
     }
@@ -1299,8 +1321,8 @@ export function activateWith(deps: Deps) {
     orca.panels.handle('bot.open', async ({ bot: name }) => {
       try {
         const { ref } = await botByName(name)
-        const { chats } = (await deps.run(['bot', 'chats', '--bot', ref], { purpose: 'open-bot' })) as { chats?: { id: string; title?: string }[] }
-        const chat = chats?.find((c) => c.title === 'Home') ?? chats?.[0]
+        const { chats } = (await deps.run(['bot', 'chats', '--bot', ref], { purpose: 'open-bot' })) as { chats?: { id: string; title?: string; home?: boolean }[] }
+        const chat = chats?.find((c) => c.home) ?? chats?.find((c) => c.title === 'Home') ?? chats?.[0]
         if (!chat) return { name, ok: false, message: '열 대화가 없습니다. Orca 왼쪽 봇 목록에서 여세요.' }
         await deps.run(['bot', 'chats', 'open', chat.id, '--bot', ref, '--focus'], { purpose: 'open-bot' })
         return { name, ok: true, message: `Orca에서 ${name}의 ${chat.title ?? ''} 대화를 열었습니다. 봇 설정은 그 화면의 봇 메뉴에 있습니다.` }
@@ -1342,7 +1364,7 @@ export function activateWith(deps: Deps) {
     /** 저장할 SOUL.md 글. 편집 칸 글(soul, 없으면 null)이 먼저, 그 위에 하는 일·지침 드롭다운. 한 번에 써서 기록 하나로 되돌림 */
     const composeSoul = async (botId: string, before: string, soul: string | null, purpose: string | null, guide: GuideChoice) => {
       // 지침 구간은 「사무실 지침」 드롭다운으로만 바꿈. 편집 글의 구간이 지금 파일과 다르면 쓰지 않음
-      if (soul !== null && blockText(soul) !== blockText(before)) throw new Error('SOUL.md 칸에서 사무실 지침 구간이 바뀌어 저장하지 않았습니다. 그 구간은 「사무실 지침」 드롭다운으로만 바꿉니다.')
+      if (soul !== null && blockText(soul) !== blockText(before)) throw new Error('SOUL.md 칸에서 봇 지침 구간이 바뀌어 저장하지 않았습니다. 그 구간은 「봇 지침」 드롭다운으로만 바꿉니다.')
       return nextSoul(botId, soul ?? before, purpose, guide)
     }
 
@@ -1407,7 +1429,7 @@ export function activateWith(deps: Deps) {
         failed.push('soul')
       }
       if (next !== before) {
-        const out = await writeSoulWithRecord(name, path, before, refreshNotice(next), ids, 'SOUL.md를 바꿨습니다. 바꾸기 전 원본은 사무실 자료 폴더의 backups/soul/에 남겼습니다.')
+        const out = await writeSoulWithRecord(name, path, before, refreshNotice(next), ids, 'SOUL.md를 바꿨습니다. 바꾸기 전 원본은 OrcaBoard 자료 폴더의 backups/soul/에 남겼습니다.')
         outcomes.push(out)
         if (!out.ok) failed.push('soul')
       }
@@ -1723,7 +1745,7 @@ export function activateWith(deps: Deps) {
     }
 
     const checkDir = (dir: string) => {
-      if (!dir) throw new Error('백업 폴더를 먼저 정해 주세요. 여러 컴퓨터가 함께 보는 동기화 폴더(Dropbox 등) 안을 권장합니다.')
+      if (!dir) throw new Error('백업 폴더를 먼저 정해 주세요. 여러 컴퓨터가 함께 보는 동기화 폴더 안을 권장합니다.')
       if (!isAbsolute(dir) && !dir.startsWith('~')) throw new Error('백업 폴더는 전체 경로로 적어 주세요.')
       return dir.startsWith('~') ? join(deps.home, dir.slice(1)) : dir
     }
@@ -1857,11 +1879,11 @@ export function activateWith(deps: Deps) {
     }
 
     /** 미리보기(봇마다 고른 처리 방법으로 다시 만듦) */
-    const restorePlan = async (base: Omit<RestorePlan, 'items' | 'bots' | 'targets' | 'confirmed' | 'choiceProblems'>, bundle: ReadBundle, local: LocalState, allNames: string[], choices: BotChoice[], confirmed: boolean) => {
+    const restorePlan = async (base: Omit<RestorePlan, 'items' | 'bots' | 'targets' | 'outside' | 'folders' | 'confirmed' | 'choiceProblems'>, bundle: ReadBundle, local: LocalState, allNames: string[], choices: BotChoice[], confirmed: boolean, folders: FolderPair[] = []) => {
       const sources = bundle.office.bots.map((b) => b.name)
       const targets = local.bots.map((b) => b.name)
       const problems = choiceProblems(choices, sources, targets, allNames)
-      const planned = await planRestore(bundle, local, fs, choices)
+      const planned = await planRestore(bundle, local, fs, choices, folders)
       const plan: RestorePlan = {
         ...base,
         items: planned.map((p) => p.item),
@@ -1870,6 +1892,8 @@ export function activateWith(deps: Deps) {
           return { source: b.name, agent: b.agent, recommended: recommendTarget(b.name, targets), mode: c?.mode ?? 'skip', target: c?.target ?? null, newName: c?.newName ?? null }
         }),
         targets,
+        outside: outsideFolders(bundle.office.projects),
+        folders,
         confirmed: confirmed && problems.length === 0,
         choiceProblems: problems
       }
@@ -1906,14 +1930,31 @@ export function activateWith(deps: Deps) {
       )
     })
 
-    orca.panels.handle('backup.bots', async ({ planId, choices }) => {
+    /** 봇 처리 방법이나 폴더 짝을 바꿔 미리보기를 새로 만듦. 이 컴퓨터의 봇 목록과 파일을 다시 읽음 */
+    const replan = async (planId: string, change: { choices?: BotChoice[]; folders?: FolderPair[] }) => {
       const saved = restorePlans.get(planId)
       if (!saved || deps.now() - saved.at > RESTORE_TTL_MS) throw new Error('미리보기가 오래되었거나 없습니다. 다시 열어 주세요.')
       restorePlans.delete(planId)
-      const { items: _i, bots: _b, targets: _t, confirmed: _c, choiceProblems: _p, ...base } = saved.plan
-      // 이 컴퓨터의 봇 목록과 파일을 다시 읽어 미리보기를 새로 만듦
+      const { items: _i, bots, targets: _t, outside: _o, folders, confirmed, choiceProblems: _p, ...base } = saved.plan
       const [local, all] = await Promise.all([localState(), readBots()])
-      return restorePlan({ ...base, id: newId('r') }, saved.bundle, local, all.map((b) => b.name), choices, true)
+      return restorePlan(
+        { ...base, id: newId('r') },
+        saved.bundle,
+        local,
+        all.map((b) => b.name),
+        change.choices ?? bots.map(({ source, mode, target, newName }) => ({ source, mode, target, newName })),
+        confirmed || change.choices !== undefined,
+        change.folders ?? folders
+      )
+    }
+
+    orca.panels.handle('backup.bots', ({ planId, choices }) => replan(planId, { choices }))
+
+    orca.panels.handle('backup.folders', ({ planId, folders }) => {
+      const pairs = folders.map(({ from, to }) => ({ from: String(from), to: String(to).trim() })).filter(({ to }) => to)
+      const wrong = pairs.find(({ to }) => !isAbsolute(to) && !to.startsWith('~'))
+      if (wrong) throw new Error(`이 컴퓨터의 폴더는 전체 경로로 적어 주세요: ${wrong.to}`)
+      return replan(planId, { folders: pairs.map(({ from, to }) => ({ from, to: fromTilde(to) })) })
     })
 
     /** 다른 컴퓨터로 함께 올라가는 폴더(설정한 백업 폴더, 잘 알려진 동기화 폴더) 안인지. 링크를 따라간 실제 경로로 봄 */
@@ -2014,7 +2055,7 @@ export function activateWith(deps: Deps) {
         const entry = await doExport(checkDir(s.backupDir), bundle, 'auto')
         // 실패하면 시각을 적지 않아 다음 확인(1시간 뒤) 때 다시 하고, 같은 까닭은 한 번만 알림
         if (entry.ok) await orca.storage.set('autoExport', { version: 1, at: deps.now() })
-        else if (entry.message !== exportError) await notify('사무실 자동 내보내기 실패', entry.message)
+        else if (entry.message !== exportError) await notify('자동 내보내기 실패', entry.message)
         exportError = entry.ok ? '' : entry.message
         changed()
       } catch (error) {
@@ -2067,7 +2108,7 @@ export function activateWith(deps: Deps) {
         const sent = ((await orca.storage.get('alerts')) as { version: 1; sent: Record<string, number> } | null)?.sent ?? {}
         const { keys, messages } = newAlerts(usage, sent)
         await orca.storage.set('alerts', { version: 1, sent: keys })
-        if (messages.length > 0) await notify('사무실 사용량 경고', messages.join('\n'))
+        if (messages.length > 0) await notify('AI 사용량 경고', messages.join('\n'))
         // org.json은 경고가 바뀌거나 10분이 지나면 다시 씀
         const key = usage.warnings.join('|')
         if (key !== orgKey || deps.now() - orgAt >= 10 * 60_000) {
@@ -2101,7 +2142,7 @@ export function activateWith(deps: Deps) {
         } else if (fresh.length > 0) {
           await notify(
             `${s.idleHours}시간 미사용 프로젝트 ${fresh.length}개`,
-            `${fresh.map((r) => r.name).join(', ')}. 사무실 관리 패널에서 미리보기 뒤 숨기거나 등록 해제할 수 있습니다.`
+            `${fresh.map((r) => r.name).join(', ')}. OrcaBoard 패널에서 미리보기 뒤 숨기거나 등록 해제할 수 있습니다.`
           )
         }
       } catch (error) {
@@ -2138,7 +2179,7 @@ export function activateWith(deps: Deps) {
       const key = `${data.outcome}:${data.dir}`
       if ((await orca.storage.get('dataDirNote')) === key) return
       // 0.9.2 변경 기록 탭이 없어져, 옛 폴더가 남았거나 옮기지 못한 것은 알림으로 한 번 알림(옮긴 것은 로그만)
-      if (data.outcome === 'both' || data.outcome === 'failed') await notify('사무실 자료 폴더', data.message)
+      if (data.outcome === 'both' || data.outcome === 'failed') await notify('OrcaBoard 자료 폴더', data.message)
       await orca.storage.set('dataDirNote', key)
     }
 
@@ -2274,7 +2315,9 @@ export function activateOffice(
   leader?: () => boolean,
   remoteAvatar?: (botId: string) => Promise<Avatar | null>,
   pluginKey?: string | null,
-  leaderReady?: Promise<unknown>
+  leaderReady?: Promise<unknown>,
+  options: () => Promise<Options> = async () => NEW_OPTIONS,
+  keyOn?: (on: string) => Promise<string>
 ): void {
   // 자료 폴더는 처음 부를 때 한 번 정함(옛 폴더 옮기기 포함). 기록·사본·org.json·guides.json은 모두 그 뒤에 씀
   let settled: Promise<DataDir> | null = null
@@ -2319,6 +2362,8 @@ export function activateOffice(
     leader,
     leaderReady,
     remoteAvatar,
+    options,
+    keyOn,
     removeSyncLeftovers: (dataDir) => removeSyncLeftovers(nodeLeftoverFs, dataDir),
     pluginKey,
     startOrgCommands: (dataDir, handle, active) => startOrgCommands({ dataDir, handle, active, log: (line) => orca.log(line) })

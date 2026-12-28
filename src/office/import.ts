@@ -94,8 +94,8 @@ export async function importOfficeData(
 /** 0.9.0 설치 방식이 바뀔 때 이어받은 결과를 남기는 키 */
 export const CARRY_KEY = 'installCarry'
 
-/** 이어받는 설정 키: 사무실 설정과 0.9.0 자동 업데이트 */
-export const CARRY_SETTINGS = [...OFFICE_SETTINGS, 'autoUpdate']
+/** 이어받는 설정 키: 사무실 설정, 0.9.0 자동 업데이트, 0.9.55 꺼 둔 받기 설정 */
+export const CARRY_SETTINGS = [...OFFICE_SETTINGS, 'autoUpdate', 'receiveGuides', 'receiveOrg', 'autoReapplyGuides']
 
 /**
  * 0.9.0: 폴더 설치(local.hossam-orcaboard)를 GitHub 설치(<저장소 주인>.hossam-orcaboard)로 바꾸면 플러그인 key가 달라져

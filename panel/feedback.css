@@ -1,4 +1,4 @@
-/* 맨 위 「도움말」·「불편한 점 보내기」 단추(help.js, feedback.js)와 입력창 */
+/* 맨 위 「설정」·「도움말」·「불편한 점 보내기」 단추(settings.js, help.js, feedback.js)와 입력창 */
 .feedback-row {
   display: flex;
   justify-content: flex-end;
@@ -9,7 +9,7 @@
 #help-status {
   color: var(--warn);
 }
-#feedback {
+:is(#feedback, #settings) {
   width: min(560px, calc(100vw - 16px));
   max-width: none;
   max-height: calc(100vh - 16px);
@@ -20,28 +20,28 @@
   color: var(--orca-foreground);
   background: var(--orca-background);
 }
-#feedback::backdrop {
+:is(#feedback, #settings)::backdrop {
   background: rgb(0 0 0 / 45%);
 }
-#feedback h2 {
+:is(#feedback, #settings) h2 {
   margin: 0 0 8px;
   font-size: 14px;
 }
-#feedback p {
+:is(#feedback, #settings) p {
   margin: 0 0 10px;
 }
-#feedback .notice {
+:is(#feedback, #settings) .notice {
   color: var(--warn);
 }
-#feedback .muted {
+:is(#feedback, #settings) .muted {
   color: var(--orca-muted-foreground);
 }
-#feedback label {
+:is(#feedback, #settings) label {
   display: block;
   margin-bottom: 10px;
   font-weight: 600;
 }
-#feedback :is(input, textarea) {
+:is(#feedback, #settings) :is(input:not([type="checkbox"]), textarea) {
   display: block;
   width: 100%;
   margin-top: 3px;
@@ -53,19 +53,19 @@
   color: inherit;
   background: var(--orca-background);
 }
-#feedback textarea {
+:is(#feedback, #settings) textarea {
   resize: vertical;
 }
-#feedback :is(.login, .again) {
+:is(#feedback, #settings) :is(.login, .again) {
   margin-bottom: 10px;
   padding: 10px;
   border: 1px solid var(--orca-border);
   border-radius: 6px;
 }
-#feedback .login > :last-child {
+:is(#feedback, #settings) .login > :last-child {
   margin-bottom: 0;
 }
-#feedback :is(.code-row, footer) {
+:is(#feedback, #settings) :is(.code-row, footer) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -77,12 +77,12 @@
   font-size: 18px;
   user-select: text;
 }
-#feedback .end {
+:is(#feedback, #settings) .end {
   display: flex;
   gap: 6px;
   margin-left: auto;
 }
-:is(#feedback, .feedback-row) button {
+:is(#feedback, #settings, .feedback-row) button {
   border: 1px solid var(--orca-border);
   border-radius: 6px;
   font: inherit;
@@ -90,31 +90,42 @@
   background: var(--orca-card);
   cursor: pointer;
 }
-#feedback button {
+:is(#feedback, #settings) button {
   padding: 4px 10px;
 }
-.feedback-row :is(#help-open, #feedback-open) {
+.feedback-row :is(#settings-open, #help-open, #feedback-open) {
   flex: none;
   padding: 0 6px;
   font-size: 11px;
   line-height: 1.4;
 }
-#feedback button.primary {
+:is(#feedback, #settings) button.primary {
   border-color: transparent;
   color: var(--orca-primary-foreground, #fff);
   background: var(--orca-primary, #2563eb);
 }
-#feedback button.link {
+:is(#feedback, #settings) button.link {
   padding: 0;
   border: none;
   text-decoration: underline;
   background: none;
 }
-#feedback button:disabled {
+:is(#feedback, #settings) button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-:is(#feedback, .feedback-row) :is(button, input, textarea):focus-visible {
+:is(#feedback, #settings, .feedback-row) :is(button, input, textarea):focus-visible {
   outline: 2px solid var(--orca-ring);
   outline-offset: 1px;
+}
+#settings h3 {
+  margin: 16px 0 6px;
+  font-size: 13px;
+}
+#settings .bot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
 }

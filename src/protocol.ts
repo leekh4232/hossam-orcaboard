@@ -370,9 +370,39 @@ export type Spending = {
   pricedOn: string
 }
 
+/** 0.9.55 이 플러그인만의 설정(src/options.ts) */
+export type Options = {
+  version: 1
+  /** 이 컴퓨터의 AI 계정과 사용량을 연결된 컴퓨터가 읽게 남기는지 */
+  shareUsage: boolean
+  /** 한 주를 시작하는 요일 */
+  weekStart: 'mon' | 'sun'
+  /** 「새 폴더 자동 등록」이 볼 폴더. 비었으면 ~/workspace */
+  watchDir: string
+  /** 조직도에 놓을 팀 순서. 여기 없는 팀은 그 뒤에 가나다순 */
+  teamOrder: string[]
+  /** 조직도 맨 위에 놓고 다른 팀을 아래에 이을 팀. 비었으면 모든 팀을 나란히 둔다 */
+  topTeam: string
+  /** 지침 문안 파일이 없을 때 기본 지침에 더할 것(src/office/soul.ts의 GUIDE_EXTRAS) */
+  guideExtras: string[]
+  /** 봇 id마다 조직도에 보일 팀과 짧은 소개. 없으면 이름의 [팀]과 SOUL.md 첫 문단을 쓴다 */
+  bots: Record<string, { team?: string; intro?: string }>
+}
+
+export type OptionsView = {
+  options: Options
+  /** 고를 수 있는 기본 지침 */
+  extras: { id: string; label: string }[]
+  /** team은 이름에서 읽은 팀 */
+  bots: { id: string; name: string; computer: string | null; team: string | null }[]
+}
+
 declare module 'orca' {
   interface PluginRequests {
     'board.read': { input: null; output: Board }
+    /** 0.9.55 맨 위 「설정」 */
+    'options.read': { input: null; output: OptionsView }
+    'options.write': { input: Options; output: Options }
     /** 0.9.6 답 대기 카드에 「답했음」 표시를 달거나(on) 푼다. 이 컴퓨터의 플러그인 저장소에만 적고 항목은 바꾸지 않는다 */
     'answered.set': { input: { id: string; on: boolean }; output: null }
     /** 답글 아이콘의 글 칸에서 「보내기」. 항목이면 [항목 #N에 이어서]를 앞에 붙여 그 대화에 보내고, 이 컴퓨터의 대화면 채팅창에 연다 */

@@ -230,6 +230,9 @@ const contentOf = ({ ais, accounts, name }: Omit<Sent, 'at'>) =>
     name ?? null
   ])
 
+/** 공유를 끄고 남긴 빈 줄 */
+const EMPTY = contentOf({ ais: [] })
+
 // ── 남기는 쪽 ─────────────────────────────────────────────
 
 export function createUsagePublisher(deps: {
@@ -240,6 +243,8 @@ export function createUsagePublisher(deps: {
   now: () => number
   /** 0.9.31 이 컴퓨터의 시스템 설정 이름. 읽지 못하면 줄에 넣지 않는다 */
   name?: () => Promise<string>
+  /** 0.9.55 사용량을 공유하는지. 아니면 남기지 않는다 */
+  share: () => Promise<boolean>
 }) {
   let last: { content: string; at: number } | null = null
   return {
@@ -256,6 +261,14 @@ export function createUsagePublisher(deps: {
           // 자기 기록을 읽지 못하면 이번 실행에서 남긴 것을 그대로 믿는다
         }
       }
+      if (!(await deps.share())) {
+        // 전에 남긴 계정이 상대 화면에 남아 있지 않게 빈 줄을 한 번 남긴다. 옛 판도 이 줄을 「AI 없음」으로 읽는다
+        if (!last || last.content === EMPTY) return false
+        const at = deps.now()
+        deps.log(usageLineOf({ at, ais: [] }))
+        last = { content: EMPTY, at }
+        return true
+      }
       const report = await deps.read()
       // 한 번도 읽지 못했으면 남기지 않는다(받는 쪽은 모름으로 보임)
       if (report.ais.length === 0) return false
@@ -266,7 +279,8 @@ export function createUsagePublisher(deps: {
       const now = deps.now()
       if (last) {
         const since = now - last.at
-        if (since < USAGE_MIN_MS) return false
+        // 공유를 다시 켰으면 기다리지 않고 바로 남긴다
+        if (since < USAGE_MIN_MS && last.content !== EMPTY) return false
         if (content === last.content && since < USAGE_BEAT_MS) return false
       }
       const line = fittedLine({ at: now, ais, accounts, name })

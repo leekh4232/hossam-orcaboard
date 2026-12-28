@@ -15,9 +15,37 @@
     <!-- 「불편한 점 보내기」(feedback.js). 쓰던 글과 커서가 남도록 입력 칸은 다시 그리지 않는다 -->
     <div class="feedback-row">
       <span id="help-status" role="status"></span>
+      <button id="settings-open" type="button">설정</button>
       <button id="help-open" type="button">도움말</button>
       <button id="feedback-open" type="button">불편한 점 보내기</button>
     </div>
+    <!-- 0.9.55 「설정」(settings.js). 값은 worker(src/options.ts)가 플러그인 저장소에 둔다 -->
+    <dialog id="settings" aria-labelledby="settings-title">
+      <h2 id="settings-title">OrcaBoard 설정</h2>
+      <h3>연결된 컴퓨터와 공유</h3>
+      <label class="check"><input id="settings-share" type="checkbox" /> AI 사용량 공유</label>
+      <p class="muted">켜면 이 컴퓨터의 이름과 AI 계정(메일, 조직·작업 공간 이름과 id, 요금제), 남은 사용량을 이 플러그인의 기록에 남깁니다. Orca로 연결된 컴퓨터는 이 기록을 읽을 수 있습니다. 토큰과 비밀번호는 남기지 않습니다. 끄면 더 남기지 않지만, 전에 남긴 기록은 Orca가 지울 때까지 남아 있습니다.</p>
+      <p class="muted">다른 컴퓨터가 이 컴퓨터의 봇 지침과 조직 설정을 바꾸게 할지는 Orca 설정 → 플러그인 → Hossam OrcaBoard의 「다른 컴퓨터의 지침 다시 적용 받기」와 「다른 컴퓨터의 조직 변경 받기」에서 정합니다. 새로 설치하면 모두 꺼져 있습니다.</p>
+      <h3>화면</h3>
+      <label>한 주의 시작 <select id="settings-week"><option value="mon">월요일</option><option value="sun">일요일</option></select></label>
+      <label>새 폴더를 찾을 곳 <input id="settings-dir" type="text" placeholder="~/workspace" /></label>
+      <p class="muted">프로젝트 탭의 새 폴더 후보와 「새 폴더 자동 등록」이 이 폴더 바로 아래를 봅니다.</p>
+      <h3>조직도</h3>
+      <label>팀 순서 <input id="settings-teams" type="text" placeholder="쉼표로 나눠 적기. 비우면 가나다순" /></label>
+      <label>맨 위에 둘 팀 <input id="settings-top" type="text" placeholder="비우면 모든 팀을 나란히 둠" /></label>
+      <p class="muted">봇마다 팀과 짧은 소개를 적을 수 있습니다. 비워 두면 팀은 이름 앞의 [팀]에서, 소개는 SOUL.md 첫 문단에서 읽습니다.</p>
+      <div id="settings-bots"></div>
+      <h3>봇 기본 지침에 더할 것</h3>
+      <div id="settings-extras"></div>
+      <p class="muted">조직 탭에서 봇에게 지침을 새로 넣을 때 쓰입니다. guides.json에 지침 문안(sections)을 직접 적었으면 그 문안만 쓰고 여기서 고른 것은 넣지 않습니다.</p>
+      <p id="settings-status" role="status"></p>
+      <footer>
+        <span class="end">
+          <button id="settings-close" type="button">닫기</button>
+          <button id="settings-save" type="button" class="primary">저장</button>
+        </span>
+      </footer>
+    </dialog>
     <dialog id="feedback" aria-labelledby="feedback-title">
       <h2 id="feedback-title">불편한 점 보내기</h2>
       <p class="notice">이 앱의 GitHub 저장소에 공개 이슈로 등록됩니다. 제목과 내용, 보낸 GitHub 계정은 누구나 볼 수 있으니 비밀번호나 개인 정보는 적지 마세요.</p>
@@ -50,7 +78,7 @@
         </span>
       </footer>
     </dialog>
-    <!-- 탭 줄은 office/panel.js가 그린다. 작업 현황은 #board-root, AI 사용량(0.9.15)은 #usage-root, 사무실 관리 탭은 #office-root -->
+    <!-- 탭 줄은 office/panel.js가 그린다. 작업 현황은 #board-root, AI 사용량(0.9.15)은 #usage-root, 봇 관리 탭은 #office-root -->
     <nav id="tabs" role="tablist" aria-label="OrcaBoard"></nav>
     <div id="board-root">
       <!-- 갱신할 때 초점과 열린 선택 칸이 유지되도록 조작 단추는 다시 그리지 않는다. -->
@@ -78,6 +106,20 @@
         <section id="servers" hidden></section>
         <section id="asking"></section>
         <section id="rest"></section>
+        <!-- 0.9.55 단계를 적은 작업이 하나도 없을 때만 보인다(panel.js) -->
+        <details id="format-help" hidden>
+          <summary>진행률과 예상 시각이 보이게 하는 방법</summary>
+          <p>봇의 작업 항목 설명에 아래 형식이 있으면 진행률, 예상 종료, 프로젝트, 선후관계가 보입니다. 봇의 지침에 이 형식으로 적으라고 넣어 두세요.</p>
+          <pre>프로젝트: my-app
+선행: #12
+
+## 단계
+- [x] 화면 만들기 (30분)
+- [ ] 저장 기능 (1시간, 진행 중)
+- [ ] 시험 (20분)</pre>
+          <p>영어로 「Project:」, 「After:」, 「## Steps」, 「(30 min, in progress)」라고 적어도 읽습니다.</p>
+          <p>봇이 다른 봇에게 넘긴 일을 카드 한 장으로 묶으려면, 넘긴 봇과 받은 봇이 모두 메시지 번호(msg_로 시작)를 자기 항목의 기록에 적어야 합니다. 조직 탭에서 넣는 기본 지침에 이 내용이 들어 있습니다.</p>
+        </details>
         <section>
           <div class="done-head">
             <h2>
@@ -112,6 +154,7 @@
     </div>
     <script type="module" src="panel.js"></script>
     <script type="module" src="feedback.js"></script>
+    <script type="module" src="settings.js"></script>
     <script type="module" src="help.js"></script>
     <script type="module" src="office/panel.js"></script>
   </body>

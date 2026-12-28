@@ -72,7 +72,9 @@ export type Outcome = { name: string; ok: boolean; message: string }
 
 export type Meter = {
   agent: string
-  window: '5시간' | '주간'
+  kind: 'session' | 'weekly' | 'monthly'
+  /** 화면에 보일 기간 이름. 단기 한도는 Orca가 준 길이(「5시간」 등) */
+  window: string
   usedPercent: number
   limit: number
   resetsAt: number | null
@@ -350,11 +352,17 @@ export type RestorePlan = {
   bots: RestoreBot[]
   /** 이어쓰기·덮어쓰기 대상으로 고를 수 있는 이 컴퓨터의 봇 이름 */
   targets: string[]
-  /** 주인이 봇마다 처리 방법을 확인했는지 */
+  /** 0.9.55 백업에서 홈 폴더 밖에 있던 프로젝트들의 바로 위 폴더. 이 컴퓨터의 폴더와 짝지을 수 있다 */
+  outside: string[]
+  folders: FolderPair[]
+  /** 사용자가 봇마다 처리 방법을 확인했는지 */
   confirmed: boolean
   /** 고른 값의 문제(같은 대상 두 번, 이름 충돌 등). 있으면 적용하지 않음 */
   choiceProblems: string[]
 }
+
+/** 백업한 컴퓨터의 폴더(from)를 이 컴퓨터의 어느 폴더(to)로 볼지 */
+export type FolderPair = { from: string; to: string }
 
 /** 백업의 봇 하나와 그 처리 방법 */
 export type RestoreBot = {
@@ -555,6 +563,8 @@ declare module 'orca' {
     /** 성공하면 쓴 폴더를 설정의 백업 폴더로 저장하고, 바꿨으면 그 결과를 둘째 줄로 줌(0.8.7) */
     'backup.export': { input: { planId: string }; output: Outcome[] }
     'backup.inspect': { input: { path: string }; output: RestorePlan }
+    /** 0.9.55 홈 폴더 밖 프로젝트의 폴더를 짝짓고 미리보기를 다시 만듦. 폴더에 쓰지는 않음 */
+    'backup.folders': { input: { planId: string; folders: FolderPair[] }; output: RestorePlan }
     'backup.apply': { input: { planId: string; keys: string[] }; output: Outcome[] }
     /** 0.9.0 백업의 봇마다 처리 방법을 정하고 미리보기를 다시 만듦 */
     'backup.bots': { input: { planId: string; choices: { source: string; mode: 'append' | 'overwrite' | 'new' | 'skip'; target: string | null; newName: string | null }[] }; output: RestorePlan }

@@ -1,6 +1,6 @@
 // 패널과 대시보드가 물을 때만 자료를 읽는다. 화면을 닫으면 읽기도 멈춘다.
 import { readFileSync } from 'node:fs'
-import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +20,7 @@ import { createUsageMemory, type UsageMemory } from './usagememory'
 import { askAccount, selectAccount, switchWarnOf, targetsOf } from './accounts'
 import { countRunning, createSignIn, removeAccount } from './signin'
 import { askGuide } from './remoteguide'
-import { readChart } from './orgchart'
+import { readChart, teamOf } from './orgchart'
 import { systemComputerName, systemName } from './computer'
 import { createSecretStore } from './credential'
 import { createFeedback } from './feedback'
@@ -38,6 +38,9 @@ import { allowOwnLogs, runOrca as guardedRun } from './office/cli'
 import { createPublisher, createRemoteAvatars, localCards, REMOTE_OK_MS, REMOTE_RETRY_MS } from './remoteavatars'
 import { createLogCache, createRemoteUsage, createUsagePublisher } from './remoteusage'
 import type { Avatar, RemoteUsage } from './protocol'
+import { createKeyOn } from './pluginkey'
+import { createOptions, type OptionsStore } from './options'
+import { findBotHome, GUIDE_EXTRAS, guideRoleOf, readSoul } from './office/soul'
 import { appInfo, autoUpdateOn, createUpdater, emptyState, fetchLatestRelease, installedKey, readInstall, spawnUpdate, updateRunDir, type Updater } from './update'
 
 // 대시보드 서버가 내보낼 파일이 있는 플러그인 폴더(src의 위)
@@ -61,7 +64,14 @@ const CHANGE_MS = 20_000
 const PUBLISH_MS = 10 * 60_000
 /** 0.9.2 자기 사용량을 읽어 남길지 보는 간격 */
 const USAGE_CHECK_MS = 60_000
-const PROJECTS = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')
+
+/** Claude Code의 대화 기록 폴더들. 계정마다 설정 폴더가 따로일 수 있어 Orca가 알려 준 것도 본다. 링크로 이어진 같은 폴더는 한 번만 센다 */
+async function claudeProjects(): Promise<string[]> {
+  const answer = (await runOrca(['account', 'list']).catch(() => null)) as { claude?: { accounts?: { home?: unknown }[]; systemDefaultHome?: unknown } } | null
+  const homes = [process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), answer?.claude?.systemDefaultHome, ...(answer?.claude?.accounts ?? []).map(({ home }) => home)]
+  const real = await Promise.all(homes.map((home) => (typeof home === 'string' && home ? realpath(join(home, 'projects')).catch(() => null) : null)))
+  return [...new Set(real.filter((path) => path !== null))]
+}
 
 /** 브라우저에 연 화면이 서버에 붙기를 기다리는 시간. 브라우저를 처음 켜는 시간을 넉넉히 잡는다 */
 const JOIN_MS = 15_000
@@ -72,9 +82,12 @@ const MANIFEST = JSON.parse(readFileSync(join(ROOT, 'orca-plugin.json'), 'utf8')
 export default function activate(raw: OrcaWorkerApi): void {
   // 0.9.0: 설치 방식이 바뀌어 플러그인 key가 달라졌으면 옛 설치본의 저장소·설정을 먼저 이어받고,
   // 그다음 사무실 관리(옛 Hossam Office Manager)가 저장한 설정과 기록을 처음 한 번 가져온다. 그 전에는 저장소를 읽고 쓰지 않는다.
+  const carried = carryOverInstall(raw, installedKey(ROOT)).catch((error) => raw.log(`옛 설치본 자료를 이어받지 못함: ${error}`))
+  // 0.9.55 새 설치인지 전부터 쓰던 설치인지 여기서 정한다. 옛 Hossam Office Manager 자료는 이 플러그인의 설치 기록이 아니므로 가져오기 전에 본다
+  const options = createOptions(raw, carried)
   const imported = (async () => {
-    await carryOverInstall(raw, installedKey(ROOT)).catch((error) => raw.log(`옛 설치본 자료를 이어받지 못함: ${error}`))
-    await importOfficeData(raw).catch((error) => raw.log(`사무실 관리 자료를 가져오지 못함: ${error}`))
+    await options.read().catch((error) => raw.log(`설정을 정하지 못해 공유와 받기를 끈 채로 둠: ${error}`))
+    await importOfficeData(raw).catch((error) => raw.log(`옛 사무실 관리 자료를 가져오지 못함: ${error}`))
   })()
   // 아래에서는 raw를 쓰지 않는다. 이어받기 전에 저장하면 그 키를 이어받지 못한다
   const orca = afterImport(raw, imported)
@@ -114,12 +127,13 @@ export default function activate(raw: OrcaWorkerApi): void {
   const ownKey = installedKey(ROOT)
   allowOwnLogs(ownKey)
   // 0.9.2 원격 사용량도 같은 기록에서 읽는다. 서버마다 기록은 한 번만 읽어 그림과 사용량이 함께 쓴다(src/remoteusage.ts)
-  const logs = ownKey ? createLogCache((environment) => guardedRun(['plugin', 'logs', ownKey, '--environment', environment], { purpose: 'avatar' }), () => Date.now(), REMOTE_OK_MS, REMOTE_RETRY_MS) : null
+  const keyOn = ownKey ? createKeyOn(guardedRun, ownKey, () => Date.now()) : null
+  const logs = keyOn ? createLogCache(async (environment) => guardedRun(['plugin', 'logs', await keyOn(environment), '--environment', environment], { purpose: 'avatar' }), () => Date.now(), REMOTE_OK_MS, REMOTE_RETRY_MS) : null
   const remote = logs ? remoteReader(logs) : async () => null
   const remoteUsage = logs ? usageReader(logs, orca.storage) : async () => []
   // 0.9.40 계정마다 마지막으로 받은 사용량. 화면과 기록 줄이 같은 것을 쓴다
   const usageMemory = createUsageMemory({ get: (key) => orca.storage.get(key), set: (key, value) => orca.storage.set(key, value as never) }, () => Date.now())
-  startPublishing(orca, ownKey, usageMemory)
+  startPublishing(orca, ownKey, usageMemory, options)
   activateAll(
     orca,
     () =>
@@ -130,16 +144,24 @@ export default function activate(raw: OrcaWorkerApi): void {
         remote,
         // 0.9.36 다른 컴퓨터 봇의 「지침 다시 적용」도 같은 자기 기록으로 주고받는다(src/remotereapply.ts)
         ownKey,
-        instanceReady
+        instanceReady,
+        options.read,
+        keyOn ?? undefined
       ),
     updater,
     remote,
     remoteUsage,
-    usageMemory
+    usageMemory,
+    options
   )
 }
 
-type BotRows = { id: string; server?: { name: string; on: string } | null }[]
+async function isChief(botId: string): Promise<boolean> {
+  const home = await findBotHome(BOTS_DIR, botId)
+  return home !== null && guideRoleOf(await readSoul(join(home, 'SOUL.md'))) === '총괄 팀장'
+}
+
+type BotRows = { id: string; name?: string; server?: { name: string; on: string } | null }[]
 const botRows = async () => ((await guardedRun(['bot', 'list'])) as { bots?: BotRows }).bots ?? []
 
 function remoteReader(logs: (environment: string) => Promise<unknown>) {
@@ -175,7 +197,7 @@ function usageReader(logs: (environment: string) => Promise<unknown>, storage: O
  * 20초마다 바뀐 봇을 남기고, 켜고 20초 뒤와 10분마다는 자기 기록도 읽어 밀려났거나 Orca가 다시 켜져 비었으면 다시 남긴다.
  * 0.9.2 사용량은 1분마다 읽어 바뀌었으면 남기되 10분에 한 번을 넘기지 않고, 바뀌지 않아도 30분마다 한 번 남긴다(src/remoteusage.ts)
  */
-function startPublishing(orca: OrcaWorkerApi, key: string | null, usageMemory: UsageMemory) {
+function startPublishing(orca: OrcaWorkerApi, key: string | null, usageMemory: UsageMemory, options: OptionsStore) {
   const shrunk = new Map<string, string | null>()
   // 자기 기록은 한 번에 한 번만 읽어 그림과 사용량이 함께 쓴다
   let own: Promise<string[]> | null = null
@@ -187,7 +209,7 @@ function startPublishing(orca: OrcaWorkerApi, key: string | null, usageMemory: U
     })())
   const publisher = createPublisher({ cards: () => localCards(BOTS_DIR, undefined, shrunk), ownLines, log: (line) => orca.log(line) })
   const readUsage = createUsageReader(runOrca, usageMemory)
-  const usage = createUsagePublisher({ read: () => readUsage(), ownLines, log: (line) => orca.log(line), now: () => Date.now(), name: systemComputerName })
+  const usage = createUsagePublisher({ read: () => readUsage(), ownLines, log: (line) => orca.log(line), now: () => Date.now(), name: systemComputerName, share: async () => (await options.read()).shareUsage })
   let fullAt = -Infinity
   let usageAt = -Infinity
   let running = false
@@ -231,14 +253,16 @@ export function activateAll(
   updater: Pick<Updater, 'info' | 'check'> = quietUpdater,
   remote: (id: string) => Promise<Avatar | null> = async () => null,
   remoteUsage: () => Promise<RemoteUsage[]> = async () => [],
-  usageMemory?: UsageMemory
+  usageMemory?: UsageMemory,
+  options: OptionsStore = createOptions(orca, Promise.resolve())
 ): void {
   const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
   const talking: Talking = new Map()
   const opening: Opening = new Map()
   const remoteItems: Remote = new Map()
   const replying: Replying = new Map()
-  const readBoard = createBoardReader(runOrca, known, talking, opening, remoteItems, replying)
+  const boardReader = createBoardReader(runOrca, known, talking, opening, remoteItems, replying)
+  const readBoard = async (now: number, signal?: AbortSignal) => boardReader(now, signal, (await options.read()).weekStart)
 
   const openBoard = async () => {
     await runOrca(['plugin', 'open', await findPluginKey(runOrca), '--panel', 'board'])
@@ -290,6 +314,14 @@ export function activateAll(
   orca.panels.handle('account.ask', async (input) => askAccount(runOrca, await botRows(), computerName, await readUsage(), await remoteUsage(), input))
   // 0.9.28 조직 탭의 다른 컴퓨터 봇 지침 고치기. 계정 부탁과 같은 길로 그 봇에게 부탁 글만 보낸다
   orca.panels.handle('guide.ask', async (input) => askGuide(runOrca, await botRows(), computerName, input))
+
+  // 0.9.55 맨 위 「설정」(src/options.ts)
+  orca.panels.handle('options.read', async () => ({
+    options: await options.read(),
+    extras: GUIDE_EXTRAS.map(({ id, label }) => ({ id, label })),
+    bots: (await botRows()).map(({ id, name = id, server }) => ({ id, name, computer: server ? computerName(server.name) : null, team: teamOf(name) }))
+  }))
+  orca.panels.handle('options.write', (input) => options.write(input))
 
   // 0.9.0 오른쪽 위 이름·버전과 업데이트 상태. 누르면 지금 확인한다
   orca.panels.handle('app.info', () => updater.info())
@@ -396,7 +428,7 @@ export function activateAll(
   }
   async function taskUsage({ id }: { id: string }, signal: AbortSignal) {
     const { runs } = await find(id, signal)
-    return countSpending(runs, PROJECTS, FILES, signal)
+    return countSpending(runs, await claudeProjects(), FILES, signal)
   }
   orca.panels.handle('task.read', (input, { signal }) => taskRead(input, signal))
   orca.panels.handle('task.usage', (input, { signal }) => taskUsage(input, signal))
@@ -414,7 +446,7 @@ export function activateAll(
     // 0.9.39 흐름 보기 상세의 「대시보드」 단추. 패널의 task.open과 같다
     'task.open': (input) => taskOpen(idOf(input).id),
     // 0.9.30 조직도가 읽는 직원 자료. 열린 항목은 board.read로 따로 읽는다
-    'org.chart': (_input, signal) => readChart(runOrca, Date.now(), { here: systemComputerName, remote: remoteUsage }, signal),
+    'org.chart': (_input, signal) => readChart(runOrca, Date.now(), { here: systemComputerName, remote: remoteUsage, options: options.read, isChief }, signal),
     // 0.9.0 대시보드 오른쪽 위 이름·버전과 업데이트 상태
     'app.info': () => updater.info(),
     'update.check': () => updater.check(true)

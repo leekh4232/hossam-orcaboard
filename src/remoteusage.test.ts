@@ -70,7 +70,7 @@ test('원격에서 온 이상한 값은 그 줄을 버린다', () => {
   assert.equal(lastUsage(lines)?.at, NOW)
 })
 
-function publisher(reports: UsageReport[], own: string[] = []) {
+function publisher(reports: UsageReport[], own: string[] = [], share = () => true) {
   let now = NOW
   const logged: string[] = []
   let i = 0
@@ -78,7 +78,8 @@ function publisher(reports: UsageReport[], own: string[] = []) {
     read: async () => reports[Math.min(i++, reports.length - 1)],
     ownLines: async () => [...own, ...logged],
     log: (line) => void logged.push(line),
-    now: () => now
+    now: () => now,
+    share: async () => share()
   })
   return { pub, logged, advance: (ms: number) => void (now += ms) }
 }
@@ -271,4 +272,27 @@ test('기억해 둔 메일을 읽지 못하면 덮어쓰지 않는다', async ()
   })
   assert.equal((await read())[0].state, 'ok')
   assert.equal(writes, 0)
+})
+
+test('0.9.55 공유를 끄면 계정 정보를 남기지 않고, 전에 남긴 것이 있으면 빈 줄 하나로 가린다', async () => {
+  const report: UsageReport = { failed: false, ais: [claude(10)] }
+  // 처음부터 꺼져 있으면 아무 줄도 남기지 않는다
+  const off = publisher([report], [], () => false)
+  await off.pub.publish(true)
+  assert.deepEqual(off.logged, [])
+  let on = true
+  const { pub, logged, advance } = publisher([report], [], () => on)
+  await pub.publish(true)
+  assert.equal(lastUsage(logged.map((line) => ({ line })))?.ais.length, 1)
+  on = false
+  for (let i = 0; i < 3; i++) {
+    advance(USAGE_BEAT_MS)
+    await pub.publish(true)
+  }
+  assert.equal(logged.length, 2)
+  assert.deepEqual(lastUsage(logged.map((line) => ({ line })))?.ais, [])
+  assert.ok(!logged[1].includes('@'))
+  on = true
+  await pub.publish(true)
+  assert.equal(lastUsage(logged.map((line) => ({ line })))?.ais.length, 1)
 })
