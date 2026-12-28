@@ -316,6 +316,20 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - 다른 컴퓨터의 플러그인 key(`src/pluginkey.ts`): 설치 방법이 다르면 key의 앞부분이 달라, `orca plugin list --environment <서버>`에서 `*.hossam-orcaboard`를 찾아 그 key로 기록을 읽음. 10분 동안 기억하고, 읽지 못하면 자기 key를 씀
 - 연결된 컴퓨터의 이름은 Orca에 등록한 이름 그대로 보임. 0.9.54까지 `windows`·`mac`을 「윈도우」·「맥」으로 바꿔 저장한 봇 필터와 부탁할 봇은 `panel/format.js`의 `OLD_NAMES`로 이어 읽음
 
+## 화면 언어(0.9.56)
+
+- 코드에는 한국어 원문을 `` tr`봇 ${n}개` ``로 쓰고, 영어는 `panel/en.js`의 `EN` 한 곳에 모음. 열쇠는 값 자리를 `{0}`, `{1}`로 바꾼 원문이라 따로 이름을 짓지 않음. 영어가 없으면 원문이 그대로 나옴. 바깥 번역 라이브러리는 쓰지 않음
+- `panel/i18n.js`: 패널·대시보드·worker가 함께 씀
+  - `tr`: 코드에 적은 글. 영어의 `{0|bot|bots}`는 값이 1이면 앞의 말
+  - `say(글, 뜻)`: 자료에 든 한국어 이름(역할, 상태)을 보일 때. 자리에 따라 영어가 다르면 열쇠를 `취소|상태`처럼 둠
+  - `words`: worker의 상수표를 읽을 때마다 지금 언어로 옮김. `limitName`: 사용량 기간 이름. `locale`: 날짜와 숫자
+  - `translatePage`: HTML에 적힌 글. 패널은 `panel/boot.js`, 대시보드는 `timeline/api.js`가 부름
+- 글을 더할 때: 원문을 `tr`로 감싸고 `panel/en.js`에 같은 열쇠로 영어를 더함. 빠지거나 값 자리가 어긋나거나 쓰이지 않는 번역은 `src/language.test.ts`가 찾음. 업무 보고 도구는 플러그인 없이 돌아야 해서 `work-report/en.mjs`에 따로 둠
+- 언어를 정하는 곳은 `src/language.ts`. 설정 `language`가 `auto`면 Orca의 언어(패널이 `lang.read`로 알려 준 `orca.locale`, 저장소 `orcaLocale`)와 운영체제 언어 가운데 하나라도 한국어면 한국어, 아니면 영어. 정한 값은 저장소 `lang`(패널이 바로 읽음)과 자료 폴더의 `language` 파일(`src/orgctl.mjs`가 읽음)에 둠. 새 설치에서 패널을 처음 열 때 worker가 운영체제 언어로 먼저 정해 두었으면, Orca 언어를 반영한 결과는 다음에 열 때 나옴
+- 전부터 쓰던 설치: 저장된 `options`에 `language`가 없으면 한국어. `options`도 없으면 `update.ran`이 0.9.56보다 옛것일 때 한국어
+- 언어와 관계없이 한국어로 두는 것: SOUL.md의 구간 표시·안내 주석·구간 제목, 컴퓨터끼리 주고받는 줄의 값(역할, 사용량 기간 이름), 저장한 값, 옛 이름을 알아보는 문자열, `orca.log` 기록. 두 언어의 컴퓨터가 서로 읽어야 해서임
+- 매니페스트의 이름·설명·설정 이름은 한국어 그대로임. Orca 1.4.324의 타입과 `orca plugin validate`에 언어별 글을 두는 자리가 없고, `languagePacks`는 Orca 화면 자체를 옮기는 꾸러미임
+
 ## 구조
 
 - `src/cli.ts`: Orca 안의 CLI를 실행하고, 항목 카드를 열 때 Orca 주소를 엶. 항목을 읽는 플러그인 API가 없어서임. 실행 방법은 `orcaCommand` 하나에서 정하고 `src/office/cli.ts`와 `src/update.ts`도 이것을 씀(0.9.38). worker가 Electron의 Node로 돌면 `<실행 파일> <CLI index.js> <명령>`, Orca 1.4.317에서 확인한 Bun 실행 파일(`orca-runtime`)로 돌면 `<실행 파일> --orca-internal-child cli <명령>`으로 부름. 윈도우에서 Electron의 Node로 돌 때는 `Orca.exe`를 Node로 켜는 데 명령마다 몇 초가 걸려, `orca.cmd`가 부르는 `resources\bin\orca.exe`가 있으면 그것을 씀(0.9.47, Orca 1.4.322에서 확인). 0.9.37까지는 앞의 방법만 써서 Bun 쪽이 `index.js` 경로를 명령 이름으로 읽고 `Unknown command`로 실패했음
@@ -342,7 +356,7 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - `src/usage.ts`: `account list`에서 AI마다 사용량 숫자와 그 숫자를 읽은 계정의 이메일(`accountOf`: `readingAccount` → `activeAccountIdsByRuntime.host`·`activeAccountId` → 시스템 기본 계정 순)을 고름. 이메일은 화면으로만 보내고 기록·백업·`org.json`에 저장하지 않음. 계정 id는 보내지 않음. 작업 목록과 따로 읽어 느리거나 실패해도 목록을 막지 않음
 - `src/workreport.ts`: 0.9.53 업무 보고 요청(`report.ask`). 보낼 글(`workReportText`)과 같은 요청을 3분(`REPORT_GAP_MS`) 동안 막는 일을 맡음. 막는 기록은 worker 메모리에만 두고, 확실히 보내지 못했으면 풀며 갔는지 모르면(`SentUnknown`) 그대로 둠. 보내기는 `src/accounts.ts`의 `sendToHome`(계정 부탁과 같은 길)을 씀. 총괄 팀장은 패널이 `org.read`의 `role`로 찾고, 한 명이 아니면 받을 봇을 고르게 함(0.9.55). 0.9.54부터 글에는 봇의 컴퓨터에서 통하는 내장 문서의 위치(`~`, `%USERPROFILE%`)와, 없을 때 읽을 같은 버전 태그의 raw 주소만 적음. 그래서 태그 없이 버전만 올린 채 쓰면 raw 주소가 열리지 않음
 - `src/workreportfiles.ts`: 0.9.54 저장소의 `work-report/`를 켤 때 `~/.orca/hossam-orcaboard/work-report/`에 둠. 설치 폴더는 판마다 달라 봇이 알 수 없어서임. 버전 번호가 아니라 내용을 견줘 없거나 다른 파일만 `replaceFile`로 바꾸므로 반쪽이거나 고친 파일도 돌아옴. 폴더나 파일이 심볼릭 링크면 쓰지 않고 로그에 남김. 실행 파일은 `orcaboard-org`와 같은 방식(`shLauncher`·`cmdLauncher`)이라 Orca에 든 실행 파일로 돎
-- `work-report/`: 0.9.54 봇이 읽는 방법(`guide.md`), 자료를 모으고 보고서를 만드는 도구(`report.mjs`), 틀(`template.html`). 플러그인 없이도 `node report.mjs`로 돌아야 해서 `src/`의 코드를 가져다 쓰지 않음. 사용량 읽기를 바꾸면 `src/usage.ts`와 함께 봄. 봇이 만든 보고서는 이 폴더가 아니라 운영체제의 임시 폴더에 생김
+- `work-report/`: 0.9.54 봇이 읽는 방법(`guide.md`, 영어는 `guide.en.md`), 자료를 모으고 보고서를 만드는 도구(`report.mjs`), 도구와 틀의 영어 글(`en.mjs`), 틀(`template.html`). 영어 보고서는 `collect --lang en`으로 모으고, `build`와 `show`는 자료에 적힌 언어를 따름. 플러그인 없이도 `node report.mjs`로 돌아야 해서 `src/`의 코드를 가져다 쓰지 않음. 사용량 읽기를 바꾸면 `src/usage.ts`와 함께 봄. 봇이 만든 보고서는 이 폴더가 아니라 운영체제의 임시 폴더에 생김
 - `src/reply.ts`: 0.9.9 답글 보내기(`sendReply`, `replyHead`)
 - `src/stop.ts`: 0.9.11 작업 종료(`stopTask`, `stopText`, `closeCommand`, `applyStopAsked`), 0.9.12 대화 작업 종료(`chatWorkers`)
 - `src/represent.ts`: 0.9.9 대표 카드 묶기(`planGroups`, `applyGroups`, `createHandoffReader`)
