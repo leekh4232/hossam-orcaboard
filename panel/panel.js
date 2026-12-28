@@ -6,12 +6,14 @@ import {
   AVATAR_EVERY_MS,
   canStop,
   cardPress,
+  chatGroups,
   choices,
   clock,
   colorOf,
   duration,
   etaText,
   filterBoard,
+  groupSummary,
   mailMark,
   memberSummary,
   nowText,
@@ -45,6 +47,7 @@ import { say, tr } from './i18n.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
 /** @typedef {import('../src/protocol').WorkingChat} WorkingChat */
+/** @typedef {import('./format.js').ChatGroup} ChatGroup */
 /** @typedef {import('../src/protocol').Labels} Labels */
 /** @typedef {import('../src/protocol').Board} Board */
 /** @typedef {import('../src/protocol').UsageReport} UsageReport */
@@ -53,6 +56,8 @@ import { say, tr } from './i18n.js'
 /** @typedef {import('../src/protocol').CardWorker} CardWorker */
 
 const STATUS = { planned: tr`시작 전`, in_progress: tr`진행 중`, waiting: tr`기다리는 중`, needs_you: tr`내 답을 기다림` }
+/** 워커를 맡긴 봇 대화의 상태 */
+const CHAT_STATE = { working: tr`작업 중`, check: tr`확인 필요`, idle: tr`쉬는 중`, closed: tr`열려 있지 않음`, unknown: tr`상태 확인 불가` }
 const WEEKDAYS = [tr`일`, tr`월`, tr`화`, tr`수`, tr`목`, tr`금`, tr`토`]
 const VIEW = 'view'
 const UNMARKED = tr`답이 오지 않아 표시됐는지 확인하지 못했습니다. 새로고침한 뒤 확인해 주세요.`
@@ -119,7 +124,7 @@ const openedText = (id, action) =>
 let opening = null
 /** 워커 줄을 펼친 작업. 새로 읽어 다시 그려도 펼친 채로 둔다 @type {Set<string>} */
 const workersOpen = new Set()
-/** 「이 일을 기다리는 작업」 줄을 접은 작업. 기본은 펼침이고, 다시 그려도 접은 채로 둔다 @type {Set<string>} */
+/** 「이 일을 기다리는 작업」 줄을 접은 작업과 「맡긴 워커」 줄을 접은 대화. 기본은 펼침이고, 다시 그려도 접은 채로 둔다 @type {Set<string>} */
 const waitersClosed = new Set()
 /** 대표 카드의 「이 지시의 실행」 줄을 접은 작업. 기본은 펼침 @type {Set<string>} */
 const membersClosed = new Set()
@@ -208,6 +213,7 @@ async function loadAvatars(data) {
     ...data.open.flatMap((task) => [task, ...task.members.map((member) => member.task)]),
     ...data.waitingChats,
     ...data.workingChats,
+    ...(data.parentChats ?? []),
     ...data.done,
     ...(data.doneWorkers ?? [])
   ].map(({ labels }) => labels.botId)
@@ -895,10 +901,10 @@ function redraw(list, children) {
 
 /**
  * @param {OpenTask[]} tasks 이 구역에 따로 놓일 작업 @param {WaitingChat[]} chats @param {number} now
- * @param {ReturnType<typeof waitTree>} tree
+ * @param {ReturnType<typeof waitTree>} tree @param {Map<string, ChatGroup>} groups
  */
-function drawAskingList(tasks, chats, now, tree) {
-  const cards = [...chats.map(drawWaitingChat), ...tasks.flatMap((task) => drawBranch(task, now, tree, 0))]
+function drawAskingList(tasks, chats, now, tree, groups) {
+  const cards = [...chats.flatMap((chat) => drawGroup(drawWaitingChat(chat), groups.get(chat.id), now)), ...tasks.flatMap((task) => drawBranch(task, now, tree, 0))]
   redraw(askingList, [
     ...(cards.length ? [el('div', 'rest-head', el('h2', '', tr`내 답을 기다리는 일`), foldAllButton('fold-all:asking', cards))] : []),
     ...cards
@@ -923,9 +929,23 @@ function drawBranch(task, now, tree, depth) {
  * @param {OpenTask} task @param {OpenTask[]} children @param {number} now @param {ReturnType<typeof waitTree>} tree @param {number} depth
  */
 function drawWaiters(task, children, now, tree, depth) {
-  const { id } = task
+  const label = tr`이 일을 기다리는 작업 ${tree.count.get(task.id) ?? children.length}`
+  return drawTree(task.id, label, [], () => children.map((child) => drawBranch(child, now, tree, depth + 1)), depth >= 2)
+}
+
+/**
+ * 카드 아래의 접는 줄과, 연결선으로 이은 아래 카드들. 접은 것은 waitersClosed에 남긴다
+ * @param {string} id @param {string} label @param {{ label: string, tone: string, count: number }[]} states 줄에 적을 상태별 수 @param {() => HTMLElement[][]} branches 펼쳤을 때 그릴 가지마다의 카드 @param {boolean} [flat] 더 들여 쓰지 않음
+ */
+function drawTree(id, label, states, branches, flat = false) {
   const expanded = !waitersClosed.has(id)
-  const toggle = el('button', 'waiters-toggle', el('span', 'chev'), el('strong', '', tr`이 일을 기다리는 작업 ${tree.count.get(id) ?? children.length}`))
+  const toggle = el(
+    'button',
+    states.length ? 'waiters-toggle members-toggle' : 'waiters-toggle',
+    el('span', 'chev'),
+    el('strong', '', label),
+    ...states.map(({ label, tone, count }) => el('span', `state ${tone}`, dot(tone), `${label} ${count}`))
+  )
   toggle.setAttribute('type', 'button')
   toggle.setAttribute('aria-expanded', String(expanded))
   toggle.dataset.task = id
@@ -935,10 +955,29 @@ function drawWaiters(task, children, now, tree, depth) {
     else waitersClosed.delete(id)
     draw()
   })
-  const list = expanded
-    ? el('ul', depth >= 2 ? 'tree flat' : 'tree', ...children.map((child) => el('li', '', ...drawBranch(child, now, tree, depth + 1))))
-    : null
+  const list = expanded ? el('ul', flat ? 'tree flat' : 'tree', ...branches().map((cards) => el('li', '', ...cards))) : null
   return el('div', expanded ? 'waiters open' : 'waiters', toggle, list)
+}
+
+/** 대화 카드와, 그 대화가 맡긴 워커 카드들. 워커가 없으면 카드만 @param {HTMLElement} card @param {ChatGroup | undefined} group @param {number} now */
+function drawGroup(card, group, now) {
+  if (!group) return [card]
+  const { total, states } = groupSummary(group)
+  return [card, drawTree(group.chat.id, tr`맡긴 워커 ${total}`, states, () => group.workers.map((worker) => [drawWorkingChat(worker, now)]))]
+}
+
+/** 워커를 맡긴 봇 대화의 카드. 대화가 쉬어도 워커가 일하는 동안 보인다 @param {import('../src/protocol').ParentChat} chat @param {number} now */
+function drawParentChat(chat, now) {
+  const working = chat.state === 'working'
+  return taskBox(
+    chat,
+    chat.title,
+    chat.answerAt,
+    'task',
+    [opening?.id === chat.id ? el('span', '', tr`여는 중`) : null, working ? spinner() : null],
+    el('ul', 'facts', fact(tr`봇 대화`, CHAT_STATE[chat.state], chat.state === 'check' ? 'warn' : '')),
+    working ? drawAi(chat.ai, now) : null
+  )
 }
 
 /** @param {OpenTask} task @param {number} now */
@@ -1160,7 +1199,8 @@ function drawWorkingChat(chat, now) {
           'facts',
           fact('', tr`워커 작업`),
           fact('', looseWorkerText(worker, now)),
-          worker.chatBusy ? fact('', tr`봇 대화도 작업 중`) : null,
+          // 묶인 워커는 부모 카드가 대화의 상태를 적는다
+          worker.chatBusy && !chat.parent ? fact('', tr`봇 대화도 작업 중`) : null,
           chat.replyBlocked ? fact('', tr`맡긴 봇 확인 불가`) : null
         )
       : el('ul', 'facts', fact('', tr`대화 작업`)),
@@ -1260,17 +1300,18 @@ function draw(force = false) {
   // 먼저 끝나야 하는 작업 아래에 놓인 작업은 자기 구역에 다시 그리지 않는다.
   const tree = waitTree(shown.open)
   const placed = new Set(tree.roots.map(({ id }) => id))
-  drawAskingList(asking.filter(({ id }) => placed.has(id)), shown.waitingChats, now, tree)
+  const { groups, rest: loose } = chatGroups(marked, shown)
+  drawAskingList(asking.filter(({ id }) => placed.has(id)), shown.waitingChats, now, tree, groups)
   const restCards = [
     ...rest.filter(({ id }) => placed.has(id)).flatMap((task) => drawBranch(task, now, tree, 0)),
-    ...workingChats.map((chat) => drawWorkingChat(chat, now))
+    ...loose.flatMap((row) => ('all' in row ? drawGroup(drawParentChat(row.chat, now), row, now) : [drawWorkingChat(row, now)]))
   ]
   redraw(get('rest', HTMLElement), [
     el('div', 'rest-head', el('h2', '', tr`남은 작업`), reportButton(), flowButton(), foldAllButton('fold-all:rest', restCards)),
     ...(opened?.id === FLOW || opened?.id === REPORT ? [/** @type {HTMLElement} */ (drawOpened(opened.id))] : []),
     ...(reportPick ? [/** @type {HTMLElement} */ (drawReportPick())] : []),
     ...restCards,
-    ...(rest.length || workingChats.length ? [] : [el('p', 'muted', tr`남은 작업이 없습니다`)])
+    ...(rest.length || workingChats.length || restCards.length ? [] : [el('p', 'muted', tr`남은 작업이 없습니다`)])
   ])
   // 0.9.55 단계를 적은 작업이 하나도 없으면 적는 형식을 알린다
   get('format-help', HTMLElement).hidden = [...board.open, ...board.done].some((task) => 'steps' in task && Array.isArray(task.steps) && task.steps.length > 0)

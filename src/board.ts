@@ -1,7 +1,7 @@
 // 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 봇의 대화를 여는 openChat만 예외다.
 import type { RunOrca } from './cli'
 import type { Replying } from './reply'
-import type { Ai, AnswerAt, Board, CardWorker, DoneTask, DoneWorker, Labels, OpenTask, Runner, WaitingChat, WorkingChat } from './protocol'
+import type { Ai, AnswerAt, Board, CardWorker, DoneTask, DoneWorker, Labels, OpenTask, ParentChat, Runner, WaitingChat, WorkingChat } from './protocol'
 import { createWorkerReader, type DispatchLink, type Owners, type WorkerRun } from './detail'
 import { applyGroups, createHandoffReader, mentionedMessages, planGroups, type LinkItem, type Plan } from './represent'
 import { estimate, firstLine, minutesIn, parseSteps, WORKING, type ItemEvent } from './steps'
@@ -119,6 +119,9 @@ type Agents = {
 }
 
 type Chat = { id: string; title: string | null; lastAsked?: string | null; home?: boolean }
+
+/** agent list의 대화 상태 → 부모 카드의 상태 */
+const CHAT_STATES: Record<string, ParentChat['state']> = { working: 'working', blocked: 'check', waiting: 'check', done: 'idle' }
 
 /** 연결된 컴퓨터의 화면 이름. 0.9.55부터 Orca에 적은 이름 그대로다(그전에는 windows와 mac을 「윈도우」와 「맥」으로 바꿨다) */
 export const computerName = (server: string) => server
@@ -482,7 +485,11 @@ export function createBoardReader(
 
   // 워커를 맡긴 대화와 그 대화의 봇도 바뀌지 않는다. 찾은 것만 남긴다
   const originOf = new Map<string, NonNullable<Awaited<ReturnType<typeof readOrigin>>>>()
-  const botOfChat = new Map<string, string>()
+  // 대화 목록(bot chats)을 읽을 때마다 제목과 마지막 요청을 새로 적는다. 열쇠는 소문자 대화 id
+  const chatOf = new Map<string, { botId: string; chat: Chat }>()
+  const keepChats = (botId: string, chats: Chat[]) => {
+    for (const chat of chats) chatOf.set(chat.id.toLowerCase(), { botId, chat })
+  }
 
   // 잘 끝난 워커도 바뀌지 않는다. 항목에 이어진 워커는 card가 null이다
   const endedOf = new Map<string, { closedAt: number; card: DoneWorker | null; task: LooseTask | null }>()
@@ -594,16 +601,16 @@ export function createBoardReader(
   async function readChats(bots: Bot[], computer: string | null, signal?: AbortSignal) {
     const server = bots[0].server
     const on = server ? ['--environment', server.on] : []
-    const found: { bot: Bot; chat: Chat; working: boolean; agent: string | null }[] = []
+    const found: { bot: Bot; chat: Chat; working: boolean }[] = []
     // 대화마다의 상태. 대화형 워커의 상태도 여기 있다
     const states = new Map<string, string>()
+    const agentOf = new Map<string, string | null>()
     let complete = true
     try {
       const { agents, truncated } = (await runOrca(['agent', 'list', ...on], signal)) as Agents
       complete = !truncated
       // blocked와 waiting은 모두 사람이 필요하다는 뜻이다. 어느 쪽인지는 에이전트마다 다르다.
       const working = new Map<string, boolean>()
-      const agentOf = new Map<string, string | null>()
       for (const { kind, state, orcaSessionId, agent } of agents) {
         if (kind !== 'chat' || !orcaSessionId) continue
         states.set(orcaSessionId, state)
@@ -622,10 +629,11 @@ export function createBoardReader(
         lists.forEach((list, at) => {
           if (list.status === 'rejected') complete = false
           else {
+            keepChats(bots[at].id, list.value.chats)
             for (const chat of list.value.chats) {
               const busy = working.get(chat.id)
               if (busy !== undefined) {
-                found.push({ bot: bots[at], chat, working: busy, agent: agentOf.get(chat.id) ?? null })
+                found.push({ bot: bots[at], chat, working: busy })
               }
             }
           }
@@ -634,7 +642,7 @@ export function createBoardReader(
     } catch {
       complete = false
     }
-    return { computer, found, states, complete }
+    return { computer, found, states, agentOf, complete }
   }
 
   return async function readBoard(now: number, signal?: AbortSignal, firstDay?: 'mon' | 'sun'): Promise<Board> {
@@ -784,11 +792,11 @@ export function createBoardReader(
 
     /** 워커를 맡긴 대화들의 봇을 익힌다. 봇의 대화가 아니거나 읽지 못한 것은 모르는 채로 둔다 */
     async function learnBots(chatIds: string[], bots: Bot[], on: string[]) {
-      if (chatIds.every((id) => botOfChat.has(id))) return
+      if (chatIds.every((id) => chatOf.has(id))) return
       await Promise.allSettled(
         bots.map(async (bot) => {
           const { chats } = (await runOrca(['bot', 'chats', '--bot', bot.id, ...on], signal)) as { chats: Chat[] }
-          for (const { id } of chats) botOfChat.set(id.toLowerCase(), bot.id)
+          keepChats(bot.id, chats)
         })
       )
     }
@@ -806,7 +814,7 @@ export function createBoardReader(
     /** 항목 없는 워커를 맡긴 봇과 대화, 카드의 라벨 */
     function ownerOf({ dispatchId, workspace }: LiveWorker, computer: string | null, bots: Bot[], repos: Repo[] | null) {
       const chatId = originOf.get(dispatchId)?.chatId ?? null
-      const bot = chatId === null ? undefined : bots.find(({ id }) => id === botOfChat.get(chatId))
+      const bot = chatId === null ? undefined : bots.find(({ id }) => id === chatOf.get(chatId)?.botId)
       const project = repos && projectAt(workspace, repos)
       const labels: Labels = {
         bot: botLabel(bot?.name ?? tr`봇 모름`, computer),
@@ -1056,6 +1064,7 @@ export function createBoardReader(
     }
     const waitingChats: WaitingChat[] = []
     const workingChats: WorkingChat[] = []
+    const parentChats: ParentChat[] = []
     const chatsUnread: string[] = []
     const workersUnread: string[] = []
     const linked = new Set([...tasks.values()].flatMap(({ item }) => workingDispatches(item)))
@@ -1083,7 +1092,24 @@ export function createBoardReader(
       loose.delete(task.id)
       loose.set(task.id, task)
     }
-    for (const { computer, found, complete, cards, ended } of seen) {
+    for (const { computer, found, states, agentOf, complete, cards, ended } of seen) {
+      /** 대화 카드의 값. 누르면 열 대화와 답글·종료의 대상, 대시보드가 읽을 것도 남긴다 */
+      const placeChat = (bot: Bot, chat: Chat, chatWork: boolean) => {
+        const id = `chat:${chat.id}`
+        if (!computer) talkable.set(id, { botId: bot.id, chatId: chat.id })
+        // 0.9.12 일하는 대화 작업 카드만 「완료로 종료」·「취소로 종료」를 받는다
+        replyable.set(id, { number: null, botId: bot.id, chatId: chat.id, computer, on: bot.server?.on ?? null, ...(chatWork ? { chatWork: true } : {}) })
+        const labels = { bot: botLabel(bot.name, computer), botId: bot.id, projects: [] }
+        const answerAt: AnswerAt = computer ? { kind: 'computer', name: computer } : { kind: 'chat' }
+        // 대화는 Orca가 AI 이름만 알려 준다. 모델과 추론 강도는 모른다.
+        const agent = agentOf.get(chat.id)
+        const ai: Ai = { computer, runners: agent ? [{ agent, model: null, effort: null, configured: false }] : [], unread: false }
+        const title = chatWorkTitle(chat)
+        remember({ id, title, labels, ai, on: bot.server ? ['--environment', bot.server.on] : [], botId: bot.id, chatId: chat.id })
+        return { id, title, labels, answerAt, ai }
+      }
+      // 항목으로 보이는 일을 대화로 한 번 더 세지 않는다
+      const itemed = (bot: Bot, chat: Chat) => busyChats.has(chat.id) || busyBots.has(bot.id)
       for (const { card, task } of ended?.cards ?? []) {
         if (doneWorkers.has(card.id)) continue
         doneWorkers.set(card.id, card)
@@ -1092,11 +1118,27 @@ export function createBoardReader(
       // 워커 목록부터 읽지 못한 컴퓨터는 workersUnread가 알린다
       if (cards && ended && !ended.complete) doneWorkersUnread.push(computer ?? tr`이 컴퓨터`)
       if (!cards) workersUnread.push(computer ?? tr`이 컴퓨터`)
-      // 워커 카드가 있는 대화는 같은 일을 대화 작업으로 한 번 더 세지 않는다. 대화도 일하는 중이면 워커 카드에 적는다
+      // 워커 카드가 있는 대화는 같은 일을 대화 작업으로 한 번 더 세지 않고, 워커 카드를 묶는 부모로만 둔다
       const shownChats = new Set<string>()
       for (const { card, from } of cards ?? []) {
-        if (from) shownChats.add(from.chatId)
-        if (workerCards.has(card.id)) continue
+        if (from) {
+          const { chat } = chatOf.get(from.chatId)!
+          card.parent = `chat:${chat.id}`
+          if (!shownChats.has(from.chatId)) {
+            shownChats.add(from.chatId)
+            const bot = computers.get(computer)!.find(({ id }) => id === from.botId)!
+            const listed = states.get(chat.id)
+            const state = listed ? (CHAT_STATES[listed] ?? 'unknown') : complete ? 'closed' : 'unknown'
+            const chatWork = state === 'working' && !itemed(bot, chat)
+            parentChats.push({ ...placeChat(bot, chat, chatWork), state, chatWork })
+          }
+        }
+        const shown = workerCards.get(card.id)
+        if (shown) {
+          // 맡긴 대화는 맡긴 쪽 컴퓨터의 기록에만 있다
+          if (card.parent) shown.parent ??= card.parent
+          continue
+        }
         workerCards.set(card.id, card)
         const on = computers.get(computer)![0].server?.on ?? null
         const { id, title, labels, ai } = card
@@ -1108,21 +1150,11 @@ export function createBoardReader(
       if (!complete && !(computer && offline.has(computer))) {
         chatsUnread.push(computer ?? tr`이 컴퓨터`)
       }
-      for (const { bot, chat, working, agent } of found) {
-        // 항목으로 보이는 일을 대화로 한 번 더 세지 않는다.
-        if (working && (busyChats.has(chat.id) || busyBots.has(bot.id) || shownChats.has(chat.id.toLowerCase()))) continue
-        const id = `chat:${chat.id}`
-        if (!computer) talkable.set(id, { botId: bot.id, chatId: chat.id })
-        // 0.9.12 일하는 대화 작업 카드만 「완료로 종료」·「취소로 종료」를 받는다
-        replyable.set(id, { number: null, botId: bot.id, chatId: chat.id, computer, on: bot.server?.on ?? null, ...(working ? { chatWork: true } : {}) })
-        const labels = { bot: botLabel(bot.name, computer), botId: bot.id, projects: [] }
-        const answerAt: AnswerAt = computer ? { kind: 'computer', name: computer } : { kind: 'chat' }
-        // 대화는 Orca가 AI 이름만 알려 준다. 모델과 추론 강도는 모른다.
-        const runners = agent ? [{ agent, model: null, effort: null, configured: false }] : []
-        const ai = { computer, runners, unread: false }
-        remember({ id, title: chatWorkTitle(chat), labels, ai, on: bot.server ? ['--environment', bot.server.on] : [], botId: bot.id, chatId: chat.id })
-        if (working) workingChats.push({ id, title: chatWorkTitle(chat), labels, answerAt, ai })
-        else waitingChats.push({ id, title: chat.title, labels, answerAt })
+      for (const { bot, chat, working } of found) {
+        if (working && (itemed(bot, chat) || shownChats.has(chat.id.toLowerCase()))) continue
+        const placed = placeChat(bot, chat, working)
+        if (working) workingChats.push(placed)
+        else waitingChats.push({ id: placed.id, title: chat.title, labels: placed.labels, answerAt: placed.answerAt })
       }
     }
     for (const id of loose.keys()) {
@@ -1159,6 +1191,7 @@ export function createBoardReader(
       open: [...open.values()],
       waitingChats,
       workingChats: [...workerCards.values(), ...workingChats],
+      parentChats,
       chatsUnread,
       workersUnread,
       done: [...done.values()].sort((a, b) => b.closedAt - a.closedAt),

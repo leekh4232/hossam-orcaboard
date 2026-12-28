@@ -226,6 +226,11 @@ test('「종료 요청함」은 아직 일하는 대화 작업 카드에도 입�
   const out = applyStopAsked(board, asked)
   assert.equal(out.workingChats[0].stopAsked, 'canceled')
   assert.equal(out.workingChats[1].stopAsked, undefined)
+  // 워커를 묶는 부모로만 보이는 대화도 일하는 동안 표시가 남는다
+  const kept = new Map([['chat:p', 'done' as const], ['chat:q', 'done' as const]])
+  const parents = [{ id: 'chat:p', chatWork: true }, { id: 'chat:q', chatWork: false }] as unknown as Board['parentChats']
+  assert.deepEqual(applyStopAsked({ ...board, workingChats: [], parentChats: parents }, kept).parentChats?.map((one) => one.stopAsked), ['done', undefined])
+  assert.deepEqual([...kept.keys()], ['chat:p'])
   assert.deepEqual([...asked.keys()], ['chat:a'])
 })
 

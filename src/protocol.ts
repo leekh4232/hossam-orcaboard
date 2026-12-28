@@ -153,6 +153,19 @@ export type WorkingChat = {
   worker?: LooseWorker
   /** 답글과 종료를 할 수 없는 까닭(맡긴 봇을 모름). 할 수 있으면 null이거나 없음 */
   replyBlocked?: string | null
+  /** 이 워커를 맡긴 봇 대화(Board.parentChats의 id). 맡긴 대화를 모르거나 봇의 대화가 아니면 없음 */
+  parent?: string
+}
+
+/**
+ * 항목 없이 도는 워커를 맡긴 봇 대화. 워커 카드를 묶는 부모 자리로만 보이고 어느 수에도 넣지 않는다(일은 workingChats의 워커로 센다).
+ * 확인이 필요한 대화면 waitingChats에도 있고, 수는 거기서만 센다
+ */
+export type ParentChat = Pick<WorkingChat, 'id' | 'title' | 'labels' | 'answerAt' | 'ai' | 'stopAsked'> & {
+  /** closed는 대화가 열려 있지 않음(agent list에 없음), unknown은 읽지 못함 */
+  state: 'working' | 'check' | 'idle' | 'closed' | 'unknown'
+  /** 대화도 일하는 중이고 그 일이 진행 중 항목의 것이 아님. 종료 단추를 둔다 */
+  chatWork: boolean
 }
 
 export type LooseWorker = {
@@ -183,6 +196,8 @@ export type Board = {
   waitingChats: WaitingChat[]
   /** 진행 중 항목과 이어지지 않은, 일하는 봇의 대화와 항목 없이 도는 워커 */
   workingChats: WorkingChat[]
+  /** workingChats의 워커를 맡긴 봇 대화 */
+  parentChats?: ParentChat[]
   /** 연결은 됐지만 기다리는 대화를 다 읽지 못한 컴퓨터 */
   chatsUnread: string[]
   /** 0.9.52 연결은 됐지만 일하는 워커를 읽지 못한 컴퓨터 */

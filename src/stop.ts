@@ -145,6 +145,13 @@ export function applyStopAsked(board: Board, asked: Map<string, StopKind>): Boar
     const kind = asked.get(chat.id)
     return kind ? { ...chat, stopAsked: kind } : chat
   })
+  // 부모로만 보이는 대화도 일하는 동안 표시를 남긴다
+  const parentChats = board.parentChats?.map((chat) => {
+    const kind = chat.chatWork ? asked.get(chat.id) : undefined
+    if (!kind) return chat
+    seen.add(chat.id)
+    return { ...chat, stopAsked: kind }
+  })
   if (!board.offline.length && !board.chatsUnread.length && !board.workersUnread?.length) for (const id of [...asked.keys()]) if (!seen.has(id)) asked.delete(id)
-  return { ...board, open, workingChats }
+  return { ...board, open, workingChats, ...(parentChats ? { parentChats } : {}) }
 }

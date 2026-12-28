@@ -14,6 +14,7 @@ import {
   answerText,
   askedText,
   cardPress,
+  chatGroups,
   choices,
   columnTitle,
   flowColumns,
@@ -24,6 +25,7 @@ import {
   duration,
   etaText,
   filterBoard,
+  groupSummary,
   NO_PROJECT,
   offlineText,
   OTHER_PROJECT,
@@ -601,4 +603,36 @@ test('0.9.55 저장해 둔 봇 필터의 옛 이름을 지금 이름으로 이�
   assert.equal(parseView({ bot: '비서(맥)' }).bot, '비서(mac)')
   assert.equal(parseView({ bot: '주인' }).bot, '사용자')
   assert.equal(parseView({ bot: '비서(내 맥)' }).bot, '비서(내 맥)')
+})
+
+test('워커를 맡긴 대화 아래로 묶되 수는 워커로만 세고, 필터에 가려진 것도 알린다', () => {
+  /** @param {string} id @param {string | null} state @param {string[]} projects @param {string} [parent] @returns {import('../src/protocol').WorkingChat} */
+  const loose = (id, state, projects, parent) => ({
+    id: `worker:${id}`, title: id, labels: { bot: '팀장', botId: 'b1', projects }, answerAt: { kind: 'chat' },
+    ai: { computer: null, runners: [], unread: false }, worker: { id, startedAt: NOW, state, chatBusy: false }, ...(parent ? { parent } : {})
+  })
+  /** @param {string} id @param {'idle' | 'check'} state @returns {import('../src/protocol').ParentChat} */
+  const parent = (id, state) => ({ id, title: id, labels: { bot: '팀장', botId: 'b1', projects: [] }, answerAt: { kind: 'chat' }, ai: { computer: null, runners: [], unread: false }, state, chatWork: false })
+  const board = {
+    ...mixed,
+    workingChats: [loose('1', 'working', ['a'], 'chat:x'), loose('lost', null, ['a']), loose('2', 'blocked', ['b'], 'chat:x'), loose('3', 'done', ['b'], 'chat:y')],
+    parentChats: [parent('chat:x', 'idle'), parent('chat:y', 'check')],
+    waitingChats: [{ id: 'chat:y', title: 'y', labels: { bot: '팀장', botId: 'b1', projects: [] }, answerAt: /** @type {const} */ ({ kind: 'chat' }) }]
+  }
+  /** @param {ReturnType<typeof chatGroups>['rest']} rows */
+  const names = (rows) => rows.map((row) => ('all' in row ? [row.chat.id, ...row.workers.map(({ id }) => id)] : row.id))
+  const all = chatGroups(board, filterBoard(board, ALL))
+  // 확인이 필요한 대화(chat:y)는 「내 답을 기다리는 일」의 카드 아래에 둔다
+  assert.deepEqual(names(all.rest), [['chat:x', 'worker:1', 'worker:2'], 'worker:lost'])
+  assert.deepEqual(all.groups.get('chat:y')?.workers.map(({ id }) => id), ['worker:3'])
+  assert.deepEqual(groupSummary(/** @type {import('./format.js').ChatGroup} */ (all.groups.get('chat:x'))).states.map(({ label, count }) => [label, count]), [['확인 필요', 1], ['작업 중', 1]])
+  // 부모는 어느 수에도 들어가지 않는다
+  assert.deepEqual(summary(board), summary({ ...board, parentChats: [] }))
+  assert.deepEqual(choices(board, ALL), choices({ ...board, parentChats: [] }, ALL))
+  // 워커만 필터에 맞아도 부모가 남고, 가려진 워커의 확인 필요도 센다
+  const shown = filterBoard(board, { ...ALL, project: 'a' })
+  const some = chatGroups(board, shown)
+  assert.deepEqual(names(some.rest), [['chat:x', 'worker:1'], 'worker:lost'])
+  assert.deepEqual(groupSummary(/** @type {import('./format.js').ChatGroup} */ (some.groups.get('chat:x'))).states.map(({ label, count }) => [label, count]), [['확인 필요', 1], ['작업 중', 1], ['필터에 가려짐', 1]])
+  assert.equal(summary(shown).workingChats.length, 2)
 })

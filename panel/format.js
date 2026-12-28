@@ -89,12 +89,16 @@ export function replyLead(task) {
 /** 살아 있지만 일하지 않는 워커인지. 도는 표시를 붙이지 않는다 @param {import('../src/protocol').LooseWorker | undefined} worker */
 export const isIdle = (worker) => Boolean(worker?.state && worker.state !== 'working')
 
+/** 항목 없이 도는 워커의 상태 이름과 색 이름. 상태를 모르면 살아 있는 워커라 「작업 중」이다 @param {string | null} state */
+const looseState = (state) =>
+  state === 'blocked' || state === 'waiting' ? { label: tr`확인 필요`, tone: 'bad' } : state === 'done' ? { label: tr`쉬는 중`, tone: 'off' } : { label: tr`작업 중`, tone: 'run' }
+
 /**
- * 워커 카드의 상태와 걸린 시간(0.9.52). 상태를 모르면 살아 있는 워커라 「작업 중」으로 적는다
+ * 워커 카드의 상태와 걸린 시간(0.9.52)
  * @param {import('../src/protocol').LooseWorker} worker @param {number} now
  */
 export function looseWorkerText({ state, startedAt }, now) {
-  const label = state === 'blocked' || state === 'waiting' ? tr`확인 필요` : state === 'done' ? tr`쉬는 중` : tr`작업 중`
+  const { label } = looseState(state)
   return startedAt === null ? label : tr`${label} · ${duration((now - startedAt) / MINUTE)}째`
 }
 
@@ -381,6 +385,47 @@ export function columnTitle(index, count) {
   return index === count - 1 ? tr`마지막` : tr`그다음`
 }
 
+/** @typedef {import('../src/protocol').WorkingChat} WorkingChat */
+/**
+ * 봇 대화와 그 대화가 맡긴 항목 없는 워커. all은 맡긴 워커 전부, workers는 그 가운데 필터에 맞아 카드를 그릴 것
+ * @typedef {{ chat: import('../src/protocol').ParentChat, all: WorkingChat[], workers: WorkingChat[] }} ChatGroup
+ */
+
+/**
+ * 항목 없는 워커를 맡긴 대화 아래에 묶는다. 맡긴 대화를 모르는 워커와 워커 없는 대화는 그대로 하나씩 둔다.
+ * 확인이 필요한 대화는 「내 답을 기다리는 일」의 카드 아래에 묶으므로 rest에서 뺀다. 수는 세지 않는다(summary가 센다)
+ * @param {Board} board 거르기 전 @param {Board} shown 거른 뒤
+ * @returns {{ groups: Map<string, ChatGroup>, rest: (WorkingChat | ChatGroup)[] }} groups의 열쇠는 대화 카드의 id
+ */
+export function chatGroups(board, shown) {
+  const groups = new Map(
+    (shown.parentChats ?? []).map((chat) => {
+      const mine = (/** @type {WorkingChat} */ { parent }) => parent === chat.id
+      return [chat.id, { chat, all: board.workingChats.filter(mine), workers: shown.workingChats.filter(mine) }]
+    })
+  )
+  // 묶음은 첫 워커의 자리에 두고, 워커가 모두 필터에 가려진 묶음은 맨 뒤에 둔다
+  const rows = new Set([...shown.workingChats.map((chat) => groups.get(chat.parent ?? '') ?? chat), ...groups.values()])
+  for (const { id } of shown.waitingChats) {
+    const group = groups.get(id)
+    if (group) rows.delete(group)
+  }
+  return { groups, rest: [...rows] }
+}
+
+/**
+ * 부모 대화 아래 접는 줄. 접혀 있거나 필터에 가려진 워커의 상태도 센다
+ * @param {ChatGroup} group @returns {{ total: number, states: { label: string, tone: string, count: number }[] }}
+ */
+export function groupSummary({ all, workers }) {
+  const states = ['waiting', 'working', 'done'].map((state) => {
+    const { label, tone } = looseState(state)
+    return { label, tone, count: all.filter(({ worker }) => looseState(worker?.state ?? null).label === label).length }
+  })
+  const rows = [...states, { label: tr`필터에 가려짐`, tone: 'off', count: all.length - workers.length }]
+  return { total: all.length, states: rows.filter(({ count }) => count) }
+}
+
 /** 일하는 워커와 일하는 봇(자기 대화나 맡긴 워커가 일함)의 수. 쉬는 워커는 세지 않고, 맡긴 봇을 모르면 봇 수에서 뺀다 @param {Board['workingChats']} chats */
 function busyCounts(chats) {
   const busy = chats.filter(({ worker }) => !isIdle(worker) || worker?.chatBusy)
@@ -487,11 +532,15 @@ export function filterBoard(board, view) {
   /** @param {{ labels: import('../src/protocol').Labels, members?: unknown }} task */
   const chosen = ({ labels, members }) =>
     matches(labels) || (Array.isArray(members) && members.some((/** @type {import('../src/protocol').Member} */ member) => matches(member.task.labels)))
+  const workingChats = board.workingChats.filter(chosen)
+  const parents = new Set(workingChats.map(({ parent }) => parent))
   return {
     ...board,
     open: board.open.filter(chosen),
     waitingChats: board.waitingChats.filter(chosen),
-    workingChats: board.workingChats.filter(chosen),
+    workingChats,
+    // 맡긴 워커만 맞아도 어느 대화의 일인지 보이게 부모를 남긴다
+    parentChats: (board.parentChats ?? []).filter((chat) => chosen(chat) || parents.has(chat.id)),
     done: board.done.filter(chosen),
     doneWorkers: (board.doneWorkers ?? []).filter(chosen)
   }

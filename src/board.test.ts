@@ -1164,7 +1164,8 @@ test('봇이 차례를 마쳐도 항목 없는 워커는 워커마다 보이고,
     answerAt: { kind: 'chat' },
     ai: { computer: null, runners: [{ agent: 'claude', model: 'm', effort: 'high', configured: false }], unread: false },
     worker: { id: 'k1', startedAt: NOW - 12 * MIN, state: 'working', chatBusy: false },
-    replyBlocked: null
+    replyBlocked: null,
+    parent: 'chat:c1'
   })
   const [, idle, lost, far] = board.workingChats
   assert.equal(idle.worker?.state, 'done')
@@ -1182,4 +1183,44 @@ test('워커 카드가 있는 대화는 일하는 중이어도 대화 작업으�
   assert.deepEqual(workingChats.map(({ id, worker }) => [id, worker?.chatBusy]), [['worker:k1', true]])
   const without = await looseOrca({}, {}, busy).read(NOW)
   assert.deepEqual(without.workingChats.map(({ id }) => id), ['chat:c1'])
+})
+
+test('항목 없는 워커는 맡긴 봇 대화 아래로 묶고, 모르는 대화와 봇이 아닌 대화는 묶지 않는다', async () => {
+  const here = {
+    k1: { chat: 'C1', session: 's1' },
+    k2: { chat: 'c1', session: 's2' },
+    lost: { chat: null, session: 's3' },
+    other: { chat: 'not-a-bot', session: 's4' }
+  }
+  const idle = looseOrca(here, { far: { chat: 'w1', session: 's5' } }, [agent('c1', 'done'), agent('s1', 'working')])
+  const board = await idle.read(NOW)
+  assert.deepEqual(board.workingChats.map(({ id, parent }) => [id, parent]), [
+    ['worker:k1', 'chat:c1'],
+    ['worker:k2', 'chat:c1'],
+    ['worker:lost', undefined],
+    ['worker:other', undefined],
+    ['worker:far', 'chat:w1']
+  ])
+  // 쉬는 대화도 부모로 한 번만 나오고, 열려 있지 않은 대화는 그렇게 적는다
+  assert.deepEqual(board.parentChats?.map(({ id, state, chatWork }) => [id, state, chatWork]), [
+    ['chat:c1', 'idle', false],
+    ['chat:w1', 'closed', false]
+  ])
+  // 대화 열기와 답글은 되고, 쉬는 대화에는 종료를 두지 않는다
+  assert.deepEqual(idle.talking.get('chat:c1'), { botId: 'b1', chatId: 'c1' })
+  assert.deepEqual(idle.replying.get('chat:c1'), { number: null, botId: 'b1', chatId: 'c1', computer: null, on: null })
+})
+
+test('부모 대화의 종료 단추는 대화도 일할 때만 두고, 진행 중 항목이 있는 대화에는 두지 않는다', async () => {
+  const busy = [agent('c1', 'working'), agent('s1', 'working')]
+  const parent = async (items: unknown[]) => (await looseOrca({ k1: { chat: 'c1', session: 's1' } }, {}, busy, items).read(NOW)).parentChats?.[0]
+  assert.deepEqual([(await parent([]))?.state, (await parent([]))?.chatWork], ['working', true])
+  const itemed = await parent([item(1, 'in_progress', { chat: { id: 'c1', kind: 'home' } })])
+  assert.deepEqual([itemed?.state, itemed?.chatWork], ['working', false])
+})
+
+test('확인이 필요한 부모 대화는 답 대기에도 그대로 있다', async () => {
+  const board = await looseOrca({ k1: { chat: 'c1', session: 's1' } }, {}, [agent('c1', 'blocked')]).read(NOW)
+  assert.deepEqual(board.waitingChats.map(({ id }) => id), ['chat:c1'])
+  assert.deepEqual(board.parentChats?.map(({ id, state }) => [id, state]), [['chat:c1', 'check']])
 })
