@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assert, test } from 'orca/testing'
+import { setLang } from '../panel/i18n.js'
 import { workReportText } from './workreport'
 import { placeWorkReport, WORK_REPORT_DIR } from './workreportfiles'
 
@@ -35,7 +36,7 @@ test('업무 보고: 고정 위치에 풀어 두고, 다른 파일은 그대로 
     const dir = join(root, WORK_REPORT_DIR)
     const at = (name: string) => join(dir, name)
     const launcher = windows ? 'report.cmd' : 'report'
-    const names = ['guide.md', 'report.mjs', 'template.html']
+    const names = ['en.mjs', 'guide.en.md', 'guide.md', 'report.mjs', 'template.html']
     await place()
     assert.deepEqual((await readdir(dir)).sort(), [...names, launcher].sort())
 
@@ -69,6 +70,14 @@ test('업무 보고: 고정 위치에 풀어 두고, 다른 파일은 그대로 
       for (const text of ['검색 &lt;화면&gt;', '접속 권한 (메일 주소) 대기', 'far의 워커: 읽지 못함', '5시간 85% 사용', '<h2>example-app</h2>']) assert.ok(html.includes(text), text)
       assert.ok(!html.includes('이 보고<'))
 
+      // 0.9.56 영어로 모은 자료는 영어 보고서가 된다. 봇이 적는 상태 이름도 영어다
+      assert.match(await run('collect', '--lang', 'en', '-o', path), /unfinished 1, reported as done 1/)
+      const english = JSON.parse(readFileSync(path, 'utf8'))
+      Object.assign(english.jobs.find((job: { name: string }) => job.name === '로그인 시험'), { status: 'Blocked', note: 'No access' })
+      writeFileSync(path, JSON.stringify(english))
+      const report = readFileSync(/^Report: (.+)$/m.exec(await run('build', path))?.[1] ?? '', 'utf8')
+      for (const text of ['<html lang="en">', 'content: "Owner: "', '5-hour 85% used', 'Workers on far', 'Work report']) assert.ok(report.includes(text), text)
+
       // 링크를 따라가 다른 폴더에 쓰지 않는다
       const other = join(root, 'other')
       mkdirSync(join(root, 'elsewhere'))
@@ -94,5 +103,9 @@ test('업무 보고 요청 글: 봇의 컴퓨터에서 통하는 경로와 같�
   assert.ok(text.startsWith('[작업보드 · 사용자 직접 지시]'))
   // 총괄 팀장이 아닌 봇이 받아도 맞는 글
   assert.ok(!text.includes('총괄 팀장') && !far.includes('총괄 팀장'))
+  setLang('en')
+  const english = workReportText(ask)
+  setLang('ko')
+  assert.ok(english.includes('work-report/guide.en.md') && !english.includes('guide.md') && english.includes('--bot b1'), english)
   for (const one of [text, far]) assert.ok(!/Mac Studio|9909|\/Users\/|\.claude/.test(one), one)
 })

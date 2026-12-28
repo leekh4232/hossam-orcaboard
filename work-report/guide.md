@@ -2,7 +2,7 @@
 
 봇이 맡은 업무의 진행 상황을 대시보드형 HTML 보고서로 만들어 보여 주는 방법이다. OrcaBoard의 「업무 보고」·「전체 업무 보고」 버튼이 보내는 요청에서 쓴다. 요청 글에 이 문서와 다른 말이 있으면 요청 글을 따른다.
 
-OrcaBoard가 이 폴더의 `guide.md`, `template.html`, `report.mjs`, `report`(윈도우는 `report.cmd`)를 켤 때마다 자기 버전에 맞춘다. 고쳐도 되돌아가므로 고치지 않고, 자료나 보고서를 이 폴더에 두지 않는다.
+OrcaBoard가 이 폴더의 `guide.md`, `guide.en.md`, `template.html`, `report.mjs`, `en.mjs`, `report`(윈도우는 `report.cmd`)를 켤 때마다 자기 버전에 맞춘다. 고쳐도 되돌아가므로 고치지 않고, 자료나 보고서를 이 폴더에 두지 않는다.
 
 ## 도구
 
