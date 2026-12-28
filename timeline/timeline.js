@@ -190,6 +190,9 @@ function toggleRows(keys) {
 /** @param {string[]} keys */
 const isOpen = (keys) => keys.every((key) => openRows.has(key))
 
+/** 화면에 넣기 전에 어림한 글의 폭(px). 한글은 영어나 숫자보다 넓고, 끝의 30은 글과 막대의 안쪽 여백이다 @param {string} text */
+const textWidth = (text) => [...text].reduce((sum, letter) => sum + (/[가-힣]/.test(letter) ? 12 : 7), 30)
+
 /** @param {TaskDetail} data */
 function drawGantt(data) {
   const { readAt, left, waits, workers, untimed, closedAt } = data
@@ -220,7 +223,7 @@ function drawGantt(data) {
   for (const { from, to } of scale.folds) area('fold', from, to)
   if (!closedAt || scale.end > closedAt) area('now', readAt, readAt)
 
-  /** 막대 옆 글. 자리가 없으면 왼쪽이나 막대 안에 둔다 @param {number} from @param {number} to @param {(Node | null)[]} body */
+  /** 막대 옆 글. 자리가 없으면 왼쪽이나 막대 안에, 막대가 글보다 짧으면 막대 아래에 둔다 @param {number} from @param {number} to @param {(Node | null)[]} body */
   const note = (from, to, ...body) => {
     const node = el('span', 'note', ...body)
     const room = narrow ? 55 : 74
@@ -228,7 +231,10 @@ function drawGantt(data) {
     const covers = !closedAt && to < x(readAt) && to + (narrow ? 34 : 20) > x(readAt)
     if (to <= room && !(covers && from >= 100 - room)) node.style.left = `max(${to}%, calc(min(${from}%, 100% - 12px) + 12px))`
     else if (from >= 100 - room) node.style.right = `max(${100 - from}%, 12px)`
-    else {
+    else if (narrow && ((to - from) / 100) * (innerWidth - 36) < textWidth(node.textContent ?? '')) {
+      node.classList.add('below')
+      node.style.right = `${100 - to}%`
+    } else {
       node.classList.add('inside')
       node.style.right = `calc(${100 - to}% + 6px)`
     }

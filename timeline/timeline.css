@@ -508,6 +508,13 @@ header .app-bar {
   line-height: 16px;
   background: var(--orca-background);
 }
+.note.below {
+  top: 25px;
+  padding-right: 0;
+}
+.track:has(.below) {
+  height: 46px;
+}
 .dot {
   z-index: 0;
   top: 0;
