@@ -130,6 +130,8 @@ The timeline draws a task's steps, its workers and the time spent waiting for yo
 - Maker of the report: the bot that gets the request, using the guide and tool OrcaBoard keeps in `~/.orca/hossam-orcaboard/work-report/`. Nothing else needs to be installed
 - Language: the language of the computer that sends the request. An English request points the bot to `guide.en.md`
 - Contents: work that is running, blocked, waiting for a decision or finished today, plus risks and AI usage. Email addresses and home folder paths are removed
+- Charts (0.9.57): work counts by status for each bot, time in the current status for each piece of work, and the used share of each AI limit. Every bar has its number and status in words
+- Reading the time bars: they start when the current status began, not when the work started. The axis is compressed to the right so minutes and days both stay readable, so bar lengths don't show how many times longer something took. Unknown times and usage that can't be read have no bar
 - Place: a browser window on the same computer, or the bot's chat for a bot on another computer. The file is made only in the system's temporary folder
 - No OrcaBoard on the bot's computer: the bot writes a summary in its chat, using read-only `orca` commands, and says that installing OrcaBoard makes reports possible. Nothing is downloaded
 - Result shown by OrcaBoard: whether the request was sent, not whether the report was finished

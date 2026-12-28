@@ -40,8 +40,8 @@ const DAY_MS = 86_400_000
 
 const [RUNNING, BLOCKED, WAITING, DONE] = [tr`돌고 있음`, tr`막힘`, tr`답 기다림`, tr`끝남`]
 const STATES = { working: RUNNING, blocked: BLOCKED, permission: BLOCKED, waiting: WAITING, done: DONE }
-/** 표에 놓는 순서이기도 하다 */
-const COLORS = { [BLOCKED]: 'r', [WAITING]: 'y', [RUNNING]: 'g', [DONE]: 'g' }
+/** 표와 그래프에 놓는 순서이기도 하다. d는 빗금이라 돌고 있음과 끝남이 색 없이도 갈린다 */
+const COLORS = { [BLOCKED]: 'r', [WAITING]: 'y', [RUNNING]: 'g', [DONE]: 'g d' }
 const NOT_FAILED = [undefined, null, 'success', 'completed', 'interrupted', 'cancelled', 'stopped']
 const NO_REPO = tr`프로젝트 없음`
 const UNKNOWN = tr`확인 필요`
@@ -116,10 +116,13 @@ function chatJobs(bot, chats, agents, now) {
     if (!turn || chat.self) continue
     const open = turn.state === 'open'
     if (!open && now - turn.at > DAY_MS) continue
-    const live = STATES[agents.get(chat.id)?.state]
+    const agent = agents.get(chat.id)
+    const live = STATES[agent?.state]
     const ended = NOT_FAILED.includes(turn.outcome) ? DONE : BLOCKED
     const status = !open ? ended : !live || live === DONE ? RUNNING : live
-    jobs.push(job({ name: chat.lastAsked || chat.title, owner: bot, repo: NO_REPO, status, since: turn.at, asked: chat.lastAsked, said: chat.lastSaid, worker: false }))
+    // turn.at은 차례가 시작된 때라, 차례 도중에 멈춘 일은 멈춘 때를 쓴다
+    const since = open && status !== RUNNING ? (agent.stateStartedAt ?? turn.at) : turn.at
+    jobs.push(job({ name: chat.lastAsked || chat.title, owner: bot, repo: NO_REPO, status, since, asked: chat.lastAsked, said: chat.lastSaid, worker: false }))
   }
   return jobs
 }
@@ -205,22 +208,21 @@ const AI_NAMES = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', copilot: 
 const AI_WORDS = { g: tr`정상`, y: tr`주의`, r: tr`위험`, w: tr`갱신 대기` }
 /** 오류가 아니라 이 컴퓨터에서 그 AI의 구독을 쓰지 않는다는 뜻인 것 */
 const NOT_USED = ['missing-credentials', 'no-subscription']
-const expired = (w, now) => Boolean(w.resetsAt) && w.resetsAt <= now
 
-/** 읽은 한도 목록. 모델만의 주간 한도는 scope에 모델 이름이 든다 */
+/** 한도 목록. 모델만의 주간 한도는 scope에 모델 이름이 든다. 요금제에 없는 한도(null)는 빼고, 있는데 값을 읽지 못한 한도는 usedPercent가 숫자가 아닌 채로 둔다 */
 function windowsOf(limits) {
   if (limits.status !== 'ok') return []
   const span = (minutes) => ({ 10080: tr`주간`, 43200: tr`월간` })[minutes] ?? (minutes ? (minutes % 60 ? tr`${minutes}분` : tr`${minutes / 60}시간`) : tr`기간`)
   const found = []
   for (const [key, w] of Object.entries(limits)) {
-    if (typeof w?.usedPercent !== 'number') continue
+    if (!w || typeof w !== 'object' || !('usedPercent' in w)) continue
     const model = /^(.+)Weekly$/.exec(key)?.[1]
     if (key === 'session') found.push({ ...w, name: w.windowMinutes ? span(w.windowMinutes) : tr`세션` })
     else if (key === 'weekly') found.push({ ...w, name: tr`주간` })
     else if (key === 'monthly') found.push({ ...w, name: tr`월간` })
     else if (model) found.push({ ...w, name: tr`주간`, scope: tr`${model[0].toUpperCase()}${model.slice(1)} 모델` })
   }
-  for (const b of limits.buckets ?? []) if (typeof b.usedPercent === 'number') found.push({ ...b, name: span(b.windowMinutes), scope: b.name })
+  for (const b of limits.buckets ?? []) found.push({ ...b, name: span(b.windowMinutes), scope: b.name })
   return found
 }
 
@@ -248,37 +250,44 @@ function accountsOf(result, provider) {
   return [...found.values()]
 }
 
-/** 서비스 하나를 한 줄로. Claude·Codex가 아니면 절반 넘게 쓴 때만 보인다 */
+/** 한도 하나의 색. 읽지 못했거나 초기화 시각이 지난 값은 w */
+function limitColor({ usedPercent, resetsAt }, now) {
+  if (!Number.isFinite(usedPercent) || (resetsAt && resetsAt <= now)) return 'w'
+  return usedPercent < 50 ? 'g' : usedPercent < 80 ? 'y' : 'r'
+}
+
+function limitRow(w, now) {
+  const color = limitColor(w, now)
+  const name = safe(w.scope ? `${w.name}(${w.scope})` : w.name)
+  if (color === 'w') return barRow(color, name, '', '', state(Number.isFinite(w.usedPercent) ? tr`갱신 대기` : tr`집계 불가`))
+  const reset = color === 'r' && w.resetsAt ? tr`(${stamp(new Date(w.resetsAt))} 초기화)` : ''
+  return barRow(color, name, '', plot('meter', Math.min(100, w.usedPercent)), `${state(AI_WORDS[color])} ${tr`${Math.round(w.usedPercent)}% 사용${reset}`}`)
+}
+
+/** 서비스 하나의 계정마다 한도 막대. Claude·Codex가 아니면 절반 넘게 쓴 때만 보인다. 메일 주소 대신 순번으로 적는다 */
 function serviceHtml(result, provider, now) {
-  const [limits, ...others] = accountsOf(result, provider)
+  const accounts = accountsOf(result, provider)
+  const [limits] = accounts
   const known = windowsOf(limits)
-  if (!known.length && !others.length && (limits.status === 'unavailable' || NOT_USED.includes(limits.usageMetadata?.failureKind))) return ''
-  const colors = known.map((w) => (expired(w, now) ? 'w' : w.usedPercent < 50 ? 'g' : w.usedPercent < 80 ? 'y' : 'r'))
-  const color = [...'ryw'].find((c) => colors.includes(c)) ?? (known.length ? 'g' : 'w')
-  if (!['claude', 'codex'].includes(provider) && 'gw'.includes(color)) return ''
-  const texts = known.map((w, i) => {
-    const name = w.scope ? `${w.name}(${w.scope})` : w.name
-    if (colors[i] === 'w') return tr`${name} 갱신 대기`
-    const reset = colors[i] === 'r' && w.resetsAt ? tr`(${stamp(new Date(w.resetsAt))} 초기화)` : ''
-    return tr`${name} ${Math.round(w.usedPercent)}% 사용${reset}`
-  })
-  const age = Math.floor((now - (limits.updatedAt ?? now)) / 60_000)
-  if (known.length && age > 5) texts.push(tr`${age}분 전 값`)
-  let text = texts.join(' · ') || tr`값 없음`
-  if (others.length) {
-    const read = others.map(windowsOf).filter((list) => list.length)
-    const spent = read.filter((list) => list.some((w) => !w.scope && w.usedPercent >= 100 && !expired(w, now)))
-    text += tr` / 다른 계정 ${others.length}개 중 ${spent.length}개 소진${read.length < others.length ? tr`, ${others.length - read.length}개 확인 필요` : ''}`
-  }
-  return `<li class="${color}"><span class="st">${known.length ? AI_WORDS[color] : tr`집계 불가`}</span> <b>${safe(AI_NAMES[provider] ?? provider)}</b> ${tr`현재 계정 ${safe(text)}`}</li>`
+  if (!known.length && accounts.length === 1 && (limits.status === 'unavailable' || NOT_USED.includes(limits.usageMetadata?.failureKind))) return ''
+  if (!['claude', 'codex'].includes(provider) && !known.some((w) => 'ry'.includes(limitColor(w, now)))) return ''
+  return accounts
+    .map((account, i) => {
+      const rows = windowsOf(account).map((w) => limitRow(w, now))
+      const age = Math.floor((now - (account.updatedAt ?? now)) / 60_000)
+      const old = rows.length && age > 5 ? ` · ${tr`${age}분 전 값`}` : ''
+      const title = `${safe(AI_NAMES[provider] ?? provider)} · ${i ? tr`다른 계정 ${i}` : tr`현재 계정`}${old}`
+      return `<h3>${title}</h3>${barList(rows.length ? rows : [barRow('w', tr`사용률`, '', '', state(tr`집계 불가`))])}`
+    })
+    .join('')
 }
 
 async function usageHtml(now) {
   const { result, why } = await orca(['account', 'list'])
   const services = Object.entries(result?.rateLimits ?? {}).filter(([, limits]) => limits && typeof limits === 'object' && 'status' in limits)
   const rows = services.map(([provider]) => serviceHtml(result, provider, now)).join('')
-  const none = `<li class="w"><span class="st">${tr`집계 불가`}</span> ${result ? tr`Orca가 사용량을 읽은 AI 계정 없음` : tr`Orca 계정 사용량: ${why}`}</li>`
-  return `<section class="card"><h2>${tr`AI 사용량`} <span class="est">${tr`${clock(new Date(now))} 기준`}</span></h2><ul>${rows || none}</ul><p class="note">${tr`범위: 보고서를 만든 컴퓨터의 Orca에 등록된 계정`}</p></section>`
+  const none = `<ul><li class="w">${state(tr`집계 불가`)} ${result ? tr`Orca가 사용량을 읽은 AI 계정 없음` : tr`Orca 계정 사용량: ${why}`}</li></ul>`
+  return `<section class="card limits"><h2>${tr`AI 사용량`} <span class="est">${tr`${clock(new Date(now))} 기준`}</span></h2>${rows || none}<p class="note">${tr`막대 전체: 한도 100% · 범위: 보고서를 만든 컴퓨터의 Orca에 등록된 계정. Claude·Codex가 아닌 AI는 50% 이상 쓴 때만 표시 · 요금제에 없는 한도는 표시하지 않음`}</p></section>`
 }
 
 // ---- 만들기
@@ -286,42 +295,104 @@ async function usageHtml(now) {
 const safe = (text) => clean(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 
 function panel(title, empty, word = '', items = []) {
-  const rows = items.map((item) => `<li class="y"><span class="st">${word}</span> ${safe(item)}</li>`).join('')
+  const rows = items.map((item) => `<li class="y">${state(word)} ${safe(item)}</li>`).join('')
   return `<section class="card"><h2>${title}</h2>${rows ? `<ul>${rows}</ul>` : `<p class="note">${empty}</p>`}</section>`
 }
 
+const state = (word) => `<span class="st">${word}</span>`
+const plot = (kind, percent, parts = '<i></i>') => `<span class="plot ${kind}"><span class="bar" aria-hidden="true" style="width: ${percent.toFixed(2)}%">${parts}</span></span>`
+const barList = (rows) => `<ul class="rows" role="list">${rows.join('')}</ul>`
+
+/** 그래프의 한 줄. 막대는 낭독기가 건너뛰고, 같은 내용을 name·detail·value의 글로 읽는다 */
+function barRow(color, name, detail, bar, value) {
+  return `<li class="row ${color}"><span class="who"><b>${name}</b>${detail && ` <span class="sub">${detail}</span>`}</span>${bar}<span class="val">${value}</span></li>`
+}
+
+/** 상태가 시작된 시각. 모르거나 시각이 아닌 값이면 null */
+const sinceOf = ({ since }) => (Number.isFinite(since) && since > 0 ? since : null)
+
+/** 급한 상태부터, 같은 상태에서는 오래된 것부터. 시각을 모르는 일은 그 상태의 맨 뒤 */
+function sorted(jobs) {
+  const order = Object.keys(COLORS)
+  return [...jobs].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || (sinceOf(a) ?? Infinity) - (sinceOf(b) ?? Infinity) || 0)
+}
+
 /** 끝난 일은 끝난 시각, 나머지는 지금 상태가 시작된 뒤 흐른 시간 */
-function timeOf({ status, since }, now) {
+function timeOf(j, now) {
+  const since = sinceOf(j)
   if (!since) return UNKNOWN
-  const at = new Date(since)
-  return status === DONE ? tr`${stamp(at)} 끝남` : elapsed(now - since)
+  return j.status === DONE ? tr`${stamp(new Date(since))} 끝남` : elapsed(now - since)
+}
+
+/** 봇마다 상태별 건수. 막대 길이는 일이 가장 많은 봇이 기준이다 */
+function botsHtml(jobs) {
+  const bots = [...new Set(jobs.map((j) => j.owner))]
+    .map((name) => ({ name, jobs: jobs.filter((j) => j.owner === name) }))
+    .sort((a, b) => Number(a.name === UNKNOWN) - Number(b.name === UNKNOWN) || b.jobs.length - a.jobs.length)
+  const most = Math.max(...bots.map((bot) => bot.jobs.length))
+  const rows = bots.map((bot) => {
+    const counts = Object.entries(COLORS).map(([status, color]) => ({ color, word: status === DONE ? tr`오늘 끝남` : status, n: bot.jobs.filter((j) => j.status === status).length }))
+    const parts = counts.filter(({ n }) => n).map(({ color, n }) => `<i class="${color}" style="flex-grow: ${n}"></i>`)
+    const values = counts.map(({ color, word, n }) => `<span class="st ${color}">${word} <b>${n}</b></span>`)
+    return barRow('', safe(bot.name), tr`모두 ${bot.jobs.length}건`, plot('counts', (bot.jobs.length / most) * 100, parts.join('')), values.join(' '))
+  })
+  return `<section class="card bots"><h2>${tr`봇별 일의 수`}</h2>${barList(rows)}<p class="note">${tr`일이 있는 봇만 표시 · 답 기다림은 일의 수라서 결정의 수인 「결정 대기」와 다를 수 있음`}</p></section>`
+}
+
+/** 시간 막대의 눈금(분). 눈금 사이의 폭이 모두 같아, 몇 분짜리와 며칠짜리가 한 그림에서 읽힌다 */
+const TICKS = [[0, '0'], [10, tr`10분`], [60, tr`1시간`], [360, tr`6시간`], [1440, tr`1일`], [10_080, tr`7일`], [43_200, tr`30일`]]
+
+function timesHtml(jobs, now) {
+  const minutesOf = (since) => Math.max(0, now - since) / 60_000
+  const known = jobs.map(sinceOf).filter(Boolean)
+  const longest = Math.max(0, ...known.map(minutesOf))
+  // 가장 긴 막대가 들어가는 눈금까지만 그린다. 30일이 넘으면 그 날수가 마지막 눈금이다
+  const ticks = TICKS.filter((_tick, i) => i < 2 || TICKS[i - 1][0] < longest)
+  const days = Math.ceil(longest / 1440)
+  if (longest > ticks.at(-1)[0]) ticks.push([days * 1440, tr`${days}일`])
+  const bands = ticks.length - 1
+  const percent = (minutes) => {
+    const band = ticks.findIndex(([end], i) => i > 0 && minutes <= end)
+    const [from, to] = [ticks[band - 1][0], ticks[band][0]]
+    return ((band - 1 + (minutes - from) / (to - from)) / bands) * 100
+  }
+  const rows = sorted(jobs).map((j) => {
+    const row = (bar, text) => barRow(COLORS[j.status], safe(j.name), safe(j.owner), bar, `${state(j.status)} ${text}`)
+    const since = sinceOf(j)
+    if (!since) return row('', tr`(시각 확인 필요)`)
+    const time = elapsed(now - since)
+    return row(plot('scale', percent(minutesOf(since))), j.status === DONE ? tr`끝난 뒤 ${time}` : time)
+  })
+  const labels = ticks.map(([, label], i) => `<span style="left: ${((i / bands) * 100).toFixed(2)}%">${label}</span>`).join('')
+  const axis = known.length ? `<div class="row" aria-hidden="true"><span class="plot ticks">${labels}</span></div>` : ''
+  return `<section class="card times" style="--bands: ${bands}"><h2>${tr`지금 상태가 된 뒤 지난 시간`}</h2>${axis}${barList(rows)}<p class="note">${tr`막대: 지금 상태가 된 때부터 업무 기준 시각까지. 일을 시작한 때부터가 아님 · 줄인 축: 눈금 사이의 폭은 같지만 뒤로 갈수록 긴 시간이라, 막대 길이로 몇 배인지 견줄 수 없음`}</p></section>`
 }
 
 function repoHtml(repo, jobs, now) {
-  const order = Object.keys(COLORS)
-  const rows = [...jobs]
-    .sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status))
-    .map((j) => `<tr class="${COLORS[j.status]}"><td><b>${safe(j.name)}</b></td><td>${safe(j.owner)}</td><td><span class="st">${j.status}</span></td><td>${timeOf(j, now)}</td><td>${safe(j.note)}</td></tr>`)
+  const rows = sorted(jobs).map((j) => `<tr class="${COLORS[j.status]}"><td><b>${safe(j.name)}</b></td><td>${safe(j.owner)}</td><td>${state(j.status)}</td><td>${timeOf(j, now)}</td><td>${safe(j.note)}</td></tr>`)
   const owners = [...new Set(jobs.map((j) => j.owner))].join(', ')
   return `<section class="card"><header class="ph"><h2>${safe(repo)}</h2><p>${tr`담당 ${safe(owners)}`}</p></header><table><thead><tr>${[tr`일`, tr`담당`, tr`상태`, tr`지난 시간`, tr`까닭`].map((name) => `<th>${name}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></section>`
 }
 
 function bodyHtml(data, usage, now) {
-  const count = (status) => data.jobs.filter((j) => j.status === status).length
   const midnight = new Date(data.now).setHours(0, 0, 0, 0)
-  const finished = data.jobs.filter((j) => j.status === DONE && (!j.since || j.since >= midnight)).length
+  // 타일·표·그래프가 모두 이 목록에서 세어 숫자가 어긋나지 않는다. 어제 끝난 일은 뺀다
+  const jobs = data.jobs.filter((j) => j.status !== DONE || (sinceOf(j) ?? midnight) >= midnight)
+  const count = (status) => jobs.filter((j) => j.status === status).length
   const { decisions } = data
   const tiles = [
     ['g', tr`돌고 있는 일`, count(RUNNING), tr`정상`],
     count(BLOCKED) ? ['r', tr`막힌 일`, count(BLOCKED), tr`막힘`] : ['g', tr`막힌 일`, 0, tr`정상`],
     decisions.length ? ['y', tr`결정 대기`, decisions.length, tr`답 기다림`] : ['g', tr`결정 대기`, 0, tr`정상`],
-    ['g', tr`오늘 끝난 일`, finished, tr`완료`]
+    [COLORS[DONE], tr`오늘 끝난 일`, count(DONE), tr`완료`]
   ]
-  const shown = data.jobs.filter((j) => data.showDone || j.status !== DONE)
+  const shown = jobs.filter((j) => data.showDone || j.status !== DONE)
   const repos = [...new Set(shown.map((j) => j.repo))].sort((a, b) => Number(a === NO_REPO) - Number(b === NO_REPO))
   return [
     `<body>\n<header class="basis"><h1>${tr`업무 보고`}</h1><p>${tr`업무 기준 시각`} <b>${safe(data.at)}</b> · ${tr`AI 집계 시각`} <b>${clock(new Date(now))}</b></p></header>\n<main>`,
-    `<section class="grid kpis">${tiles.map(([color, label, value, word]) => `<div class="card tile ${color}"><div class="label">${label}</div><div class="value">${value}</div><span class="st">${word}</span></div>`).join('')}</section>`,
+    `<section class="grid kpis">${tiles.map(([color, label, value, word]) => `<div class="card tile ${color}"><div class="label">${label}</div><div class="value">${value}</div>${state(word)}</div>`).join('')}</section>`,
+    ...(jobs.length ? [botsHtml(jobs)] : []),
+    ...(shown.length ? [timesHtml(shown, data.now)] : []),
     ...(repos.length ? repos.map((repo) => repoHtml(repo, shown.filter((j) => j.repo === repo), data.now)) : [panel(tr`업무`, tr`지금 남아 있는 일 0건`)]),
     '<div class="grid">',
     panel(tr`위험`, tr`알려진 위험 0건`, tr`주의`, [...data.risks, ...data.missing.map((why) => tr`확인 못 한 곳 · ${why}`)]),
