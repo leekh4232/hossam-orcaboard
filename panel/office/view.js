@@ -237,14 +237,22 @@ export function projectMeta(row, now) {
   return `${row.home || row.path} · ${kind} · ${used}`
 }
 
-/** 프로젝트 첫 줄의 상태 표시 @param {any} row */
+/** 프로젝트 첫 줄의 상태 표시. 숨김은 섹션으로 나뉘어 적지 않는다(0.9.59) @param {any} row */
 export function projectTags(row) {
   const tags = []
-  if (row.hidden) tags.push(tr`숨김`)
   if (row.candidate) tags.push(tr`${Math.floor(row.idleHours)}시간 안 씀`)
   if (row.protections.length) tags.push(tr`보호`)
   else if (row.unregisterBlocks.length) tags.push(tr`삭제 불가`)
   return tags
+}
+
+/** 0.9.59 프로젝트 이름 앞의 이모지와 그 뜻 @param {any} row */
+export function projectMarks(row) {
+  const reasons = row.protections.length ? row.protections : row.unregisterBlocks
+  const marks = []
+  if (row.missing) marks.push({ mark: '⚠️', text: tr`폴더를 찾을 수 없음` })
+  if (reasons.length) marks.push({ mark: '🚫', text: tr`삭제할 수 없음: ${reasons.join(', ')}` })
+  return marks
 }
 
 /** @param {number} ms */
@@ -275,6 +283,33 @@ export function projectGuard(row) {
 export function resultLines(list) {
   const items = Array.isArray(list) ? list : [list]
   return { ok: items.every((o) => o.ok), lines: items.map((o) => `${o.name}: ${o.message}`) }
+}
+
+/** 다른 컴퓨터에 보낸 요청이 실패한 까닭. 결과를 기다림(sent), 처리함(done), 더 새 요청이 있어 건너뜀(older)은 실패가 아니다 @type {Record<string, string>} */
+const ASK_FAILED = {
+  off: tr`받기 꺼짐`,
+  expired: tr`시간 초과`,
+  invalid: tr`요청을 온전히 받지 못함`,
+  timeout: tr`시간 초과(30분 넘게 결과 없음)`
+}
+
+/**
+ * 0.9.59 아직 알리지 않은 실패(list)와 지금 있는 실패의 열쇠(told). 보낸 요청은 worker가 다시 켜지면 비지만
+ * 자동 다시 적용의 최근 결과(auto)는 저장소에 남으므로, 적어 둔 열쇠가 없는 첫 번째에는 옛 실패로 보고 알리지 않는다
+ * @param {any[]} asks 지침 다시 적용과 조직 설정 요청 @param {any} auto @param {string[] | null} told
+ */
+export function newFailures(asks, auto, told) {
+  const found = asks.map((a) => ({
+    key: `${a.id}:${a.state}`,
+    list: ASK_FAILED[a.state]
+      ? [{ name: `${a.computer} · ${a.bot ?? tr`지침 다시 적용`}`, ok: false, message: ASK_FAILED[a.state] }]
+      : a.outcomes.filter((/** @type {any} */ o) => !o.ok).map((/** @type {any} */ o) => ({ ...o, name: `${a.computer} · ${o.name}` }))
+  }))
+  const autoKey = `auto:${auto?.at}`
+  found.push({ key: autoKey, list: (auto?.rows ?? []).filter((/** @type {any} */ r) => r.status === 'failed').map((/** @type {any} */ r) => ({ name: r.name, ok: false, message: r.reason })) })
+  const failed = found.filter((f) => f.list.length > 0)
+  const known = told ?? [autoKey]
+  return { told: failed.map((f) => f.key), list: failed.filter((f) => !known.includes(f.key)).flatMap((f) => f.list) }
 }
 
 /** 내보내기 미리보기 요약 @param {any} plan */

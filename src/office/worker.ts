@@ -29,7 +29,7 @@ import { cleanJson } from './secrets'
 import { orgFileText } from './orgfile'
 import { applyOne, GUIDES_REL, guardedWrite, outsideFolders, planRestore, type FileWrite, type LocalState, type Planned } from './restore'
 import { choiceProblems, defaultChoices, recommendTarget, type BotChoice } from './pairing'
-import { scanFolders } from './folders'
+import { missingFolders, scanFolders } from './folders'
 import { buildGuides } from './guides'
 import { baseEntry, perform } from './journal'
 import { buildOrg, botModel, botRef, isLocalBot, localAutomations, localBot, roleFromGuide, scheduleText, settleLaunches, setupEffort, setupModel, type BotRecords, type PendingSet, type RawAutomation, type RawBot } from './org'
@@ -474,7 +474,11 @@ export function activateWith(deps: Deps) {
       return buildOrg(bots.bots ?? [], autos.automations ?? [], records as BotRecords | null, deps.now(), launches, await readRoles(bots.bots ?? []))
     })
 
-    orca.panels.handle('projects.read', () => readProjects())
+    orca.panels.handle('projects.read', async () => {
+      const projects = await readProjects()
+      const missing = await missingFolders(projects.rows.filter((r) => r.local).map((r) => r.path))
+      return { ...projects, rows: projects.rows.map((r) => ({ ...r, missing: r.local && missing.has(r.path) })) }
+    })
 
     orca.panels.handle('projects.preview', async ({ action, ids }) => {
       const { rows } = await readProjects()
@@ -937,7 +941,7 @@ export function activateWith(deps: Deps) {
         }
         for (const line of lines) orca.log(line)
         remoteAsks.set(id, { id, computer: send.computer, at, bots: send.bots.length, state: 'sent', outcomes: [], on: send.on, to: send.to })
-        outcomes.push({ name: tr`${send.computer} · 요청`, ok: true, message: tr`봇 ${send.bots.length}개의 다시 적용을 요청했습니다. 그 컴퓨터가 1분 안팎에 읽고 쓰면 결과가 조직 탭에 보입니다.` })
+        outcomes.push({ name: tr`${send.computer} · 요청`, ok: true, message: tr`봇 ${send.bots.length}개의 다시 적용을 요청했습니다. 그 컴퓨터가 1분 안팎에 읽고 쓰면 결과를 알림으로 알립니다.` })
       }
       for (const old of [...remoteAsks.keys()].slice(0, Math.max(0, remoteAsks.size - KEEP_ASKS))) remoteAsks.delete(old)
       return outcomes

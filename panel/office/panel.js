@@ -34,8 +34,10 @@ import {
   KEEP,
   modelLine,
   modelOptions,
+  newFailures,
   orNull,
   projectGuard,
+  projectMarks,
   resultLines,
   roleText,
   STATUS_LABEL,
@@ -86,12 +88,10 @@ const state = {
   reporting: '',
   /** 「지침 다시 적용」 확인 창 { bot, plan }. bot이 null이면 모든 봇(조직 탭 머리), 이름이면 그 봇 상세, `remote:<봇 id>`면 다른 컴퓨터 봇 화면 */
   reapply: null,
-  /** 0.9.36 다른 컴퓨터에 보낸 「지침 다시 적용」 요청과 결과(guide.reapply.remote) */
-  remoteAsks: [],
-  /** 0.9.40 이 컴퓨터가 다른 컴퓨터에 보낸 조직 설정 요청과 결과(org.remote.asks). 총괄 팀장 봇이 명령으로 보낸 것도 들어감 */
-  orgAsks: [],
-  /** 0.9.37 지침이 바뀌어 스스로 다시 적용한 최근 결과(guide.reapply.auto). 없으면 null */
-  autoReapply: null,
+  /** 0.9.59 다른 컴퓨터에 보낸 요청의 결과를 더 기다리는지. 참이면 조직 탭 목록에서 10초마다 묻는다 */
+  askWaiting: false,
+  /** 0.9.59 이미 알린 실패의 열쇠(플러그인 저장소 toldFailures). 아직 적은 적이 없으면 null @type {string[] | null} */
+  told: null,
   /** 조직 탭 봇 카드의 정렬 기준(0.9.2). 플러그인 저장소 orgSort에 둠 */
   orgSort: 'name-asc',
   /** 작업 상태순 정렬에 쓰는 작업 현황 자료와 받은 시각. 작업 현황 탭이 읽은 것을 함께 쓴다 */
@@ -118,6 +118,8 @@ const state = {
   auto: { agent: '', model: KEEP, effort: KEEP },
   changePlan: null,
   picked: [],
+  /** 0.9.59 접은 프로젝트 섹션(active|hidden). 플러그인 저장소 projectsFolded에 둠 */
+  projectsFolded: ['hidden'],
   confirmDelete: false,
   cleanupSel: [],
   dir: '',
@@ -192,26 +194,24 @@ async function loadAvatars(bots) {
   if ((await avatars.load(bots.map((b) => b.id))) && state.view === 'list') draw()
 }
 
-/** 0.9.36 다른 컴퓨터에 보낸 지침·조직 설정 요청의 결과를 묻는다. 결과를 기다리는 것이 있으면 worker가 그 컴퓨터의 기록을 다시 읽음 */
-async function loadRemoteAsks() {
+/** 0.9.59 다른 컴퓨터에 보낸 요청과 자동 지침 다시 적용에서 새로 생긴 실패만 위 상자로 한 번 알린다. 곁들이는 자료라 읽지 못해도 오류를 띄우지 않음 */
+async function tellFailures() {
   try {
-    const [remoteAsks, orgAsks] = await Promise.all([orca.plugin.request('guide.reapply.remote', null, MID), orca.plugin.request('org.remote.asks', null, MID)])
-    const changed = JSON.stringify([remoteAsks, orgAsks]) !== JSON.stringify([state.remoteAsks, state.orgAsks])
-    Object.assign(state, { remoteAsks, orgAsks })
-    if (changed && state.tab === 'org' && state.view === 'list') draw()
+    const [reapplies, orgAsks, auto] = await Promise.all([orca.plugin.request('guide.reapply.remote', null, MID), orca.plugin.request('org.remote.asks', null, MID), orca.plugin.request('guide.reapply.auto')])
+    // 다른 화면이거나 일하는 중이면 상자가 곧 지워지므로 알리지 않고 목록으로 돌아왔을 때 다시 묻는다
+    const here = state.tab === 'org' && state.view === 'list' && !state.busy
+    state.askWaiting = !here || [...reapplies, ...orgAsks].some((a) => a.state === 'sent')
+    if (!here) return
+    const { told, list } = newFailures([...reapplies, ...orgAsks], auto, state.told)
+    if (list.length > 0) showResult(tr`적용하지 못한 것이 있습니다`, list, true)
+    if (JSON.stringify(told) === JSON.stringify(state.told)) return
+    state.told = told
+    orca.storage.set('toldFailures', told).catch(() => undefined)
   } catch {}
 }
 
-/** 0.9.37 최근 자동 다시 적용 결과. 곁들이는 자료라 읽지 못해도 오류를 띄우지 않음 */
-async function loadAutoReapply() {
-  try {
-    state.autoReapply = await orca.plugin.request('guide.reapply.auto')
-  } catch {}
-}
-
-// 0.9.36 결과를 기다리는 요청이 있으면 조직 탭 목록을 보는 동안 10초마다 묻는다
 setInterval(() => {
-  if (state.tab === 'org' && state.view === 'list' && !document.hidden && [...state.remoteAsks, ...state.orgAsks].some((a) => a.state === 'sent')) void loadRemoteAsks()
+  if (state.askWaiting && state.tab === 'org' && state.view === 'list' && !document.hidden) void tellFailures()
 }, 10_000)
 
 // 조직 탭 목록을 보는 동안 30초마다. 다른 탭·화면이거나 패널이 가려졌으면 묻지 않는다
@@ -257,10 +257,13 @@ function table(columns, rows, opts = {}) {
 
 // ── 결과와 오류 ───────────────────────────────────────────
 
-function showResult(title, list) {
+/** @param {boolean} [keep] 아직 닫지 않은 앞의 결과를 지우지 않고 그 아래에 덧붙임 */
+function showResult(title, list, keep) {
   const { ok, lines } = resultLines(list)
-  result.className = ok ? 'ok' : 'fail'
-  result.replaceChildren(el('strong', {}, title), ...lines.map((l) => el('p', { class: 'small' }, l)), button(tr`닫기`, () => (result.hidden = true), { class: 'link' }))
+  const before = keep && !result.hidden ? [...result.children].slice(0, -1) : []
+  const failed = !ok || (before.length > 0 && result.className === 'fail')
+  result.className = failed ? 'fail' : 'ok'
+  result.replaceChildren(...before, el('strong', {}, title), ...lines.map((l) => el('p', { class: 'small' }, l)), button(tr`닫기`, () => (result.hidden = true), { class: 'link' }))
   result.hidden = false
 }
 
@@ -268,8 +271,8 @@ function showResult(title, list) {
 async function showLate(opening) {
   const late = await orca.plugin.request('office.late', null, MID).catch(() => null)
   if (!late) return
-  if (late.done.length) showResult(late.done.map((one) => one.title).join(', '), late.done.flatMap((one) => (one.outcomes.length ? one.outcomes : [{ name: one.title, ok: true, message: tr`끝났습니다.` }])))
-  else if (opening && late.running.length) showResult(tr`진행 중`, { name: late.running.join(', '), ok: true, message: tr`앞에 시킨 일이 아직 끝나지 않았습니다. 끝나면 결과를 여기에 보입니다.` })
+  if (late.done.length) showResult(late.done.map((one) => one.title).join(', '), late.done.flatMap((one) => (one.outcomes.length ? one.outcomes : [{ name: one.title, ok: true, message: tr`끝났습니다.` }])), opening)
+  else if (opening && late.running.length) showResult(tr`진행 중`, { name: late.running.join(', '), ok: true, message: tr`앞에 시킨 일이 아직 끝나지 않았습니다. 끝나면 결과를 여기에 보입니다.` }, true)
 }
 
 /** 맡긴 일의 답을 받았다고 알림. 알리지 않은 결과는 다음에 연 화면이 다시 보인다 */
@@ -318,7 +321,7 @@ const loaders = {
   board: async () => window.dispatchEvent(new Event('board:shown')),
   usage: async () => window.dispatchEvent(new Event('usage:shown')),
   org: async () => {
-    await Promise.all([load('org', () => orca.plugin.request('org.read')), load('models', () => orca.plugin.request('models.read', { refresh: false }, LONG)), loadRemoteAsks(), loadAutoReapply()])
+    await Promise.all([load('org', () => orca.plugin.request('org.read')), load('models', () => orca.plugin.request('models.read', { refresh: false }, LONG)), tellFailures()])
     if (state.org) void loadAvatars(state.org.bots)
     void loadBoard()
   },
@@ -428,9 +431,6 @@ function orgList() {
     {},
     el('div', { class: 'head' }, el('h2', {}, tr`봇 ${org.bots.length}개`), el('div', { class: 'head-actions' }, sortMenu(), button(tr`봇 추가`, () => go('add')), button(tr`조직도`, openChart), button(tr`지침 다시 적용`, () => reapplyPreview(null), { title: tr`고친 지침 문안(guides.json)을 모든 봇의 지침 구간에 역할 그대로 다시 씁니다. 다른 컴퓨터 봇은 그 컴퓨터에 요청을 보냅니다. 먼저 확인 창을 띄웁니다` }))),
     reapplyBox(null),
-    remoteAskBox(tr`다른 컴퓨터에 보낸 지침 다시 적용`, state.remoteAsks, (a) => tr`봇 ${a.bots}개`),
-    remoteAskBox(tr`다른 컴퓨터에 보낸 조직 설정`, state.orgAsks, (a) => `${a.bot} ${a.kind === 'read' ? tr`SOUL.md 보기` : tr`바꾸기`}`),
-    autoReapplyBox(),
     el(
       'div',
       { class: 'cards' },
@@ -529,7 +529,7 @@ function reapplyBox(bot) {
   const asked = rows.filter((x) => x.status === 'change' && x.computer).length
   const after = async () => {
     state.reapply = null
-    if (asked > 0) await loadRemoteAsks()
+    if (asked > 0) state.askWaiting = true
     // 봇 상세는 새 SOUL.md를 다시 읽음. 저장하지 않은 편집이 있으면 editing()이 막아 버릴 것이 없음
     if (bot !== null && state.view === 'bot' && state.detail?.name === bot) {
       state.detail = await orca.plugin.request('bot.read', { bot }, MID)
@@ -541,7 +541,7 @@ function reapplyBox(bot) {
     { class: 'box' },
     el('strong', {}, tr`지침 다시 적용`),
     el('p', { class: 'small muted' }, tr`저장된 역할 그대로 지금 지침 문안으로 봇 지침 구간만 다시 씁니다. 구간 밖 글은 바꾸지 않고, 바꾸기 전 원본은 backups/soul/에 남깁니다.`),
-    asked > 0 ? el('p', { class: 'small muted' }, tr`다른 컴퓨터 봇 ${asked}개는 그 컴퓨터에 요청을 보냅니다. 그 컴퓨터가 1분 안팎에 읽어 이 문안으로 자기 guides.json(sections만)과 봇 지침 구간을 다시 쓰고, 결과는 조직 탭 위에 보입니다.`) : null,
+    asked > 0 ? el('p', { class: 'small muted' }, tr`다른 컴퓨터 봇 ${asked}개는 그 컴퓨터에 요청을 보냅니다. 그 컴퓨터가 1분 안팎에 읽어 이 문안으로 자기 guides.json(sections만)과 봇 지침 구간을 다시 쓰고, 끝나면 알림으로 알립니다.`) : null,
     table(
       [
         { key: 'name', label: tr`봇` },
@@ -560,52 +560,7 @@ function reapplyBox(bot) {
   )
 }
 
-const REMOTE_ASK_STATE = {
-  sent: tr`결과 기다리는 중`,
-  done: tr`처리함`,
-  off: tr`받기 꺼짐`,
-  expired: tr`시간 초과`,
-  older: tr`더 새 요청이 있어 건너뜀`,
-  invalid: tr`요청을 온전히 받지 못함`,
-  timeout: tr`시간 초과(30분 넘게 결과 없음)`
-}
-
-/** 0.9.36 다른 컴퓨터에 보낸 요청. 결과가 오면 봇별 결과를 줄로 보임. what은 요청마다 무엇을 보냈는지 */
-function remoteAskBox(title, list, what) {
-  if (list.length === 0) return null
-  const time = (at) => new Date(at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
-  return el(
-    'div',
-    { class: 'box small' },
-    el('strong', {}, title),
-    ...list.map((a) =>
-      el(
-        'div',
-        {},
-        el('p', { class: a.state === 'done' || a.state === 'sent' ? '' : 'warn' }, `${time(a.at)} · ${a.computer} · ${what(a)} · ${REMOTE_ASK_STATE[a.state] ?? a.state}`),
-        ...a.outcomes.map((o) => el('p', { class: o.ok ? 'muted' : 'warn' }, `${o.ok ? '✓' : '✕'} ${o.name}: ${o.message}`))
-      )
-    )
-  )
-}
-
-const AUTO_STATUS = { written: tr`다시 씀`, failed: tr`실패`, skip: tr`건너뜀` }
-
-/** 0.9.37 지침이 바뀌어 스스로 다시 적용한 최근 결과. 한 줄과, 다시 씀·실패·건너뜀 봇의 까닭 */
-function autoReapplyBox() {
-  const a = state.autoReapply
-  if (!a) return null
-  const when = new Date(a.at).toLocaleString(locale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-  return el(
-    'div',
-    { class: 'box small' },
-    el('strong', {}, tr`최근 자동 지침 다시 적용`),
-    el('p', { class: a.failed > 0 ? 'warn' : '' }, tr`${when} · ${a.written}개 다시 씀 · ${a.same}개 이미 같음 · ${a.skipped}개 건너뜀${a.failed > 0 ? tr` · ${a.failed}개 실패` : ''}`),
-    ...a.rows.map((r) => el('p', { class: r.status === 'failed' ? 'warn' : 'muted' }, `${AUTO_STATUS[r.status]} · ${r.name}: ${r.reason}`))
-  )
-}
-
-/** 0.9.30 「조직도」: 팀·직책·직원을 선으로 이은 화면을 연다. 0.9.31부터 시스템 기본 웹 브라우저로 연다(흐름 보기와 같은 서버) */
+/** 0.9.30 「조직도」: 팀·직책·직원을 선으로 이은 화면을 연다. 0.9.59부터 Orca 브라우저 탭으로 연다(흐름 보기와 같은 서버) */
 async function openChart() {
   try {
     await orca.plugin.request('orgchart.open', null, MID)
@@ -690,11 +645,11 @@ function remoteRoleBox(r) {
     tr`역할 바꾸기`,
     async () => {
       await orca.plugin.request('org.remote.apply', { planId: plan.plan }, MID)
-      return { name: bot.name, ok: true, message: tr`${bot.computer}에 요청을 보냈습니다. 1~2분 뒤 조직 탭 위에 결과가 보입니다.` }
+      return { name: bot.name, ok: true, message: tr`${bot.computer}에 요청을 보냈습니다. 보통 1~2분 뒤 바뀌고, 바꾸지 못하면 조직 탭에서 알립니다.` }
     },
     async () => {
       r.plan = null
-      await loadRemoteAsks()
+      state.askWaiting = true
     }
   )
   return el(
@@ -1214,7 +1169,9 @@ function autosView() {
 function projectsView() {
   const p = state.projects
   if (!p) return pending('projects')
-  const picked = state.picked
+  // 접힌 섹션에 든 것과 목록에서 사라진 것은 고르기를 푼다. 보이지 않는 채로 삭제되지 않게 한다
+  const picked = state.picked.filter((id) => p.rows.some((r) => r.id === id && !state.projectsFolded.includes(r.hidden ? 'hidden' : 'active')))
+  if (picked.length < state.picked.length) Object.assign(state, { picked, confirmDelete: false })
   const run = (action, title) =>
     act(title, () => orca.plugin.request('projects.act', { action, ids: picked }, LONG), async () => {
       state.picked = []
@@ -1241,31 +1198,50 @@ function projectsView() {
           el('div', { class: 'row' }, button(tr`삭제(파일은 그대로 둠)`, () => run('unregister', tr`삭제(등록 해제)`), { class: 'danger' }), button(tr`취소`, () => { state.confirmDelete = false; draw() }, { class: 'link' }))
         )
       : null,
-    p.rows.length === 0
-      ? el('p', { class: 'muted' }, tr`등록된 프로젝트가 없습니다`)
-      : el(
-          'ul',
-          { class: 'plist', 'aria-label': tr`등록 프로젝트` },
-          p.rows.map((r) => {
-            const guard = projectGuard(r)
-            return el(
-              'li',
-              {},
-              el('input', {
-                type: 'checkbox',
-                'aria-label': tr`${r.name} 고르기`,
-                checked: picked.includes(r.id),
-                onChange: (ev) => { state.picked = toggle(picked, r.id, ev.target.checked); state.confirmDelete = false; draw() }
-              }),
-              el(
-                'div',
-                { class: 'pbody' },
-                el('div', { class: 'pline' }, el('span', { class: 'pname' }, r.name), ...projectTags(r).map((t) => el('span', { class: `badge${t === tr`보호` || t === tr`삭제 불가` ? ' warn' : ''}`, title: guard || undefined }, t))),
-                el('div', { class: 'pmeta small muted', title: `${r.path}${guard ? `\n${guard}` : ''}` }, projectMeta(r, Date.now()))
-              )
-            )
-          })
-        )
+    p.rows.length === 0 ? el('p', { class: 'muted' }, tr`등록된 프로젝트가 없습니다`) : [el('p', { class: 'small muted' }, tr`⚠️ 폴더를 찾을 수 없음 · 🚫 삭제할 수 없음`), projectSection('active'), projectSection('hidden')]
+  )
+}
+
+/** 0.9.59 접었다 펴는 프로젝트 섹션 @param {'active' | 'hidden'} id */
+function projectSection(id) {
+  const hidden = id === 'hidden'
+  const rows = state.projects.rows.filter((r) => r.hidden === hidden)
+  const folded = state.projectsFolded.includes(id)
+  const title = hidden ? tr`숨김 프로젝트 ${rows.length}` : tr`활성 프로젝트 ${rows.length}`
+  const flip = () => {
+    state.projectsFolded = toggle(state.projectsFolded, id, !folded)
+    orca.storage.set('projectsFolded', state.projectsFolded).catch(() => undefined)
+    draw()
+  }
+  return el(
+    'section',
+    {},
+    el(
+      'h3',
+      {},
+      el('button', { type: 'button', class: 'fold', 'aria-expanded': String(!folded), 'data-focus': `fold:${id}`, title: folded ? tr`펴기` : tr`접기`, onClick: flip }, el('span', { class: 'chev' }), title)
+    ),
+    folded ? null : rows.length === 0 ? el('p', { class: 'small muted' }, hidden ? tr`숨김 프로젝트가 없습니다` : tr`활성 프로젝트가 없습니다`) : el('ul', { class: 'plist', 'aria-label': title }, rows.map(projectRow))
+  )
+}
+
+function projectRow(r) {
+  const guard = projectGuard(r)
+  return el(
+    'li',
+    {},
+    el('input', {
+      type: 'checkbox',
+      'aria-label': tr`${r.name} 고르기`,
+      checked: state.picked.includes(r.id),
+      onChange: (ev) => { state.picked = toggle(state.picked, r.id, ev.target.checked); state.confirmDelete = false; draw() }
+    }),
+    el(
+      'div',
+      { class: 'pbody' },
+      el('div', { class: 'pline' }, projectMarks(r).map(({ mark, text }) => el('span', { class: 'pmark', role: 'img', 'aria-label': text, title: text }, mark)), el('span', { class: 'pname' }, r.name), ...projectTags(r).map((t) => el('span', { class: `badge${t === tr`보호` || t === tr`삭제 불가` ? ' warn' : ''}`, title: guard || undefined }, t))),
+      el('div', { class: 'pmeta small muted', title: `${r.path}${guard ? `\n${guard}` : ''}` }, projectMeta(r, Date.now()))
+    )
   )
 }
 
@@ -1674,6 +1650,8 @@ orca.storage
   .finally(async () => {
     // 조직 탭 정렬 기준(0.9.2). 처음 그리기 전에 읽어 순서가 한 번 바뀌어 보이지 않게
     state.orgSort = orgSortOf(await orca.storage.get('orgSort').catch(() => null))
+    state.projectsFolded = (await orca.storage.get('projectsFolded').catch(() => null)) ?? state.projectsFolded
+    state.told = await orca.storage.get('toldFailures').catch(() => null)
     draw()
     void loaders[state.tab]()
     void showLate(true)

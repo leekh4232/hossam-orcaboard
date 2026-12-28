@@ -8,7 +8,7 @@ import { say, tr } from '../../panel/i18n.js'
  */
 export const VERIFY0 = { passed: true, orca: '1.4.310', date: '2026-12-15', apiMajor: 1 } as const
 
-export type RawRepo = { id: string; path: string; displayName: string; kind?: string; addedAt?: number; hiddenAt?: number | null }
+export type RawRepo = { id: string; path: string; displayName: string; kind?: string; addedAt?: number; hiddenAt?: number | null; executionHostId?: string | null; connectionId?: string | null }
 export type RawWorktree = {
   id: string
   repoId: string
@@ -156,6 +156,7 @@ export function buildRows(input: ProjectInput): ProjectRow[] {
         home: homePath(repo.path, input.home),
         kind: repo.kind === 'folder' ? 'folder' : 'git',
         hidden: Boolean(repo.hiddenAt),
+        local: (repo.executionHostId ?? 'local') === 'local' && !repo.connectionId,
         lastUsedAt: last,
         idleHours: Number.isFinite(idleHours) ? Math.round(idleHours * 10) / 10 : 9999,
         candidate: idleHours >= input.idleHours && protections.length === 0,

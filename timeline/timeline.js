@@ -1,21 +1,20 @@
-// 시스템 기본 브라우저의 대시보드(타임라인) 화면. 읽기만 하고, 보고 있는 작업의 id는 주소로 받는다.
+// Orca 브라우저 탭의 대시보드(타임라인) 화면. 읽기만 하고, 보고 있는 작업의 id는 주소로 받는다.
 // @ts-check
 import { connect, request } from './api.js'
 import { startAppBar } from '../panel/appbar.js'
-import { avatarStore, AVATAR_EVERY_MS, clock, colorOf, dayClock, duration, etaText, startOfDay } from '../panel/format.js'
+import { avatarStore, AVATAR_EVERY_MS, clock, colorOf, dayClock, duration, etaText } from '../panel/format.js'
 import { aiName } from '../panel/usage.js'
 import {
+  clusters,
   costParts,
   dollars,
+  entryKey,
   entryText,
   forecast,
-  groupAt,
-  groups,
-  lanes,
+  ganttRows,
   looseFacts,
   looseState,
   modelText,
-  outcomeText,
   spendingNotes,
   ticks,
   timeScale,
@@ -23,13 +22,12 @@ import {
   verdict,
   workerEnd
 } from './format.js'
-import { locale, tr } from '../panel/i18n.js'
+import { locale, say, tr } from '../panel/i18n.js'
 /** @typedef {import('../src/protocol').TaskDetail} TaskDetail */
 /** @typedef {import('../src/protocol').Spending} Spending */
 /** @typedef {import('../src/protocol').Avatar} Avatar */
 
 const PERIOD = 30_000
-const SHOWN = 7
 const NARROW = 760
 const STATUS = { planned: tr`시작 전`, in_progress: tr`진행 중`, waiting: tr`기다리는 중`, needs_you: tr`답을 기다림` }
 
@@ -38,15 +36,14 @@ const main = /** @type {HTMLElement} */ (document.querySelector('main'))
 const tip = get('tip')
 
 let id = ''
-/** 카드의 워커 줄에서 대시보드를 열었으면 그 워커의 dispatch id. 그 막대를 강조한다 */
+/** 카드의 워커 줄에서 대시보드를 열었으면 그 워커의 dispatch id. 그 줄을 강조한다 */
 let focusWorker = ''
 /** @type {TaskDetail | null} */
 let detail = null
 /** 읽는 중이면 null @type {Spending | Error | null} */
 let spending = null
-/** 펼친 기록 묶음의 시각 @type {Set<number>} */
-let opened = new Set()
-let showAll = false
+/** 간트차트에서 펼친 줄과 기록의 열쇠. 새로 읽어도 남는다 @type {Set<string>} */
+let openRows = new Set()
 let tableOpen = false
 let lastRead = 0
 /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -168,11 +165,38 @@ function drawSummary({ task, closedAt, startedAt, readAt, waitedMinutes, ...data
   return nodes.filter((node) => node !== null)
 }
 
-// ---------- 시간축 ----------
+// ---------- 간트차트 ----------
+
+/** 펼친 상세의 기록 목록 @param {import('../src/protocol').Entry[]} list @param {number} now */
+const drawEntries = (list, now) =>
+  el(
+    'ul',
+    'inside-log',
+    ...list.map((entry) => {
+      const [name, text] = entryText(entry)
+      return el('li', '', el('span', 'clock', `${dayClock(entry.at, now)} `), el('b', '', `${name} `), text, entry.text ? el('p', 'full', entry.text) : null)
+    })
+  )
+
+/** 모두 펼쳐져 있으면 닫고, 아니면 펼친다 @param {string[]} keys */
+function toggleRows(keys) {
+  const open = isOpen(keys)
+  for (const key of keys) {
+    if (open) openRows.delete(key)
+    else openRows.add(key)
+  }
+  draw()
+}
+/** @param {string[]} keys */
+const isOpen = (keys) => keys.every((key) => openRows.has(key))
+
+/** 화면에 넣기 전에 어림한 글의 폭(px). 한글은 영어나 숫자보다 넓고, 끝의 30은 글과 막대의 안쪽 여백이다 @param {string} text */
+const textWidth = (text) => [...text].reduce((sum, letter) => sum + (/[가-힣]/.test(letter) ? 12 : 7), 30)
 
 /** @param {TaskDetail} data */
-function drawChart(data) {
-  const { readAt, spans, left, waits, workers, timeline, closedAt } = data
+function drawGantt(data) {
+  const { readAt, left, waits, workers, untimed, closedAt } = data
+  const { rows: jobs, rest } = ganttRows(data)
   const ahead = forecast(data)
   const scale = timeScale(data, ahead ? Math.max(ahead.to, ...ahead.running, ...ahead.left.map(({ to }) => to)) : readAt)
   const { x } = scale
@@ -186,10 +210,9 @@ function drawChart(data) {
     node.style.left = `${x(from)}%`
     if (to > from) node.style.width = `${x(to) - x(from)}%`
     grid.append(node)
-    return node
   }
   if (ahead) area('end', ahead.from, ahead.to)
-  for (const { at, label, now } of ticks(scale, readAt, narrow ? 5 : 8, closedAt ? tr`끝남` : tr`지금`)) {
+  for (const { at, label, now } of ticks(scale, readAt, narrow ? 4 : 8, closedAt ? tr`끝남` : tr`지금`)) {
     const at100 = x(at)
     const text = el('span', now ? 'now' : at100 < 3 ? 'first' : at100 > 97 ? 'last' : '', label)
     text.style.left = `${at100}%`
@@ -200,10 +223,7 @@ function drawChart(data) {
   for (const { from, to } of scale.folds) area('fold', from, to)
   if (!closedAt || scale.end > closedAt) area('now', readAt, readAt)
 
-  /** @param {Node | string} name @param {HTMLElement[]} marks @param {string} [className] */
-  const row = (name, marks, className = '') =>
-    el('div', `row ${className}`, el('div', 'name', name), el('div', 'track', ...marks))
-  /** 막대 옆 글. 자리가 없으면 왼쪽이나 막대 안에 둔다 @param {number} from @param {number} to @param {Node[]} body */
+  /** 막대 옆 글. 자리가 없으면 왼쪽이나 막대 안에, 막대가 글보다 짧으면 막대 아래에 둔다 @param {number} from @param {number} to @param {(Node | null)[]} body */
   const note = (from, to, ...body) => {
     const node = el('span', 'note', ...body)
     const room = narrow ? 55 : 74
@@ -211,104 +231,128 @@ function drawChart(data) {
     const covers = !closedAt && to < x(readAt) && to + (narrow ? 34 : 20) > x(readAt)
     if (to <= room && !(covers && from >= 100 - room)) node.style.left = `max(${to}%, calc(min(${from}%, 100% - 12px) + 12px))`
     else if (from >= 100 - room) node.style.right = `max(${100 - from}%, 12px)`
-    else {
+    else if (narrow && ((to - from) / 100) * (innerWidth - 36) < textWidth(node.textContent ?? '')) {
+      node.classList.add('below')
+      node.style.right = `${100 - to}%`
+    } else {
       node.classList.add('inside')
       node.style.right = `calc(${100 - to}% + 6px)`
     }
     return node
   }
-  /** @param {string} fill @param {number} from @param {number} to @param {string} text @param {number} at 누르면 펼칠 기록의 시각 */
-  const bar = (fill, from, to, text, at) => {
-    const node = place(el('button', `bar ${fill}`), x(from), x(to))
+  /** 이름 칸은 단추다. 키보드로는 여기서 펼친다 @param {string} title @param {Node} under @param {string[]} keys */
+  const nameButton = (title, under, keys) => {
+    const node = el('button', 'name', el('span', 'title', title), under)
     node.setAttribute('type', 'button')
-    node.setAttribute('aria-label', tr`${text}. 기록 펼치기`)
-    node.dataset.tip = text
-    node.dataset.at = String(at)
+    node.setAttribute('aria-expanded', String(isOpen(keys)))
+    node.dataset.key = keys[0]
     return node
   }
 
   const rows = el('div', 'rows')
-  let running = 0
-  for (const span of spans) {
-    const { name, estimate, from, end, minutes } = span
-    const to = span.to ?? readAt
-    const planned = estimate ? tr` / 예상 ${duration(estimate)}` : ''
-    const late = estimate !== null && minutes - estimate >= 1
+  /** @param {import('./format.js').GanttRow} job @param {number} [end] 남은 예상까지 더한 끝 @param {boolean} [placed] 거짓이면 시각을 몰라 글만 둔다 */
+  const drawJob = ({ key, kind, title, from, to, tone, word, note: took, plan, late, entries }, end = to ?? from, placed = true) => {
+    const when = to === null ? dayClock(from, readAt) : `${dayClock(from, readAt)}~${to === readAt && !closedAt ? tr`지금` : dayClock(to, readAt)}`
+    const facts = [word, ...(tone === 'left' || !placed ? [] : [when]), `${took}${plan}`].join(' · ')
     const marks = []
-    let last = to
-    if (end === 'now' && ahead) {
-      last = Math.max(to, ahead.running[running++])
-      if (last > to) marks.push(place(el('i', 'bar fill-rest'), x(from), x(last)))
+    if (placed) {
+      if (end > (to ?? from)) marks.push(place(el('i', 'bar fill-rest'), x(from), x(end)))
+      const bar = place(el('i', to === null ? 'point' : 'bar'), x(from), x(to ?? from))
+      bar.dataset.tip = `${title}: ${facts}`
+      marks.push(bar)
     }
-    const state = { now: closedAt ? tr`끝남 표시 없음` : tr`진행 중`, done: tr`끝남`, changed: tr`미뤄졌거나 이름이 바뀜` }[end]
-    marks.push(
-      bar(`fill-${end}`, from, to, `${name}: ${clock(from)}~${end === 'now' && !closedAt ? '' : clock(to)}, ${duration(minutes)}${planned}, ${state}`, span.to ?? from),
-      note(x(from), x(last), el('b', late ? 'icon warn' : '', duration(minutes)), el('span', 'muted', planned))
-    )
-    rows.append(row(end === 'now' && !closedAt ? el('b', '', name) : name, marks))
+    const beside = note(placed ? x(from) : 0, placed ? x(end) : 0, el('b', late ? 'icon warn' : '', took), plan ? el('span', 'muted', plan) : null)
+    if (!placed) beside.style.left = '0'
+    const state = el('span', 'state', el('span', 'icon', word), el('span', 'muted', ` · ${kind}`))
+    const row = el('div', `row t-${tone}${key === `worker:${focusWorker}` ? ' focus' : ''}`, nameButton(title, state, [key]), el('div', 'track', ...marks, beside))
+    row.addEventListener('click', () => toggleRows([key]))
+    rows.append(row)
+    if (!openRows.has(key)) return
+    rows.append(el('div', `pane t-${tone}`, el('p', '', el('b', '', title)), el('p', 'muted', facts), entries.length ? drawEntries(entries, readAt) : null))
+  }
+
+  let running = 0
+  for (const job of jobs) {
+    // 남은 예상은 진행 중인 단계에만 있고, spans와 같은 순서다
+    const until = ahead && job.key.startsWith('step:') && job.tone === 'now' ? ahead.running[running++] : 0
+    drawJob(job, Math.max(job.to ?? job.from, until))
   }
   left.forEach(({ name, estimate }, at) => {
-    const text = estimate ? tr`예상 ${duration(estimate)}` : tr`예상 시간 없음`
     const when = ahead?.left[at]
-    const marks = when && estimate ? [place(el('i', 'bar fill-left'), x(when.from), x(when.to))] : []
-    const spot = when ? [x(when.from), x(when.to)] : [0, 0]
-    const label = note(spot[0], spot[1], el('span', 'muted', when ? text : `${closedAt ? tr`시작 기록 없음` : tr`시작 전`}, ${text}`))
-    if (!when) label.style.left = '0'
-    rows.append(row(el('span', 'muted', name), [...marks, label]))
+    drawJob(
+      {
+        key: `left:${at}:${name}`, kind: say('단계', '한 줄'), title: name, from: when?.from ?? readAt, to: when?.to ?? null, tone: 'left',
+        word: closedAt ? tr`시작 기록 없음` : tr`시작 전`, note: estimate ? tr`예상 ${duration(estimate)}` : tr`예상 시간 없음`, plan: '', late: false, entries: []
+      },
+      undefined,
+      !!when
+    )
   })
 
-  const total = workers.reduce((sum, worker) => sum + workerEnd(worker, readAt) - worker.from, 0) / 60_000
-  lanes(workers).forEach((lane, at) => {
-    const name = el('span', '', tr`워커 `, el('span', 'muted', tr`${workers.length}번 맡김, 모두 ${duration(total)}`))
-    const marks = lane.map((run) => {
-      const { id: worker, title, from, to, outcome } = run
-      const end = workerEnd(run, readAt)
-      const fill = { failed: 'failed', stopped: 'stopped', succeeded: 'work', running: 'work' }[outcome]
-      const took = to === null && outcome !== 'running' ? tr`끝난 시각 모름` : duration((end - from) / 60_000)
-      const text = `${title}: ${clock(from)}~${to === null ? '' : clock(to)}, ${took}, ${outcomeText(outcome)}`
-      const focused = worker === focusWorker
-      return bar(`worker fill-${fill}${focused ? ' focus' : ''}`, from, end, focused ? tr`${text} (카드에서 고른 워커)` : text, to ?? from)
+  for (const { id: worker, title } of untimed) {
+    drawJob(
+      {
+        key: `worker:${worker}`, kind: say('워커', '한 줄'), title, from: readAt, to: null, tone: 'off',
+        word: tr`기록을 읽지 못함`, note: tr`맡긴 시각 모름`, plan: '', late: false, entries: []
+      },
+      undefined,
+      false
+    )
+  }
+
+  if (rest.length) {
+    const all = rest.map(entryKey)
+    const name = nameButton(tr`그 밖의 기록`, el('span', 'muted', tr`${rest.length}건, 점마다 펼침`), all)
+    name.dataset.key = 'rest'
+    name.addEventListener('click', () => toggleRows(all))
+    const dots = clusters(rest, x, narrow ? 8 : 2.8).map((list) => {
+      const [what, title] = entryText(list[0])
+      const keys = list.map(entryKey)
+      const text = `${dayClock(list[0].at, readAt)} ${what}: ${title}${list.length > 1 ? tr` (함께 ${list.length - 1}건)` : ''}`
+      const dot = place(el('button', 'dot', list.length > 1 ? String(list.length) : null), x(list[0].at))
+      dot.setAttribute('type', 'button')
+      dot.setAttribute('aria-label', tr`${text}. 기록 펼치기`)
+      dot.setAttribute('aria-expanded', String(isOpen(keys)))
+      dot.dataset.tip = text
+      dot.dataset.key = keys[0]
+      dot.addEventListener('click', () => toggleRows(keys))
+      return dot
     })
-    rows.append(row(at ? '' : name, marks, at ? 'packed' : 'slim gap'))
-  })
+    rows.append(el('div', 'row rest', name, el('div', 'track', ...dots)))
+    const shown = rest.filter((entry) => openRows.has(entryKey(entry)))
+    if (shown.length) rows.append(el('div', 'pane rest', drawEntries(shown, readAt)))
+  }
 
-  const dots = groups(timeline).map(({ at, list, top }) => {
-    const [what, title] = entryText(top)
-    const text = `${clock(at)} ${what}: ${title}${list.length > 1 ? tr` (함께 ${list.length - 1}건)` : ''}`
-    const node = place(el('button', `dot${list.length > 2 ? ' many' : ''}${opened.has(at) ? ' open' : ''}`), x(at))
-    node.setAttribute('type', 'button')
-    node.setAttribute('aria-label', tr`${text}. 기록 펼치기`)
-    node.dataset.tip = text
-    node.dataset.at = String(at)
-    return node
-  })
-  rows.append(row(el('span', '', tr`기록 `, el('span', 'muted', tr`누르면 아래에서 펼쳐짐`)), dots, 'slim'))
-
-  /** @param {boolean} shown @param {string} key @param {string} text */
+  /** @param {unknown} shown @param {string} key @param {string} text */
   const legend = (shown, key, text) => (shown ? el('span', '', el('i', `key ${key}`), text) : null)
-  const ends = new Set(spans.map(({ end }) => end))
-  const outcomes = new Set(workers.map(({ outcome }) => outcome))
+  const tones = new Set(jobs.map(({ tone }) => tone))
   const notes = el(
     'div',
     'legend',
-    legend(ends.has('done'), 'fill-done', tr`끝난 단계`),
-    legend(ends.has('changed'), 'fill-changed', tr`미뤄졌거나 이름이 바뀐 단계`),
-    legend(ends.has('now'), 'fill-now', closedAt ? tr`끝남 표시가 없는 단계` : tr`하고 있는 단계`),
-    legend(!!ahead && ends.has('now'), 'fill-rest', tr`남은 예상`),
-    legend(!!ahead && left.length > 0, 'fill-left', tr`남은 단계`),
-    legend(!!ahead, 'end', tr`예상 종료 범위`),
-    legend(workers.length > 0, 'fill-work', tr`워커`),
-    legend(outcomes.has('stopped'), 'fill-stopped', tr`중단된 워커`),
-    legend(outcomes.has('failed'), 'fill-failed', tr`실패한 워커`),
-    legend(waits.length > 0, 'hatch', tr`답 대기`),
-    legend(scale.folds.length > 0, 'fold', tr`기록이 없어 접은 시간 ${duration(scale.folds.reduce((sum, { from, to }) => sum + to - from, 0) / 60_000)}`)
+    legend(tones.has('now'), 't-now', tr`진행 중`),
+    legend(tones.has('done'), 't-done', tr`완료`),
+    legend(tones.has('bad'), 't-bad', tr`실패`),
+    legend(tones.has('warn'), 't-warn', tr`확인 필요`),
+    legend(tones.has('off'), 't-off', tr`중단됐거나 미뤄졌거나 끝을 모름`),
+    legend(ahead?.running.some((until) => until > readAt), 'fill-rest', tr`남은 예상`),
+    legend(ahead && left.length, 't-left', tr`남은 단계`),
+    legend(ahead, 'end', tr`예상 종료 범위`),
+    legend(waits.length, 'hatch', tr`답 대기`),
+    legend(scale.folds.length, 'fold', tr`기록이 없어 접은 시간 ${duration(scale.folds.reduce((sum, { from, to }) => sum + to - from, 0) / 60_000)}`)
   )
+  const total = workers.reduce((sum, worker) => sum + workerEnd(worker, readAt) - worker.from, 0) / 60_000
   const chart = get('chart')
-  chart.classList.toggle('few', spans.length + left.length < 5)
-  return [el('div', 'plot', grid, axis, rows), notes]
+  chart.classList.toggle('few', jobs.length + left.length < 5)
+  return [
+    el('h2', '', tr`간트차트`),
+    workers.length ? el('p', 'muted', tr`워커 ${workers.length}번 맡김, 모두 ${duration(total)}. 워커 막대는 맡긴 때부터 끝난 때(끝나지 않았으면 지금)까지이며, 쉬거나 답을 기다린 시간도 들어 있어 실제로 일한 시간이 아닙니다.`) : null,
+    // 시각을 아는 것이 하나도 없으면 시간축을 그리지 않는다
+    el('div', 'plot', ...(jobs.length + left.length + rest.length ? [grid, axis] : []), rows),
+    notes
+  ].filter((node) => node !== null)
 }
 
-// ---------- 이슈, 기록 ----------
+// ---------- 이슈 ----------
 
 /** @param {TaskDetail} data */
 function drawIssues({ issues }) {
@@ -337,68 +381,6 @@ function drawIssues({ issues }) {
       el('p', 'muted', issue.answer === null ? tr`이 질문에 달린 답 기록 없음` : tr`답: ${issue.answer}`)
     )
   })
-}
-
-/** @param {TaskDetail} data */
-function drawLog({ timeline }) {
-  const all = groups(timeline).reverse()
-  const shown = showAll ? all : all.slice(0, SHOWN)
-  const days = new Set(all.map(({ at }) => startOfDay(at))).size
-  let day = 0
-  const nodes = shown.flatMap(({ at, list, top }) => {
-    const [what, title] = entryText(top)
-    const box = /** @type {HTMLDetailsElement} */ (document.createElement('details'))
-    box.dataset.group = String(at)
-    box.open = opened.has(at)
-    box.append(
-      el(
-        'summary',
-        '',
-        el('span', 'clock', clock(at)),
-        el('span', '', el('span', 'muted', `${what} `), title),
-        el('span', 'muted more', list.length > 1 ? tr`함께 ${list.length - 1}건` : '')
-      ),
-      el(
-        'ul',
-        'inside-log',
-        ...list.map((entry) => {
-          const [name, text] = entryText(entry)
-          return el('li', '', el('b', '', `${name} `), text, entry.text ? el('p', 'full', entry.text) : null)
-        })
-      )
-    )
-    box.addEventListener('toggle', () => {
-      if (box.open) opened.add(at)
-      else opened.delete(at)
-      document.querySelector(`.dot[data-at="${at}"]`)?.classList.toggle('open', box.open)
-    })
-    const today = startOfDay(at)
-    const head = days > 1 && today !== day
-    day = today
-    const date = new Date(at)
-    return head ? [el('p', 'day', tr`${date.getMonth() + 1}월 ${date.getDate()}일`), box] : [box]
-  })
-  const more = get('more')
-  more.hidden = all.length <= SHOWN
-  more.textContent = showAll ? tr`최근 기록만 보기` : tr`앞선 기록 ${all.length - SHOWN}묶음 더 보기`
-  return nodes
-}
-
-/** 막대나 점을 누르면 그 시각의 기록을 펼쳐 보인다 @param {number} at */
-function openLog(at) {
-  if (!detail) return
-  const list = groups(detail.timeline)
-  const index = groupAt(list, at)
-  const group = list[index]
-  if (!group) return
-  opened.add(group.at)
-  // 최근 것부터 SHOWN개만 보이므로, 그보다 앞선 묶음이면 모두 펼친다.
-  showAll ||= index < list.length - SHOWN
-  draw()
-  const box = document.querySelector(`[data-group="${group.at}"]`)
-  box?.scrollIntoView({ block: 'nearest' })
-  const summary = box?.querySelector('summary')
-  summary?.focus({ preventScroll: true })
 }
 
 // ---------- 사용량 ----------
@@ -434,18 +416,19 @@ function drawTable({ models }) {
   )
 }
 
+/** 요금과 그 설명. 자리가 넓으면 나란히 놓이는 두 덩이다 */
 function drawSpending() {
   if (spending === null) return [el('p', 'muted', tr`사용량을 읽는 중입니다`)]
   const again = el('button', '', tr`다시 읽기`)
   again.id = 'read-spending'
   again.addEventListener('click', () => void readSpending())
   if (spending instanceof Error) {
-    return [el('p', 'warn', tr`사용량을 읽지 못했습니다. (${spending.message})`), el('p', '', again)]
+    return [el('div', '', el('p', 'warn', tr`사용량을 읽지 못했습니다. (${spending.message})`), el('p', '', again))]
   }
   if (!spending.workers) return [el('p', 'muted', tr`맡긴 워커가 없습니다. 봇이 직접 쓴 양은 작업별로 나눌 수 없습니다.`)]
   const { total, parts, tokens } = costParts(spending)
   const notes = spendingNotes(spending).map((text) => el('p', 'warn small', text))
-  if (!spending.models.length) return [el('p', 'cost', tr`알 수 없음`), ...notes, el('p', '', again)]
+  if (!spending.models.length) return [el('p', 'cost', tr`알 수 없음`), el('div', '', ...notes, el('p', '', again))]
 
   const stack = el('div', 'stack')
   stack.setAttribute('role', 'img')
@@ -465,17 +448,25 @@ function drawSpending() {
   table.open = tableOpen
   table.addEventListener('toggle', () => (tableOpen = table.open))
   return [
-    el('p', 'cost', total === null ? tr`요금 알 수 없음` : tr`약 ${dollars(total)}`),
-    el('p', 'muted', tr`토큰 ${tokenText(tokens)}, ${spending.models.map(({ name }) => modelText(name)).join(', ')}`),
-    ...(total ? [stack, list] : []),
-    table,
-    ...notes,
     el(
-      'p',
-      'muted small',
-      tr`API 요금으로 환산한 추정치이며 실제 청구액이 아닙니다. 요금은 Claude만 계산합니다. 워커 사용량만 셌고, 봇이 대화에서 쓴 양과 Claude Code의 보조 호출은 빠져 있습니다. 요금표는 Anthropic 공식 문서에서 ${spending.pricedOn}에 확인한 것입니다.`
+      'div',
+      '',
+      el('p', 'cost', total === null ? tr`요금 알 수 없음` : tr`약 ${dollars(total)}`),
+      el('p', 'muted', tr`토큰 ${tokenText(tokens)}, ${spending.models.map(({ name }) => modelText(name)).join(', ')}`),
+      ...(total ? [stack, list] : [])
     ),
-    el('p', '', again)
+    el(
+      'div',
+      '',
+      table,
+      ...notes,
+      el(
+        'p',
+        'muted small',
+        tr`API 요금으로 환산한 추정치이며 실제 청구액이 아닙니다. 요금은 Claude만 계산합니다. 워커 사용량만 셌고, 봇이 대화에서 쓴 양과 Claude Code의 보조 호출은 빠져 있습니다. 요금표는 Anthropic 공식 문서에서 ${spending.pricedOn}에 확인한 것입니다.`
+      ),
+      el('p', '', again)
+    )
   ]
 }
 
@@ -486,16 +477,13 @@ function draw() {
   const { task, readAt, closedAt, workersUnread, loose } = detail
   // 다시 그려도 초점을 잃지 않게 같은 자리를 찾아 돌려준다.
   const active = document.activeElement
-  const box = active?.closest('[data-group]')
   const focus =
     active instanceof HTMLElement
       ? active.id
         ? `#${active.id}`
-        : box instanceof HTMLElement
-          ? `[data-group="${box.dataset.group}"] summary`
-          : active.dataset.tip && active.dataset.at
-            ? `.${active.classList[0]}[data-at="${active.dataset.at}"]`
-            : null
+        : active.dataset.key
+          ? `[data-key="${CSS.escape(active.dataset.key)}"]`
+          : null
       : null
 
   document.title = task.title
@@ -513,29 +501,28 @@ function draw() {
   get('stale').hidden = !loose?.stale
   get('stale').textContent = loose?.stale ? tr`${dayClock(readAt, Date.now())}에 마지막으로 읽은 내용입니다. 지금은 새로 읽지 못했습니다.` : ''
   // 맡긴 워커가 없는 대화에는 그릴 시간축도 셀 사용량도 없다
-  const empty = !!loose && !detail.workers.length
-  for (const name of ['chart', 'log', 'spending']) get(name).hidden = empty
-  get('chart').replaceChildren(...(empty ? [] : drawChart(detail)))
+  const empty = !!loose && !detail.workers.length && !detail.untimed.length
+  for (const name of ['chart', 'spending']) get(name).hidden = empty
+  get('chart').replaceChildren(...(empty ? [] : drawGantt(detail)))
   const issues = drawIssues(detail)
   if (workersUnread) issues.push(el('li', 'warn', tr`워커 기록 일부를 읽지 못해 타임라인에서 빠졌을 수 있습니다.`))
   get('issues').hidden = !issues.length
   get('issues').querySelector('ul')?.replaceChildren(...issues)
-  get('groups').replaceChildren(...drawLog(detail))
   get('spent').replaceChildren(...drawSpending())
   main.hidden = false
   tip.hidden = true
   if (focus) /** @type {HTMLElement | null} */ (document.querySelector(focus))?.focus({ preventScroll: true })
   // 카드에서 고른 워커는 처음 그릴 때 한 번만 화면 안으로 옮긴다.
   if (focusWorker && !scrolledTo) {
-    const bar = document.querySelector('.bar.worker.focus')
-    if (bar) {
-      bar.scrollIntoView({ block: 'center', inline: 'center' })
+    const row = document.querySelector('.row.focus')
+    if (row) {
+      row.scrollIntoView({ block: 'center', inline: 'center' })
       scrolledTo = true
     }
   }
 }
 
-/** 고른 워커의 막대로 이미 옮겼는지 */
+/** 고른 워커의 줄로 이미 옮겼는지 */
 let scrolledTo = false
 
 async function readSpending() {
@@ -591,8 +578,8 @@ function show(next, worker = '') {
   id = next
   detail = null
   spending = null
-  opened = new Set()
-  showAll = tableOpen = false
+  openRows = new Set()
+  tableOpen = false
   main.hidden = true
   get('title').textContent = tr`작업 타임라인`
   get('meta').textContent = tr`읽는 중`
@@ -624,14 +611,6 @@ show(new URL(location.href).searchParams.get('id') ?? '', new URL(location.href)
 
 addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !event.isComposing) tip.hidden = true
-})
-get('more').addEventListener('click', () => {
-  showAll = !showAll
-  draw()
-})
-get('chart').addEventListener('click', (event) => {
-  const mark = event.target instanceof Element ? event.target.closest('[data-at]') : null
-  if (mark instanceof HTMLElement) openLog(Number(mark.dataset.at))
 })
 document.addEventListener('visibilitychange', schedule)
 

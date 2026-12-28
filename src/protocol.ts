@@ -318,7 +318,8 @@ export type Ai = { computer: string | null; runners: Runner[]; unread: boolean }
 export type Outcome = 'running' | 'succeeded' | 'failed' | 'stopped'
 
 /** 타임라인 한 줄. title은 한 줄짜리 글, text는 펼쳐야 보이는 전문(title과 같으면 null) */
-export type Entry = { at: number; title: string; text: string | null } & (
+/** of는 이 기록이 속한 일(워커의 dispatch id, 단계의 key, 질문의 사건 id). 시작과 끝을 이것으로 짝짓는다. 속한 일이 없으면 없음 */
+export type Entry = { at: number; title: string; text: string | null; of?: string } & (
   | { kind: 'made' | 'status' }
   | { kind: 'comment' | 'answer'; by: string }
   | { kind: 'question'; open: boolean }
@@ -377,6 +378,8 @@ export type TaskDetail = {
   left: { name: string; estimate: number | null }[]
   /** id는 dispatch id. 카드의 워커 줄에서 대시보드를 열면 그 막대를 강조한다. 도는 중이 아닌데 to가 null이면 끝난 시각을 모른다 */
   workers: { id: string; title: string; from: number; to: number | null; outcome: Outcome }[]
+  /** 기록을 읽지 못해 맡긴 시각도 모르는 워커 */
+  untimed: { id: string; title: string }[]
   issues: Issue[]
   timeline: Entry[]
   /** 워커 기록을 읽지 못했으면 true. 타임라인에서 워커가 빠질 수 있다 */
@@ -486,13 +489,13 @@ declare module 'orca' {
     'task.read': { input: { id: string }; output: TaskDetail }
     /** 대화 기록 파일을 훑으므로 대시보드를 열 때와 누를 때만 부른다 */
     'task.usage': { input: { id: string }; output: Spending }
-    /** 작업의 대시보드를 시스템 기본 브라우저에 연다(0.9.39). 실패하면 까닭을 던진다 */
+    /** 작업의 대시보드를 Orca 브라우저 탭에 연다(0.9.59. 열지 못하면 기본 브라우저). 실패하면 까닭을 던진다 */
     'task.open': { input: { id: string; worker?: string }; output: null }
-    /** 「남은 작업」 옆 「흐름 보기」. 모든 봇의 남은 작업을 선행 순서의 열로 놓은 화면을 시스템 기본 브라우저에 연다. 0.9.39 computer를 주면 그 컴퓨터 봇의 작업만 보인다(서버 대시보드) */
+    /** 「남은 작업」 옆 「흐름 보기」. 모든 봇의 남은 작업을 선행 순서의 열로 놓은 화면을 Orca 브라우저 탭에 연다. 0.9.39 computer를 주면 그 컴퓨터 봇의 작업만 보인다(서버 대시보드) */
     'flow.open': { input: { computer: string } | null; output: null }
     /** 0.9.39 이 컴퓨터의 Orca에 페어링된 서버의 화면 이름. 주소와 페어링 값은 넘기지 않는다 */
     'servers.read': { input: null; output: string[] }
-    /** 0.9.30 조직 탭 「조직도」. 팀·직책·직원을 선으로 이은 화면을 내장 브라우저 탭에 연다. 이미 연 탭이 있으면 앞으로 보인다 */
+    /** 0.9.30 조직 탭 「조직도」. 팀·직책·직원을 선으로 이은 화면을 Orca 브라우저 탭에 연다. 누를 때마다 새로 연다 */
     'orgchart.open': { input: null; output: null }
     /** 0.9.30 조직도가 읽는 직원 자료(src/orgchart.ts). 연결되지 않은 컴퓨터의 봇은 뺀다 */
     'org.chart': { input: null; output: import('./orgchart').Chart }

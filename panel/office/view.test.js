@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { BOT_LOADS, BOT_STATES, ORG_SORTS, botLoads, botStates, botWork, orgSortOf, sortBots, afterSave, agoText, changedLabels, draftOf, editOf, memoryLines, restoreDraft, splitSoul, keepEol, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, orNull, projectGuard, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle, workerCount } from './view.js'
+import { BOT_LOADS, BOT_STATES, ORG_SORTS, botLoads, botStates, botWork, orgSortOf, sortBots, afterSave, agoText, changedLabels, draftOf, editOf, memoryLines, restoreDraft, splitSoul, keepEol, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, newFailures, orNull, projectGuard, projectMarks, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle, workerCount } from './view.js'
 
 const CATALOG = {
   agents: {
@@ -30,6 +30,18 @@ test('카드·프로젝트 글', () => {
   assert.equal(projectState(row), '보임 · 40시간 안 씀')
   assert.equal(projectGuard(row), '삭제 불가: 열린 터미널 1개')
   assert.equal(projectGuard({ ...row, protections: ['일하는 워커 1개'] }), '일하는 워커 1개')
+})
+
+test('0.9.59 새 실패만 한 번 알림: 성공·기다림·더 새 요청은 빼고, 설치 전 자동 적용 실패도 알리지 않음', () => {
+  const ask = (id, state, outcomes = []) => ({ id, computer: '맥북', state, outcomes })
+  const auto = { at: 5, rows: [{ name: '문서 봇', status: 'failed', reason: '쓰기 거절' }, { name: '비서 봇', status: 'skip', reason: '역할 없음' }] }
+  const quiet = [ask('r1', 'sent'), ask('r2', 'older'), ask('r3', 'done', [{ name: '개발 봇', ok: true, message: '' }])]
+  assert.deepEqual(newFailures(quiet, null, null), { told: [], list: [] })
+  assert.deepEqual(newFailures(quiet, auto, null), { told: ['auto:5'], list: [] })
+  const asks = [ask('r4', 'off'), { ...ask('o1', 'timeout'), bot: '자료 봇' }, ask('r5', 'done', [{ name: '개발 봇', ok: true, message: '' }, { name: '연구 봇', ok: false, message: '파일 없음' }])]
+  const first = newFailures([...quiet, ...asks], auto, [])
+  assert.deepEqual(first.list.map((o) => `${o.name}: ${o.message}`), ['맥북 · 지침 다시 적용: 받기 꺼짐', '맥북 · 자료 봇: 시간 초과(30분 넘게 결과 없음)', '맥북 · 연구 봇: 파일 없음', '문서 봇: 쓰기 거절'])
+  assert.deepEqual(newFailures([...quiet, ...asks], auto, first.told), { told: first.told, list: [] })
 })
 
 test('결과·요약·체크', () => {
@@ -73,7 +85,9 @@ test('봇 상세: 정해 둔 모델과 강도를 Orca 기본값으로 되돌려 
 
 test('프로젝트 두 줄', () => {
   const row = { name: 'a', path: '/home/me/w/a', home: '~/w/a', kind: 'folder', hidden: true, candidate: false, idleHours: 1, lastUsedAt: 0, protections: ['일하는 워커 1개'], unregisterBlocks: [] }
-  assert.deepEqual(projectTags(row), ['숨김', '보호'])
+  assert.deepEqual(projectTags(row), ['보호'])
+  assert.deepEqual(projectMarks({ missing: true, protections: [], unregisterBlocks: ['열린 터미널 1개'] }), [{ mark: '⚠️', text: '폴더를 찾을 수 없음' }, { mark: '🚫', text: '삭제할 수 없음: 열린 터미널 1개' }])
+  assert.deepEqual(projectMarks({ missing: false, protections: [], unregisterBlocks: [] }), [])
   assert.equal(projectMeta(row, 1), '~/w/a · 폴더 · 쓴 적 없음')
   assert.equal(projectMeta({ ...row, lastUsedAt: 1 }, 1 + 3 * 86_400_000), '~/w/a · 폴더 · 3일 전')
   assert.equal(agoText(90 * 60_000), '1시간 전')

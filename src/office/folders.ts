@@ -1,6 +1,6 @@
 // 새 폴더 등록 후보. `~/workspace` 바로 아래 폴더 중 Orca에 없는 것을 찾는다. 읽기만 한다.
 import { existsSync } from 'node:fs'
-import { readdir, realpath } from 'node:fs/promises'
+import { readdir, realpath, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { homePath, pathKey, within, type RawRepo } from './projects'
 import type { FolderCandidate } from './protocol'
@@ -81,4 +81,26 @@ export async function scanFolders(options: {
     dismissed: options.dismissed,
     protectedPaths: options.protectedPaths
   })
+}
+
+let looking: { found: Set<string>; done: Promise<unknown> } | null = null
+
+/**
+ * 0.9.59 폴더가 없는 것이 확실한 경로(ENOENT, ENOTDIR). 권한 등 다른 까닭으로 읽지 못한 것은 넣지 않는다.
+ * 답하지 않는 디스크가 Node의 파일 읽기 자리를 모두 차지하지 않게 하나씩 보고, waitMs가 지나면 그때까지 찾은 것만 준다.
+ * 앞의 확인이 끝나지 않았으면 새로 묻지 않고 함께 기다린다
+ */
+export async function missingFolders(paths: string[], look: (path: string) => Promise<unknown> = stat, waitMs = 1000): Promise<Set<string>> {
+  if (!looking) {
+    const found = new Set<string>()
+    const each = async () => {
+      for (const path of paths) await look(path).catch((error) => ['ENOENT', 'ENOTDIR'].includes(error?.code) && found.add(path))
+    }
+    looking = { found, done: each().finally(() => (looking = null)) }
+  }
+  const { found, done } = looking
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([done, new Promise((resolve) => (timer = setTimeout(resolve, waitMs)))])
+  clearTimeout(timer)
+  return new Set(found)
 }

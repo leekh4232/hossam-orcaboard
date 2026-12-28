@@ -15,7 +15,7 @@ import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { createFinder } from './find'
 import { createLooseReader } from './loose'
 import { startDashboard, type Api, type Dashboard } from './server'
-import { findPluginKey } from './tab'
+import { findPluginKey, openLocal } from './tab'
 import { createUsageReader } from './usage'
 import { createUsageMemory, type UsageMemory } from './usagememory'
 import { askAccount, selectAccount, switchWarnOf, targetsOf } from './accounts'
@@ -77,7 +77,7 @@ async function claudeProjects(): Promise<string[]> {
   return [...new Set(real.filter((path) => path !== null))]
 }
 
-/** 브라우저에 연 화면이 서버에 붙기를 기다리는 시간. 브라우저를 처음 켜는 시간을 넉넉히 잡는다 */
+/** 연 화면이 서버에 붙기를 기다리는 시간. 기본 브라우저를 처음 켜는 시간을 넉넉히 잡는다 */
 const JOIN_MS = 15_000
 
 /** 매니페스트의 이름과 버전. 화면 코드에는 버전 숫자를 따로 적지 않는다(0.9.0) */
@@ -479,17 +479,17 @@ export function activateAll(
     'update.check': () => updater.check(true)
   }
 
-  // 0.9.39 대시보드·흐름 보기·조직도를 모두 시스템 기본 웹 브라우저로 연다(주인 결정). 이미 연 창을 앞으로 가져올 길이 없어 누를 때마다 새로 연다.
+  // 0.9.59 대시보드·흐름 보기·조직도를 모두 Orca 브라우저 탭으로 연다(주인 결정). 페이지마다 서버가 따로라 이미 연 탭을 찾지 않고 누를 때마다 새로 연다.
   // 브라우저는 한 서버에 동시에 여섯 연결까지만 열고 페이지마다 SSE 연결 하나를 계속 쓰므로, 페이지마다 서버를 따로 띄운다.
   // 서버는 그 페이지가 닫히면(연결이 끊기고 10초 뒤) 스스로 꺼진다.
   async function openPage(...page: Parameters<Dashboard['link']>) {
     const server = await startDashboard({ root: ROOT, api, awake: () => orca.storage.get('view'), log: orca.log })
     void server.closed.then(() => orca.log('대시보드 탭이 닫혀 서버를 끔'))
-    await openUrl(server.link(...page))
-    // 열기 명령은 브라우저가 화면을 띄우지 못해도 성공으로 끝난다. 화면이 서버에 붙은 것까지 본다(0.9.53)
+    await openLocal(() => server.link(...page), { runOrca, openUrl, openBoard, log: orca.log })
+    // 열기 명령은 화면을 띄우지 못해도 성공으로 끝난다. 화면이 서버에 붙은 것까지 본다(0.9.53)
     if (!(await server.joined(JOIN_MS))) {
       orca.log('대시보드 화면이 서버에 붙지 않음')
-      throw new Error(tr`브라우저에 화면이 뜬 것을 ${JOIN_MS / 1000}초 안에 확인하지 못했습니다. 창이 없으면 다시 눌러 주세요.`)
+      throw new Error(tr`화면이 열린 것을 ${JOIN_MS / 1000}초 안에 확인하지 못했습니다. 탭이나 창이 없으면 다시 눌러 주세요.`)
     }
     return null
   }

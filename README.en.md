@@ -103,7 +103,7 @@ Worker tasks sit under the card of the bot chat that started them, even when tha
 ### Task Cards
 
 - Pressing a card: opens the bot's chat in Orca. For a task on another computer, OrcaBoard tells you which computer to use
-- **Dashboard**: opens the task's timeline in your default browser. Chat tasks and worker tasks have it too (0.9.58)
+- **Dashboard**: opens the task's timeline in an Orca browser tab, or in your default browser if the tab can't be opened (0.9.59). Chat tasks and worker tasks have it too (0.9.58)
 - Reply icon: opens a text box in the card. Your text goes to the task's chat with `[Continuing item #N]` in front, so the bot continues that item instead of making a new one. It is delivered right away, even while the bot is working
 - **Answered**: for questions you already answered in the chat. The card moves down to **Remaining tasks**. This mark is kept only on this computer and doesn't change the item in Orca
 - **End as done** and **End as canceled**: stop the running workers linked to the task, then ask the bot to stop and close the item. You confirm first. Workspaces, branches and uncommitted changes are kept
@@ -114,7 +114,7 @@ When one bot hands your request to another, both items are grouped under one mai
 
 ### Flow View
 
-**Flow view** opens all remaining tasks in your browser, ordered from left to right: **Do now** first, then the tasks waiting for them. Press a card to highlight what comes before and after it and to see its steps, workers and questions.
+**Flow view** opens all remaining tasks in an Orca browser tab, ordered from left to right: **Do now** first, then the tasks waiting for them. Press a card to highlight what comes before and after it and to see its steps, workers and questions.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/flow-dark.webp">
@@ -123,7 +123,7 @@ When one bot hands your request to another, both items are grouped under one mai
 
 ### Timeline
 
-The timeline draws a task's steps, its workers and the time spent waiting for you. It marks steps that ran over their estimate and workers that failed. It also shows the tokens used by this computer's Claude workers and an [estimated cost](#limits-of-the-cost-estimate).
+The timeline draws a task's steps, its workers and its questions as a Gantt chart (0.9.59), one row each, with the time spent waiting for you. Click a row to open its records and the worker's report right below it. A worker bar runs from when it was started until it ended, which is not the time actually worked. It marks steps that ran over their estimate and workers that failed. It also shows the tokens used by this computer's Claude workers and an [estimated cost](#limits-of-the-cost-estimate).
 
 ### Work Reports
 
@@ -166,8 +166,9 @@ Usage from another computer appears only if **Share AI usage** is on in that com
 - Bot page: model, effort, bot instructions, SOUL.md and MEMORY.md. Nothing changes until you save
 - Roles: **Lead bot** (one per computer) and **Member**. Choosing one writes a marked section into the bot's SOUL.md. Text outside that section is kept
 - **Reapply instructions**: rewrites that section after you edit `guides.json`. You see which bots will change first. The original is saved in `backups/soul/`
-- **Org chart**: opens a read-only chart of teams and bots in your browser
+- **Org chart**: opens a read-only chart of teams and bots in an Orca browser tab
 - Bots on other computers: changes are sent as a request to the bot or to that computer's OrcaBoard. That computer must allow it (see [Orca settings](#orca-settings))
+- Failed changes: shown once at the top of the Org tab, including requests that timed out or weren't allowed. Past results aren't listed (0.9.59)
 
 The section markers and section title in SOUL.md are in Korean in both languages, so that computers set to different languages can read each other's bots. Don't translate or edit them.
 
@@ -193,7 +194,9 @@ orcaboard-org result [request number]           # result from another computer
 
 ### Projects and Workers
 
-- Projects: hide, unhide or delete. Deleting only removes the project from Orca. The folder and its files stay
+- Projects: listed as **Active projects** and **Hidden projects** (0.9.59). Press a heading to collapse or expand it. Collapsing clears the selections inside. The panel remembers which sections are collapsed
+- Marks before a project name (0.9.59): ⚠️ means the folder wasn't found, 🚫 means it can't be deleted. Hover to see why
+- Project buttons: hide, unhide or delete. Deleting only removes the project from Orca. The folder and its files stay
 - Workers: running workers, usage per AI, and cleanup of finished workers. Cleanup releases their terminals and doesn't delete files
 
 ### Backup and Restore
@@ -247,7 +250,7 @@ OrcaBoard doesn't call any AI itself. It sends only two things to the internet:
 
 - Through Orca's command line: bots, items, workers, repositories, chat lists, accounts and usage, on this computer and connected ones
 - Claude Code chat records on this computer: only token counts, model names and ids. The text isn't shown or saved
-- For the bot tabs: files in the bots' home folders, automations, the plugin and MCP lists, and Orca's data files (read-only)
+- For the bot tabs: files in the bots' home folders, automations, the plugin and MCP lists, whether each registered project's folder exists, and Orca's data files (read-only)
 - From connected computers: the lines their OrcaBoard writes to the plugin log
 
 ### What It Saves

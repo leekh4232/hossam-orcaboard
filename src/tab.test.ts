@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { findPluginKey } from './tab'
+import { findPluginKey, openLocal } from './tab'
 
 test('실행 중인 폴더로 자기 이름을 찾는다. 꺼진 옛 설치본이 먼저 나와도 고르지 않는다', async () => {
   const plugins = [
@@ -11,4 +11,42 @@ test('실행 중인 폴더로 자기 이름을 찾는다. 꺼진 옛 설치본�
   // 개발 모드는 원본 폴더에서 바로 돈다
   assert.equal(await findPluginKey(list, '/src/board/'), 'local.hossam-orcaboard')
   await assert.rejects(findPluginKey(list, '/somewhere/else/'))
+})
+
+/** openLocal을 돌리고 부른 일을 차례로 적는다. fails에 든 말로 시작하는 일은 실패한다 */
+async function openWith(fails: string[], worktreeId = 'r::/b') {
+  const calls: string[] = []
+  const call = async (line: string) => {
+    calls.push(line)
+    if (fails.some((start) => line.startsWith(start))) throw new Error(line)
+  }
+  let links = 0
+  const opening = openLocal(() => `http://x/${++links}`, {
+    runOrca: async (args) => {
+      await call(args.join(' '))
+      return { worktrees: [{ worktreeId: 'r::/a', isActive: false }, { worktreeId, isActive: true }] }
+    },
+    openUrl: (url) => call(`browser ${url}`),
+    openBoard: () => call('board'),
+    log: () => undefined
+  })
+  const error = await opening.then(() => null, (reason: Error) => reason.message)
+  return { calls, error }
+}
+
+test('로컬 화면은 지금 보는 작업 공간에 Orca 탭으로 앞으로 보이게 열고 패널을 다시 보인다', async () => {
+  const calls = ['worktree ps --limit 500', 'tab create --url http://x/1 --worktree id:r::/b --focus', 'board']
+  assert.deepEqual(await openWith([]), { calls, error: null })
+  // 패널을 다시 보이지 못해도 화면은 열렸다
+  assert.deepEqual(await openWith(['board']), { calls, error: null })
+  // 묶음 폴더는 id를 그대로 쓴다
+  assert.equal((await openWith([], 'folder:79ad')).calls[1], 'tab create --url http://x/1 --worktree folder:79ad --focus')
+})
+
+test('Orca 탭을 열지 못하면 새 주소로 기본 브라우저에 열고, 둘 다 못 열 때만 던진다', async () => {
+  const fallback = await openWith(['tab create'])
+  assert.equal(fallback.calls.at(-1), 'browser http://x/2')
+  assert.equal(fallback.error, null)
+  assert.deepEqual((await openWith(['worktree ps'])).calls, ['worktree ps --limit 500', 'browser http://x/2'])
+  assert.equal((await openWith(['tab create', 'browser'])).error, 'browser http://x/2')
 })

@@ -44,6 +44,10 @@ export type ProjectRow = {
   home: string
   kind: 'git' | 'folder'
   hidden: boolean
+  /** 이 컴퓨터의 폴더인지. SSH 등으로 연결한 곳의 경로는 여기서 확인할 수 없다 */
+  local: boolean
+  /** 0.9.59 경로에 폴더가 없음(projects.read에서만 봄). 확인하지 못한 것은 false. 삭제·숨김 규칙에는 쓰지 않는다 */
+  missing?: boolean
   lastUsedAt: number
   idleHours: number
   /** 미사용 시간이 기준을 넘고 보호 사유가 없음 */

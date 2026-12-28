@@ -40,7 +40,7 @@
 - 물은 시각(0.9.6): `askedAt`은 지금 기다림의 첫 needs_you 사건과 지금 질문 사건(`question.eventId`) 가운데 늦은 쪽. 0.9.5까지는 늘 첫 needs_you부터 세어, 채팅으로 앞 질문에 답을 받고 상태를 되돌리지 않은 봇이 새 질문을 걸면 이미 답한 질문의 시각이 보였음. 질문은 그대로 두고 상태만 다시 건 것은 지금도 처음부터 셈. 질문이 없으면 마지막 needs_you부터 셈
 - 다시 물음(0.6.1): 답 대기 카드에 질문이 올라온 시각을 적음. 바로 앞의 기다림이 주인의 답(상태 사건의 `cause`가 `answer`)으로 끝나고 다시 needs_you가 되었으면 그 답의 시각(`answeredAt`)을 함께 보내고, 10분 안에 다시 물었으면 「방금 다시 물음 · 앞 답 HH:MM」, 더 지나서면 「다시 물음 · 앞 답 HH:MM」으로 적음. 봇이 스스로 풀었다가 다시 물은 것은 답이 아니라 적지 않음. 0.6.0 조사에서 주인이 답한 지 1분 안에 봇이 같은 항목에 새 질문을 거는 일이 여러 번 있었고, 30초 주기의 보드에서는 같은 카드가 그대로 남은 것처럼 보였음
 - 카드 누르기(0.8.2): 남은 작업과 답 대기의 상자는 어디를 눌러도 `chat.open`으로 맡은 봇의 대화를 엶(옛 「채팅」 단추는 지움). 제목 뒤에 `↗`, 가리키면 배경이 진해짐(워커 줄과 같음). 0.7.0의 항목 카드(`answer.open`)는 Orca가 오른쪽 사이드바의 항목 화면(`bot-activity` 탭)에 띄워 사이드바가 작업 현황을 떠났음. worker의 `answer.open`과 `openAnswer`, 주소를 여는 `openUrl`은 0.8.3에서 지움
-- 사이드바 머무름(0.8.2): 가운데 화면을 바꾸는 요청(`chat.open`, `task.open`, `worker.open`)은 끝에 `plugin open --panel board`로 작업 현황을 다시 보임. 작업 공간을 옮기면(`workspace.open`, `terminal.focus`, 대화 열기) 오른쪽 사이드바가 그 작업 공간의 것으로 바뀌기 때문. 패널은 다시 열려도 storage의 `tab`으로 보던 탭을 되살림
+- 사이드바 머무름(0.8.2): 가운데 화면을 바꾸는 요청(`chat.open`, `worker.open`, 0.9.59부터 Orca 탭을 여는 `task.open`·`flow.open`·`orgchart.open`)은 끝에 `plugin open --panel board`로 작업 현황을 다시 보임. 작업 공간을 옮기면(`workspace.open`, `terminal.focus`, 대화 열기) 오른쪽 사이드바가 그 작업 공간의 것으로 바뀌기 때문. 패널은 다시 열려도 storage의 `tab`으로 보던 탭을 되살림
 - 이어서 맡긴 일의 AI(0.8.3): AI 줄은 항목 링크의 처음 맡긴 일(`ref`)과 같은 워커에게 이어서 맡긴 일(`latest`)을 모두 봄. 0.8.2까지는 `ref`만 보아, 처음 일이 끝나고 이어서 맡긴 일이 일하는 카드는 워커 줄에 「작업 중」이 있어도 AI 줄이 없었음(워커 줄은 `latest`부터 따라감)
 - 자기 이름 찾기(0.8.4): 사이드바를 작업 현황으로 되돌리는 `plugin open`은 `orca plugin list`에서 이 플러그인이 실행 중인 폴더(설치본은 내용 해시 `source.contentHash`, 개발 모드는 원본 폴더 `source.reference`)와 맞는 항목의 `pluginKey`를 씀(`src/tab.ts`의 `findPluginKey`). 0.8.3까지는 이름 끝이 `.hossam-orcaboard`인 첫 항목을 골라, 꺼진 옛 설치본(`leekh4232.hossam-orcaboard`)이 먼저 나오면 카드를 누를 때마다 「화면에 띄우지 못했습니다」가 잠깐 보였음
 - 카드 첫 줄(0.8.4): `firstLine`은 Markdown 링크를 글자만 남기고, `#`은 줄 앞의 제목 표시만 지움. 0.8.3까지는 모든 `#`을 지워 주소의 `#readme`가 사라졌음
@@ -60,12 +60,12 @@
 - 옛 카드 누르기(0.7.0): 남은 작업과 답 대기의 상자는 어디를 눌러도 답 대기와 같은 `answer.open`을 부름. 항목이면 그 항목 카드(`orca://bot/<봇>?botItem=<번호>`)를 오른쪽 사이드바에 열고 패널을 다시 열지 않음. 항목 번호가 없는 카드, 곧 대화 작업(`chat:` id)과 확인이 필요한 대화는 그 대화를 열고 `plugin open --panel board`로 작업 현황을 다시 보임. 다른 컴퓨터의 항목(`chatAt`이 computer)과 봇 id나 번호의 모양이 맞지 않는 항목(`chatAt`이 none)은 열지 않고 어디서 볼지 알림. 0.6.x까지는 남은 작업 상자가 봇의 대화를 열었고 그 동작은 「채팅」 단추로 옮김. 패널은 화면에 보낸 id만 보내고, 명령과 주소에 넣는 값은 worker가 마지막으로 읽은 자료에서 꺼냄(`board.ts`의 `answering`에 이 컴퓨터의 남은 항목을 모두 넣음)
 - 원격 답 대기 열기(0.9.2): 다른 컴퓨터 봇의 `needs_you` 항목은 봇 id가 UUID이고 번호가 양의 정수이면 `answerAt`을 `{kind:'remote', name:<컴퓨터>}`로 보냄(`chatAt`은 그대로 computer). 카드를 누르면 패널이 `answer.open {id}`을 부르고, worker는 마지막으로 읽은 자료의 `remote` 지도(`board.ts`의 `Remote`)에서 봇 id와 번호를 꺼내 다시 검사한 뒤 `orca://bot/<봇 id>?botItem=<번호>`를 운영체제의 열기 명령으로 넘김(`src/cli.ts`의 `openCommand`·`openUrl`: macOS `/usr/bin/open`, 윈도우 `rundll32.exe url.dll,FileProtocolHandler`, 셸 없이 주소를 인자 하나로, `ELECTRON_RUN_AS_NODE`를 뺌). 주소를 받은 이 컴퓨터의 Orca가 그 원격 봇의 대화와 오른쪽 사이드바에 원격 항목 카드를 엶. 답은 주인이 Orca의 답 단추로 하고, 플러그인은 아무것도 보내지 않음. 성공하면 「Orca에 항목을 열었습니다. 답은 거기서 답 단추로 합니다」, 실패하면 까닭을 적고 카드의 「<컴퓨터>에서 확인하세요」 안내를 둠. 매니페스트 권한과 CLI 허용 목록은 늘리지 않음
 - 키보드와 강조: 카드의 제목이 초점을 받는 단추(`data-action="answer"`)라 Tab으로 옮겨 Enter나 Space를 누르면 상자를 누른 것과 같음. 마우스를 올리거나 제목에 초점이 있으면 카드 테두리를 강조함(답을 기다리는 카드는 노란 테두리와 옅은 바탕)
-- 채팅·대시보드 단추(0.7.0): 카드 둘째 줄(봇·프로젝트 이름) 오른쪽 끝에 「채팅」, 「대시보드」 순으로 둠. 대시보드가 있는 카드(남은 작업과 답 대기의 항목)에만 있고, 「채팅」은 이 컴퓨터의 항목일 때만 보임. 「채팅」은 `chat.open`으로 맡은 봇의 대화를 가운데 화면에 엶: 항목을 만든 대화(항목의 `chat.id`), 그것을 모르면 `bot chats --bot <봇>`에서 `home`인 대화. 여는 명령은 `orca bot chats open <대화> --bot <봇> --focus`이고, 앞으로 가져오지 못하면(`focused`가 false) 까닭을 카드에 보임. 연 뒤 `plugin open --panel board`로 작업 현황을 다시 보임. 「대시보드」는 `task.open`으로 기본 브라우저를 엶(아래 「대시보드」). 단추를 누른 것은 상자까지 전해지지만 상자는 누른 단추의 `data-action`을 보고 그 단추의 일만 함(`panel/format.js`의 `cardPress`, 시험 `상자를 누르면 항목 카드를 열고, 단추는 상자까지 전해져도 그 단추의 일만 한다`)
+- 채팅·대시보드 단추(0.7.0): 카드 둘째 줄(봇·프로젝트 이름) 오른쪽 끝에 「채팅」, 「대시보드」 순으로 둠. 대시보드가 있는 카드(남은 작업과 답 대기의 항목)에만 있고, 「채팅」은 이 컴퓨터의 항목일 때만 보임. 「채팅」은 `chat.open`으로 맡은 봇의 대화를 가운데 화면에 엶: 항목을 만든 대화(항목의 `chat.id`), 그것을 모르면 `bot chats --bot <봇>`에서 `home`인 대화. 여는 명령은 `orca bot chats open <대화> --bot <봇> --focus`이고, 앞으로 가져오지 못하면(`focused`가 false) 까닭을 카드에 보임. 연 뒤 `plugin open --panel board`로 작업 현황을 다시 보임. 「대시보드」는 `task.open`으로 Orca 브라우저 탭을 엶(아래 「대시보드」). 단추를 누른 것은 상자까지 전해지지만 상자는 누른 단추의 `data-action`을 보고 그 단추의 일만 함(`panel/format.js`의 `cardPress`, 시험 `상자를 누르면 항목 카드를 열고, 단추는 상자까지 전해져도 그 단추의 일만 한다`)
 - 항목에 쓰지 않음: 플러그인은 항목과 대화에 쓰지 않음. 0.6.0에서 플러그인 worker와 같은 환경으로 시험해 보니 `orchestration send --to bot:<봇> --item <번호>`는 `no_active_sender_terminal`(보낸 터미널을 알 수 없음), `bot item done <번호>`는 `Only a bot writes items, from one of its own chats.`로 거부됨(Orca 1.4.310). 그래서 0.5.x의 덧글·재개 요청·상태 보고 요청(글을 클립보드에 복사)과 완료(항목 카드를 엶) 단추를 지우고, 대화를 열어 주인이 직접 쓰게 함
 - 확인이 필요한 대화: 항목 없이 대화에만 뜬 선택 카드나 권한 승인 대기도 같은 곳에 나오고 누르면 그 대화가 열림. 질문 내용과 종류는 Orca가 알려 주지 않아 대화 제목만 보임. 「내 답을 기다림」 수에만 넣고 남은 작업 수, 진행률, 예상 시각에는 넣지 않음
 - 대화 작업: 항목 없이 대화에서 일하는 봇의 대화(Orca가 working으로 알리는 대화)도 남은 작업에 나옴. 제목은 그 대화의 마지막 요청 첫 줄이고, 없으면 대화 제목임. 다른 봇·워커의 메일로 깨어난 대화는 앞의 `[Orca: …]` 안내를 건너뛰고 `──── From: … ────` 머리글 대신 `Subject:` 값을, Subject가 없으면 본문 첫 줄을 씀. 단계가 없는 작업처럼 남은 작업 수에는 넣고 진행률과 예상 시각에서는 뺌. 누르면 그 대화를 엶. 대시보드는 없음. 다른 컴퓨터의 대화는 어느 컴퓨터에서 볼지 알림
 - 겹침 막기: 진행 중 항목을 만든 대화(항목의 `chat`)는 대화 작업으로 넣지 않음. 만든 대화를 알 수 없는 진행 중 항목이 있으면 그 봇의 일하는 대화를 모두 뺌
-- 끝낸 작업: 열 때마다 접힌 채 시작하고, 제목을 누르면 펼쳐짐. 한 줄을 누르거나 Tab으로 옮겨 Enter를 누르면 그 작업의 타임라인이 남은 작업과 같은 탭에 열림. 꺼진 컴퓨터의 작업은 타임라인을 읽을 수 없어 그 까닭을 줄 아래에 적음
+- 끝낸 작업: 열 때마다 접힌 채 시작하고, 제목을 누르면 펼쳐짐. 한 줄을 누르거나 Tab으로 옮겨 Enter를 누르면 그 작업의 타임라인이 Orca 브라우저 탭에 새로 열림. 꺼진 컴퓨터의 작업은 타임라인을 읽을 수 없어 그 까닭을 줄 아래에 적음
 - 새로고침: 열 때, 가려졌다가 다시 보일 때(visibilitychange), 창이 초점을 받거나 다시 보일 때(focus·pageshow, 5초 안에 읽었으면 넘김), 버튼을 누를 때 바로 읽음. 자동 주기는 5초·10초(기본)·15초·30초·1분·5분·끔 중에서 고름(0.8.5에 5·10·15초를 더하고 기본을 30초에서 10초로 바꿈. 이미 골라 저장한 주기는 그대로 둠). 앞선 읽기가 끝나기 전에는 다음 읽기를 시작하지 않고, 주기는 앞선 읽기가 끝난 때부터 셈. 패널이 닫혀 있으면 읽지 않음. 한 번 읽기가 1분 안에 끝나지 않으면 실패로 보고 다음 주기에 다시 읽음(워커가 한가해 내려가는 동안 보낸 요청이 끝나지 않아 「읽는 중」에 멈추는 것을 막음)
 - 갱신 경고(0.6.1): 마지막으로 읽은 지 1분, 그리고 자동 주기보다 30초가 넘으면 패널 위에 테두리 상자로 「갱신이 멈췄습니다. 화면은 N분 전(HH:MM)에 읽은 것입니다」를 띄움. 자동 새로고침을 끈 때는 꺼져 있다고 적음. 10초마다 확인함
 - 꺼진 컴퓨터: 끝낸 작업은 마지막으로 읽은 것을 그 시각과 함께 보이고, 남은 작업은 지금 상태를 알 수 없어 뺌. 마지막으로 읽은 것은 플러그인이 켜져 있는 동안만 기억함
@@ -74,19 +74,21 @@
 ## 대시보드
 
 - 요약: 진행률, 지금 하는 단계, 예상 종료, 걸린 시간, 확인할 것. 사이드바의 상자와 같은 계산을 씀
-- 시간축: 단계, 워커, 답 대기를 가로 막대로 그리고 지금 시각을 세로선으로 보임. 막대나 점을 누르면 그때의 기록이 아래에서 펼쳐짐. 짧은 일도 12px보다 좁아지지 않고, 기록도 일하는 워커도 없이 한 시간이 넘은 구간은 접음
+- 간트차트(0.9.59): `ganttRows`(`timeline/format.js`)가 단계, 워커, 질문마다 한 줄을 만들고 `drawGantt`가 그림. 기록은 `Entry.of`(워커의 dispatch id, 단계의 key, 질문의 사건 id)로만 짝짓고 제목으로 추측하지 않음. 짝이 없는 기록은 그때에 점만 두고, 어느 줄에도 들지 않은 기록은 「그 밖의 기록」 줄의 점이 됨. 짧은 일도 12px보다 좁아지지 않고, 기록도 일하는 워커도 없이 한 시간이 넘은 구간은 접음. 여러 날에 걸치면 눈금에 날짜를 적음
+- 간트차트의 상세: 줄을 누르면 바로 아래에 펼침. 펼친 열쇠는 `openRows`에 있어 30초마다 다시 그려도 남음. 상세 목록은 `drawEntries`로 그림. 모든 기록이 어느 줄에든 들어가므로 따로 두던 기록 표는 지움
+- 간트차트 아래: 「주요 이슈」와 「워커 사용량」이 폭을 반씩 나눔. 이슈가 없으면 사용량이 전체 폭을 쓰고 요금과 설명이 나란히 놓임. 좁으면 위아래로 쌓임
 - 끝난 작업: 예상 종료 대신 끝난 시각을 적고, 걸린 시간도 끝난 때까지만 셈. 끝난 뒤에 달린 댓글이 있으면 시간축에 끝난 때를 세로선으로 보임
 - 주요 이슈: 실패한 워커, 예상을 1분 이상 넘긴 단계, 주인에게 물은 것만 꼽음. 글에 적힌 낱말로 판정하지 않음. 대화에서 한 답처럼 질문에 연결되지 않은 답은 추측하지 않고 「이 질문에 달린 답 기록 없음」으로 적음
-- 기록: 1분 안에 일어난 일을 한 줄로 묶음
 - 새로 읽기: 보이는 동안 30초마다 읽고, 가려지거나 작업이 끝나면 멈춤. 사용량은 열 때와 「다시 읽기」를 누를 때만 읽음
-- 여는 곳(0.9.39): 시스템 기본 브라우저(주인 결정). 조직도와 같이 `openUrl`(`src/cli.ts`)을 씀. 0.7.0~0.9.38은 Orca 내장 브라우저 탭(`orca tab create`), 0.6.x까지는 custom editor였음
-- 다시 누르기: 이미 연 창을 앞으로 가져올 길이 없어 누를 때마다 새로 엶. 열린 탭에 알리던 SSE `show`·`reread`는 지움
+- 여는 곳(0.9.59): Orca 브라우저 탭(주인 결정). 흐름 보기, 서버 대시보드, 조직도도 같은 `openPage`(`src/worker.ts`)에서 `openLocal`(`src/tab.ts`)로 엶. `worktree ps`의 `isActive`인 작업 공간에 `orca tab create --worktree … --focus`로 열고, `openBoard`로 패널을 다시 보임. 보고 있는 작업 공간이 없거나 명령이 실패하면 새 한 번짜리 주소를 만들어 `openUrl`(`src/cli.ts`)로 시스템 기본 브라우저에 엶. 0.9.39~0.9.58은 시스템 기본 브라우저, 0.7.0~0.9.38은 Orca 탭, 0.6.x까지는 custom editor였음
+- 기본 브라우저로 넘어가지 않는 때: 탭은 열렸지만 화면이 서버에 붙지 않은 때. 15초를 더 기다리면 패널 요청의 30초 제한에 걸리므로 오류로만 알림
+- 다시 누르기: 누를 때마다 새로 엶. 페이지마다 서버가 따로라, 이미 연 탭을 앞으로 보이려면 화면마다 탭과 서버를 기억하고 작업 공간까지 견주어야 해 넣지 않음. 열린 탭에 알리던 SSE `show`·`reread`는 지움
 - 색: 브라우저 탭에는 Orca가 플러그인 화면에 넣어 주는 `--orca-*` 변수가 없어 `timeline.css`에 직접 둠. 밝기는 브라우저의 `prefers-color-scheme`을 따름
 - 연결이 끊김: 서버가 꺼졌으면 페이지 위에 「대시보드 서버와 연결이 끊겼습니다」를 띄우고 「대시보드」 단추를 다시 누르라고 알림
 
 ## 조직도(0.9.30)
 
-- 화면: `timeline/org.html`, `org.js`, `org.css`. 조직 탭 「봇 추가」 오른쪽 「조직도」가 `orgchart.open`을 부름. 0.9.31부터 흐름 보기와 같은 서버의 주소를 `openUrl`(`src/cli.ts`, macOS `open`, Windows `rundll32 url.dll,FileProtocolHandler`, Linux `xdg-open`)로 시스템 기본 웹 브라우저에 엶. 열린 창을 앞으로 가져올 길이 없어 누를 때마다 새로 엶. 창을 닫으면 SSE 연결이 끊겨 다른 탭처럼 서버가 꺼짐
+- 화면: `timeline/org.html`, `org.js`, `org.css`. 조직 탭 「봇 추가」 오른쪽 「조직도」가 `orgchart.open`을 부름. 흐름 보기와 같은 `openPage`로 Orca 브라우저 탭에 엶(0.9.59). 열지 못하면 `openUrl`(`src/cli.ts`, macOS `open`, Windows `rundll32 url.dll,FileProtocolHandler`, Linux `xdg-open`)로 시스템 기본 브라우저에 엶. 누를 때마다 새로 엶. 탭을 닫으면 SSE 연결이 끊겨 다른 탭처럼 서버가 꺼짐
 - 디자인: 주인이 확정한 견본(`workspace-ai/조직도-참고/조직도-견본.html`)의 색·글꼴·간격을 `org.css`에 그대로 둠. `timeline.css`는 쓰지 않고, 밝기는 `prefers-color-scheme`만 따름
 - 자료: 직원은 `org.chart`(`src/orgchart.ts`의 `readChart`)가 `bot list`에서 읽음. `unreachable`에 든 컴퓨터의 봇은 빼고 그 이름만 `offline`으로 넘김. 컴퓨터는 0.9.31부터 시스템 설정 이름(`src/computer.ts`의 `systemComputerName`: macOS `scutil --get ComputerName`, 그 밖은 `os.hostname()`). 연결된 컴퓨터는 그 보드가 사용량 줄에 남긴 `name`(`usage.remote`의 `name`)을 쓰고, 없으면(0.9.30 이하이거나 사용량 줄을 남기지 않음) `server.name` 그대로. 역할·주요 담당 업무는 `specialty`(SOUL.md 첫 문단) 하나만 씀. 0.9.33부터 화면(`org.js`의 `roleLine`)이 짧은 명사형 한 줄로 보임. 첫 문장(`. ! ? 。` 뒤 공백 앞)의 첫 마디(「며」·「하고」·「맡고」·「이고」 뒤 공백 앞)만 남기고, 끝맺음 「을/를 ~하며·하고·합니다·함·한다」는 「 ~」로, 「을/를 맡으며·맡고·맡습니다·맡음·맡는다」는 「 담당」으로 바꾸고 「이며·이고·입니다」는 뺌. 그 밖의 모양은 첫 마디 그대로. 40자(`ROLE_CHARS`)를 넘으면 「…」. 요약하지 않고 자르기만 하며 전문은 `title`로 보임(0.9.32는 문장마다 나눈 4줄 블릿). 처음 읽는 동안 `#loading`(CSS 회전 고리)을 보이고 첫 읽기가 끝나면 숨김. 팀은 「설정」에 적은 것, 없으면 `teamOf`가 이름의 `[ ]`에서 읽은 것(둘 다 없으면 null). 0.9.34부터 `ㅣ` 뒤는 컴퓨터라 직책 상자를 두지 않음
 - 배치(0.9.34, 0.9.55부터 설정으로 정함): `chart.teamOrder` 순서, 그 밖의 팀은 뒤에 가나다순(`byTeam`). `chart.topTeam`은 봇 칸을 가로로 늘어놓은 맨 위 줄이고 나머지 팀이 그 아래로 이어짐. 없으면 팀들을 한 줄에 나란히 두고, 팀이 하나도 없으면 봇 칸만 늘어놓음. 팀 안은 `lead`(이름이 `ㅣ팀장`으로 끝나거나 이 컴퓨터에서 역할이 총괄 팀장인 봇) 먼저, 나머지 가나다순. 팀 상자에는 팀 이름과 인원·진행 건수만 보임
@@ -100,7 +102,7 @@
 - 열 계산: `panel/format.js`의 `flowColumns`. `선행:` 읽기(`after`)를 그대로 씀. 보드에 없는(끝났거나 다른 컴퓨터에서 찾지 못한) 선행은 버리고, 남은 선행이 없으면 0열, 있으면 선행들의 열 가운데 가장 큰 값 + 1열. 선은 남은 선행마다 하나. 서로 닿는 두 작업 사이의 연결(고리 안의 연결)은 모두 버림. 열 안의 차례는 보드의 차례
 - 열 제목: `columnTitle`. 첫 열 「지금 풀 일」, 마지막 열 「마지막」, 사이 「그다음」. 열이 하나면 「지금 풀 일」뿐
 - 선: 그린 뒤 카드 자리(`getBoundingClientRect`)로 선행 카드 오른쪽 가운데에서 기다리는 카드 왼쪽 가운데로 3차 베지어 곡선을 SVG에 그음. 색 `--wire`는 본문 색 45%를 바탕에 섞은 색이라 어두운 테마에서도 보임. 창 폭이 바뀌면 선만 다시 그음
-- 열기: `flow.open`이 대시보드와 같은 `openPage`(`src/worker.ts`)로 `timeline/flow.html`을 시스템 기본 브라우저에 엶. 열기 명령은 화면이 뜨지 않아도 성공으로 끝나므로, 0.9.53부터 페이지의 SSE 연결이 붙는 것(`joined`)을 15초(`JOIN_MS`)까지 기다리고 붙지 않으면 오류로 알림. 대시보드와 조직도도 같음
+- 열기: `flow.open`이 대시보드와 같은 `openPage`(`src/worker.ts`)로 `timeline/flow.html`을 Orca 브라우저 탭에 엶(위 「여는 곳」). 열기 명령은 화면이 뜨지 않아도 성공으로 끝나므로, 0.9.53부터 페이지의 SSE 연결이 붙는 것(`joined`)을 15초(`JOIN_MS`)까지 기다리고 붙지 않으면 오류로 알림. 대시보드와 조직도도 같음
 - 갱신: 대시보드와 같이 보이는 동안 30초마다 읽고 가려지면 멈춤
 - 서버 대시보드(0.9.39): 작업 현황 요약 아래 단추. `servers.read`가 `environment list`에서 이름만 꺼내 `computerName`으로 바꿔 넘김(답에 접속 주소가 있어 그대로 넘기지 않음). 누르면 `flow.open`에 `{ computer }`를 넘겨 `flow.html?computer=<이름>`을 엶. 화면은 `board.read`를 `unfold`로 펼쳐 `ai.computer`로 거름. 서버로 새로 보내는 요청은 없음
 - 고르기(0.8.6): 카드를 누르면(Enter·Space도 같음) 그 카드를 고름. `panel/format.js`의 `flowLinked`가 선을 거슬러 올라간 선행 전부와 따라 내려간 후속 전부를 찾고, 이 밖의 카드는 흐리게(`opacity` 0.35), 두 끝이 모두 밝지 않은 선도 흐리게(0.2) 둠. 후속의 다른 선행은 이어진 것으로 보지 않음. 흐린 카드를 누르면 그 카드로 옮겨 가고, 같은 카드나 카드 없는 곳을 누르면 풀림. 글자를 끌어 선택한 것은 누른 것으로 치지 않음. 카드에 더한 모양은 커서와 키보드 초점 테두리뿐임
@@ -111,7 +113,7 @@
 ## 대시보드 서버
 
 - 켜기: 누를 때마다 worker 안에서 `127.0.0.1`의 빈 포트(0번으로 listen)에 새로 띄움(`src/server.ts`의 `startDashboard`). 브라우저는 한 서버에 동시에 여섯 연결까지만 여는데 페이지마다 SSE 연결 하나를 계속 쓰므로, 0.9.39부터 페이지마다 서버를 따로 둠
-- 토큰(0.9.39): 기본 브라우저의 방문 기록에 토큰이 남지 않게 주소에서 뺌. `link`가 만든 한 번짜리 주소 `/<room>/open/<ticket>`으로 들어오면 32바이트 토큰을 쿠키(`HttpOnly`, `SameSite=Lax`, `Path=/<room>/`)로 주고 `/<room>/timeline/….html`로 보냄. room은 실행마다 다른 값이지만 비밀이 아니고, 쿠키가 포트를 가리지 않아 다른 로컬 서버로 가지 않게 묶는 용도임. POST는 `Origin`이 이 서버일 때만 받음
+- 토큰(0.9.39): 브라우저의 방문 기록에 토큰이 남지 않게 주소에서 뺌. `link`가 만든 한 번짜리 주소 `/<room>/open/<ticket>`으로 들어오면 32바이트 토큰을 쿠키(`HttpOnly`, `SameSite=Lax`, `Path=/<room>/`)로 주고 `/<room>/timeline/….html`로 보냄. room은 실행마다 다른 값이지만 비밀이 아니고, 쿠키가 포트를 가리지 않아 다른 로컬 서버로 가지 않게 묶는 용도임. POST는 `Origin`이 이 서버일 때만 받음
 - 거부: 첫 경로가 room이 아니거나 쿠키의 토큰이 틀리면 403. 내보내는 파일은 `timeline/index.html`, `timeline.js`, `format.js`, `api.js`, `timeline.css`, 흐름 보기의 `flow.html`, `flow.js`, `flow.css`, `panel/format.js`, 흐름 보기의 워커 줄이 쓰는 `panel/usage.js`, 오른쪽 위 이름·버전 줄의 `panel/appbar.js`·`panel/appbar.css`, 0.9.30 조직도의 `org.html`·`org.js`·`org.css`·`panel/office/view.js` 열여섯뿐이고 나머지는 404. 자료 요청은 `POST /<room>/api/<이름>`이며 `avatar.read`, `task.read`, `task.usage`, 흐름 보기의 `board.read`와 `chat.open`, 0.9.39 `task.open`, 0.9.0 이름·버전 줄의 `app.info`와 `update.check`, 0.9.30 조직도의 `org.chart` 아홉만 받음(패널 요청과 같은 함수를 씀). 본문은 64KB까지. CORS 머리글을 보내지 않고, `Content-Security-Policy`로 같은 서버의 파일과 `data:` 그림만 허용하며 다른 페이지가 틀(iframe)에 넣지 못하게 함
 - 닫힘 감지: 페이지가 `GET /<room>/events`로 SSE 연결을 열어 둠. 숨겨진 탭은 타이머가 크게 느려져 주기 신호(heartbeat)로 판단하면 열린 탭도 닫힌 것으로 볼 수 있어, 계속 열린 연결이 끊기는 것을 기준으로 함. 연결이 모두 끊기고 10초(유예)가 지나면 서버를 끔. 새로고침은 잠깐 끊겼다가 10초 안에 다시 붙으므로 끄지 않음. 탭을 닫으면 연결이 끊기므로 `pagehide` 알림은 따로 보내지 않음(새로고침에서도 `pagehide`가 나서 닫힘과 가를 수 없음). 연결이 살아 있게 25초마다 SSE 주석을 보냄
 - 붙지 않음: 서버를 켜고 60초 안에 페이지가 한 번도 붙지 않으면(탭을 열지 못함 등) 끔
@@ -179,7 +181,7 @@
 ### 탭
 
 - 조직: 봇 프로필 카드(아바타·이름·역할·하는 일·AI·모델·강도). 카드를 누르면 봇 상세: 모델·추론 강도·사무실 지침 드롭다운, SOUL.md 편집, MEMORY.md 줄 지우기·고치기·더하기, 하단 저장 줄(바뀐 것만 저장, 「취소」, 저장하지 않고 나가면 경고), 하는 일·진행 중 항목·맡은 자동화·skills·연결된 서비스·도구(0.9.2에서 둘러보기를 뺌). 「Orca에서 열기 ↗」(0.7.0까지 「상세 설정 ↗」)는 그 봇의 Home 대화를 앞에 띄움. 「봇 추가」는 본뜰 봇의 설정으로 양식을 채우고, Orca에서 같은 이름으로 만든 봇에 「설정 복사」. 「자동화 n개 ›」에서 자동화 AI·모델·강도
-- 프로젝트: 두 줄 목록, 체크한 것을 「숨김」「숨김 해제」「삭제」(삭제는 Orca 등록 해제, 폴더와 파일은 그대로). 일하는 워커·열린 항목·자동화·고정·보호 목록이 있으면 막고 까닭을 보임
+- 프로젝트: `hidden` 값으로 「활성 프로젝트」·「숨김 프로젝트」 두 섹션(0.9.59, `projectSection`)에 나눈 두 줄 목록. 접은 섹션의 이름(`active`·`hidden`)은 플러그인 저장소 `projectsFolded`에 두고, 없으면 `hidden`만 접음. 접힌 섹션에 든 것은 그릴 때마다 고르기에서 빼, 섹션을 접거나 다른 곳에서 숨겨 옮겨 가도 보이지 않는 것이 삭제되지 않음. 이름 앞 이모지는 `projectMarks`가 정함. ⚠️는 `projects.read`가 `missingFolders`(`folders.ts`)로 이 컴퓨터의 경로를 하나씩 `stat`해 ENOENT·ENOTDIR일 때만 붙이고, 1초가 지나면 그때까지 찾은 것만 써서 목록이 늦어지지 않음(답하지 않는 디스크 뒤의 경로는 표시가 빠질 수 있음). 🚫는 `protections`나 `unregisterBlocks`가 있는 줄. 체크한 것을 「숨김」「숨김 해제」「삭제」(삭제는 Orca 등록 해제, 폴더와 파일은 그대로). 일하는 워커·열린 항목·자동화·고정·보호 목록이 있으면 막고 까닭을 보임
 - 워커: AI별 5시간·주간 사용률과 경고, 끝난 워커만 있던 워크스페이스 정리(워커 터미널을 놓고 상태를 `completed`로, 워크트리·파일은 지우지 않음)
 - 백업·복원: 봇·자동화·프로젝트·사무실 설정을 zip 파일 하나로 내보내고(`orcaboard-backup-<컴퓨터>-<YYYYMMDD-HHMM>.zip`, 0.8.7까지는 `hom-backup-<컴퓨터>-<YYYYMMDD-HHMM>/` 폴더), 다른 컴퓨터에서 해시 검사와 비교 뒤 고른 것만 적용. 적용 전 상태를 복구 지점으로 남김. MCP env·headers 값·대화 기록·항목은 담지 않고, 토큰·비밀번호처럼 보이는 값은 뺌(아래 「비밀값 거르기」). 경로 칸 아래 「찾아보기」로 폴더나 zip 파일을 고름(아래 「백업·복원 찾아보기」, 「백업 zip」)
 - 상태 표시줄 「사무실」: 경고 수와 미사용 후보 수. 누르면 패널을 마지막으로 본 사무실 탭(처음엔 조직)으로 엶. 「Hossam OrcaBoard 열기」는 작업 현황 탭으로 엶
@@ -239,11 +241,12 @@
   - 미리보기(보내는 쪽): `guide.reapply.preview`가 다른 컴퓨터 봇을 서버마다 묶어 그 서버의 가장 새 상태 줄을 읽음. 읽지 못하면 「연결 안 됨」, 상태 줄이 없으면 「옛 판」, reads에 자기 self가 없으면 「연결 안 됨(한쪽 연결)」, receive가 거짓이면 「받기 꺼짐」으로 그 서버 봇을 모두 skip. 그 밖에는 `expectedHash`(이 컴퓨터 sections + 그 컴퓨터 numbers로 만든 `soulBlock`의 해시)와 받은 해시를 견줘 same·change를 정함. 상태 줄이 45분 넘게 오래됐으면 까닭에 붙임. 입력 `remoteId`(다른 컴퓨터 봇 화면)는 그 봇 하나. 보내는 문안은 미리보기 때 읽은 sections
   - 요청 줄 `orcaboard-reapply/1`: `{id, at, from, to, bots, sha, part, parts, sections}`. id는 `r-…`, to는 받을 설치의 self, bots는 change인 봇 id, sha는 sections 전체의 해시. 한 줄 8000자 안에 들게 절 단위로 나눠 최대 8줄(`MAX_PARTS`), 넘거나 한 절이 한 줄에 안 들면 보내지 않음. 보낸 요청은 worker 메모리(`remoteAsks`, 최근 20개)에만 둠
   - 받는 쪽: 사무실 worker가 30초마다(`REMOTE_GUIDE_MS`, 같은 컴퓨터에 둘 켜졌으면 맡은 쪽만) `bot list`의 서버마다 기록을 읽어 자기 self로 온 요청을 모음(`asksFor`: 조각이 다 와야 처리, 머리가 섞이거나 해시·형식이 틀리면 invalid). 처리 번호 최근 100개와 적용한 가장 새 요청 시각을 저장소 `guideReceived`에 둠. 받기 꺼짐(설정 `receiveGuides`, 기본 켜짐)이면 off, 30분(`ASK_TTL_MS`)이 지났으면 expired, 틀렸으면 invalid, 더 새 요청을 이미 적용했으면 older로 답하고 쓰지 않음. 그 밖에는 `guides.json`의 sections만 받은 문안으로 바꾸고(같으면 쓰지 않음, 바꾸기 전 파일은 `backups/guides/guides-<시각>.json`, sections 밖 키는 그대로, 파일이 없으면 `{version: 1, sections}`로 만듦) `planLocalReapply`·`writeReapply`로 요청의 봇만 다시 씀. 받은 문안은 제어 문자와 `<!--`·`-->`가 없고 절 60개·절마다 줄 100개·줄 2000자 이하여야 함
-  - 결과 줄 `orcaboard-reapply-done/1`: `{id, at, from, state, outcomes}`. 보내는 쪽은 같은 30초 주기와 `guide.reapply.remote`(패널이 결과를 기다리는 동안 10초마다)에서 그 서버 기록의 결과 줄을 찾아, 받은 설치의 self가 요청의 to와 같을 때만 반영하고 알림을 한 번 보임. 35분(`ASK_WAIT_MS`) 넘게 없으면 timeout
+  - 결과 줄 `orcaboard-reapply-done/1`: `{id, at, from, state, outcomes}`. 보내는 쪽은 같은 30초 주기와 `guide.reapply.remote`(조직 탭 목록이 결과를 기다리는 동안 10초마다)에서 그 서버 기록의 결과 줄을 찾아, 받은 설치의 self가 요청의 to와 같을 때만 반영하고 알림을 한 번 보임. 35분(`ASK_WAIT_MS`) 넘게 없으면 timeout
 - 지침이 바뀌면 자동 다시 적용(0.9.37, `worker.ts`의 `tickAutoReapply`): 같은 30초 타이머에서 원격 요청 처리(`tickRemoteGuide`) 뒤에 차례로 돎(`tickGuides`, 켤 때는 `startup` 뒤 첫 확인). 같은 컴퓨터에 둘 켜졌으면 맡은 쪽만. 설정 `autoReapplyGuides`(기본 켜짐)가 꺼졌거나 `settings()`의 sections가 null(파일 없음·JSON 깨짐·절 없음)이면 아무것도 기억하지 않고 다음 차례에 다시 봄
   - 바뀜 판단: `hashText(JSON.stringify(sections))`를 저장소 `guideAuto`(`{version: 1, hash, last}`)의 hash와 견줌. 원문 대신 sections만 보므로 policy·note만 고치면 돌지 않음. 기억이 없으면(새 설치) 처음 확인 때 돎
   - 쓰기: 이 컴퓨터 봇(`!server`)에 단추와 같은 `planLocalReapply`·`writeReapply`(→ `writeSoulWithRecord`: 해시 확인·`backups/soul/` 사본). `busy.run`으로 감싸 업데이트 설치와 겹치지 않게 함. 끝나면 봇별 실패가 있어도 hash를 기억해 같은 문안으로 다시 시도하지 않음. 봇 목록을 읽지 못하는 등 도중에 throw하면 기억하지 않음
-  - 알림·패널: 다시 씀·실패가 1개 이상일 때만 `notifications.show` 하나와 `office.changed`. `last`(`AutoReapply`: 개수와 다시 씀·실패·건너뜀 줄)는 `guide.reapply.auto`로 패널 조직 탭 위 「최근 자동 지침 다시 적용」에 보임
+  - 알림·패널: 다시 씀·실패가 1개 이상일 때만 `notifications.show` 하나와 `office.changed`. `last`(`AutoReapply`: 개수와 다시 씀·실패·건너뜀 줄)는 `guide.reapply.auto`로 패널이 읽어 실패만 알림(아래 「새 실패 알리기」)
+  - 새 실패 알리기(0.9.59, `panel/office/panel.js`의 `tellFailures`, 계산은 `view.js`의 `newFailures`): 조직 탭 목록이 보낸 요청 두 가지(`guide.reapply.remote`·`org.remote.asks`)와 `guide.reapply.auto`를 읽어 실패·받기 꺼짐·시간 초과만 위쪽 결과 상자(`showResult`)에 한 번 보임. 알린 것의 열쇠는 플러그인 저장소 `toldFailures`에 둠. 이 값이 없는 첫 번째에는 저장소에 남아 있던 자동 적용 실패를 알리지 않음. 보낸 요청은 worker 메모리에만 있어 다시 켜면 비므로, 결과를 보기 전에 다시 켜면 그 실패는 알리지 못함
   - 원격 요청과 겹침: 받은 요청이 `guides.json`의 sections를 바꾸면 같은 차례의 자동 적용이 나머지 봇을 맞추고, 요청으로 이미 쓴 봇은 `same`이라 다시 쓰지 않음. 버튼·원격 요청 동작은 그대로임
 
 ### 조직 직접 설정 0.9.40
@@ -284,7 +287,7 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - 상태(0.9.50): 결과가 적히지 않은 워커는 `worker-show`의 `projection.liveness.verdict`(`worker-list`의 `liveness`와 같은 값)가 `exited`면 멈춤, 아니면 작업 중(`src/detail.ts`의 `outcomeOf`). 시작을 확인하지 못한 채 꺼진 워커(`start_unknown`)는 Orca가 `completedAt`을 적지 않으므로 상태 값만으로 가리면 끝나지 않는 것으로 보임. `start_unknown`은 살아 있는 워커에서도 잠깐 나왔다가 `ready`가 되므로 이 값만으로 멈춤으로 보지 않고, `starting`은 붙은 프로세스가 아직 없을 수 있어 늘 작업 중으로 봄. `observation.status`는 끝난 워커에도 `live`가 나와 쓰지 않음
 - 줄을 누르면 `worker.open`: 살아 있는 터미널 워커(대화형이 아니고 끝나지 않았으며 터미널을 놓지 않음)는 `terminal.focus`, 아니면 `workspace.open`. 둘 다 `workspace:write` 권한. 대화형 워커의 대화 탭은 앞으로 가져오는 공식 방법이 없음
 - 열 수 있는 것은 이 컴퓨터의 워커 가운데 작업 공간을 아는 것. 아니면 줄 누름과 `↗`를 뺌
-- 줄 끝 아이콘은 `task.open`에 `worker`를 넘겨 대시보드에서 그 워커 막대를 강조하고 한 번 스크롤함. 아이콘 누름은 줄 누름으로 번지지 않음
+- 줄 끝 아이콘은 `task.open`에 `worker`를 넘겨 대시보드에서 그 워커 줄을 강조하고 한 번 스크롤함. 아이콘 누름은 줄 누름으로 번지지 않음
 
 ### HOM 자료 이어받기
 
@@ -368,7 +371,7 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - `src/find.ts`: 화면이 보낸 id로 작업을 찾음. Orca를 다시 켠 뒤처럼 읽은 것이 없으면 현황을 한 번 읽음
 - `src/detail.ts`: 작업 하나의 타임라인, 이슈, 워커. 워커는 `orchestration worker-show`, `task-list`로 읽음
 - `src/spending.ts`: 워커가 쓴 토큰과 추정 요금
-- `src/tab.ts`: 플러그인 목록에서 실행 중인 자기 항목 찾기
+- `src/tab.ts`: 플러그인 목록에서 실행 중인 자기 항목 찾기, 로컬 화면을 Orca 브라우저 탭에 열기(`openLocal`, 0.9.59)
 - `src/server.ts`: 대시보드를 내보내는 로컬 웹 서버. 토큰 확인, SSE 연결로 닫힘 감지
 - `src/office/`: 사무실 관리 탭의 worker(옛 HOM). `worker.ts`가 요청 처리와 타이머(사용량 1분, 미사용 1시간, 새 폴더 10분, 자동 내보내기 1시간), `import.ts`가 HOM 자료 가져오기, `profile.ts`가 guides.json. 두 쪽이 같은 이름을 쓰던 요청은 사무실 쪽을 `office.usage.read`, `office.avatar.read`로 바꿈
 - `src/update.ts`: 0.9.0 자동 업데이트. 켜고 60초 뒤 한 번(`start(true)`)과 「업데이트 확인」 단추(`update.check` → `check(true)`)를 누를 때, 자동 업데이트를 켰으면 그 뒤로 6시간(`CHECK_EVERY_MS`)마다 `https://github.com/leekh4232/hossam-orcaboard/releases/latest`를 HEAD로 물어, 따라가지 않고 `Location`의 `/releases/tag/vX.Y.Z`에서 버전을 읽음(`fetchLatestRelease`, User-Agent `hossam-orcaboard-updater`, 다른 값은 보내지 않음). 로그인 없는 `api.github.com`은 같은 인터넷 주소의 모든 앱이 한 시간에 60번을 나눠 써서 403이 되므로 부르지 않음(0.9.51). 다른 곳으로 넘기는 답은 「최신」으로 보지 않고 「확인 실패」로 봄. 0.9.2~0.9.50은 켤 때만 물어, 켜 둔 컴퓨터가 새 버전을 스스로 받지 못했음. `orca plugin list --json`에서 자기 설치(`findSelf`)의 key와 출처를 찾아 Git·카탈로그면 `orca plugin update <key> --json`을 분리된 자식 프로세스로 실행함. `--approve`는 넣지 않으며 exit 3(`approval_required`)이면 「승인 필요」로 알림. 폴더 설치는 안내만, 개발판은 하지 않음. 실패하면 같은 버전은 6·12·24·48시간이 지난 뒤의 저절로 하는 확인에서만 다시 시도하고, 누르면 바로 다시 시도. 바쁘면 30초마다 잠금만 다시 보며 GitHub에 다시 묻지 않고, 6시간(`BUSY_LIMIT_MS`)이 지나면 설치하지 않았다고 남김. 설치를 시작해 아직 새 버전으로 켜지지 않았으면(`pending`이 30분 안) 저절로 하는 확인은 설치를 되풀이하지 않음. 0.9.4부터 자동 업데이트는 기본 꺼짐: `autoUpdateOn`이 설정 값이 `true`일 때만 켜짐으로 보고, 설정을 읽지 못하면(`autoEnabled` 실패) 꺼짐으로 봄. 꺼져 있으면 켤 때의 확인은 알리기만 하고 설치하지 않음. 자동 업데이트 설정을 꺼도 누르면 설치함. 설치 명령의 출력 `update-run.json`은 `updateRunDir`(`~/.orca/hossam-orcaboard/update/`)에 둠. 같은 때 두 번 누르면 한 확인을 함께 기다림. 단추(`panel/appbar.js`의 `checkButton`)는 확인 중·설치 대기·설치 중에는 `aria-disabled`. 바뀐 뒤 처음 켜질 때 알림

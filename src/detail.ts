@@ -65,12 +65,12 @@ function stepEntries(events: ItemEvent[]): Entry[] {
   for (const [key, { startedAt, endedAt, doneAt }] of stepTimes(events)) {
     const { name, estimate } = estimates.get(key) ?? { name: key, estimate: null }
     if (startedAt !== null) {
-      entries.push({ kind: 'step_start', at: startedAt, title: name, text: null, estimate })
+      entries.push({ kind: 'step_start', of: key, at: startedAt, title: name, text: null, estimate })
     }
     if (doneAt !== null) {
       const known = startedAt !== null && endedAt !== null
       const minutes = known ? minutesIn(events, WORKING, startedAt, endedAt) : null
-      entries.push({ kind: 'step_done', at: doneAt, title: name, text: null, estimate, minutes })
+      entries.push({ kind: 'step_done', of: key, at: doneAt, title: name, text: null, estimate, minutes })
     }
   }
   return entries
@@ -119,7 +119,7 @@ export function buildDetail(
       )
       const open = !reply && id === openQuestion && task.status === 'needs_you'
       questionAt.add(at)
-      timeline.push({ kind: 'question', at, ...body, open })
+      timeline.push({ kind: 'question', of: id, at, ...body, open })
       issues.push({
         kind: 'question',
         at,
@@ -130,8 +130,8 @@ export function buildDetail(
       })
     } else if (kind === 'commented') {
       const by = actor?.kind === 'owner' ? tr`사용자` : tr`봇`
-      const answer = data.answers ? 'answer' : 'comment'
-      timeline.push({ kind: answer, at, ...folded(text(data.text)), by })
+      const words = { at, ...folded(text(data.text)), by }
+      timeline.push(data.answers ? { kind: 'answer', of: text(data.answers), ...words } : { kind: 'comment', ...words })
     } else if (kind === 'status') {
       // 질문하면서 바뀐 상태와 답하면서 돌아온 상태는 질문과 답 줄이 이미 말해 준다.
       if (data.cause === 'answer' || (data.to === 'needs_you' && questionAt.has(at))) continue
@@ -140,12 +140,13 @@ export function buildDetail(
     }
   }
 
-  for (const { title, model, startedAt, endedAt, outcome, report } of workers) {
+  for (const { id, title, model, startedAt, endedAt, outcome, report } of workers) {
     if (startedAt === null) continue
-    timeline.push({ kind: 'worker_start', at: startedAt, title, text: null, model })
+    timeline.push({ kind: 'worker_start', of: id, at: startedAt, title, text: null, model })
     if (endedAt === null) continue
     timeline.push({
       kind: 'worker_end',
+      of: id,
       at: endedAt,
       title,
       text: report?.body || null,
@@ -188,6 +189,7 @@ export function buildDetail(
     workers: workers.flatMap(({ id, title, startedAt, endedAt, outcome }) =>
       startedAt === null ? [] : [{ id, title, from: startedAt, to: endedAt, outcome }]
     ),
+    untimed: workers.flatMap(({ id, title, startedAt }) => (startedAt === null ? [{ id, title }] : [])),
     issues: issues.sort((a, b) => a.at - b.at),
     timeline: timeline.sort((a, b) => when(a) - when(b) || turn(a) - turn(b))
   }
