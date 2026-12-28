@@ -52,13 +52,4 @@ The tool draws them in this order. `template.html` sets the look.
 
 Reports are created under a new name each time in `orcaboard-work-report/` in the operating system's temporary folder, and disappear when the operating system cleans up temporary files. If the user wants to keep one, copy the same file they saw to the place they want. Don't make it again with newer numbers.
 
-## When the built-in copy is missing
-
-Do this if you are reading this document from its GitHub address and the computer has no `~/.orca/hossam-orcaboard/work-report/guide.en.md`.
-
-1. Download `report.mjs`, `en.mjs` and `template.html` from the same address into one new temporary folder.
-2. If Node 18 or later is available, use `node <temporary folder>/report.mjs` in place of `report` and follow the steps above. Don't install Node.
-3. If there is no Node, read the data yourself with the `orca` commands above, copy `template.html` and fill in the body. The sample text in it is Korean, so replace all of it with English, using the words in this document. Leave AI usage as “Not available”.
-4. Delete the downloaded files after showing the report. Keep the report file.
-
-If you can't download the files or make the report, don't end silently. Write in the chat why it couldn't be made, along with the progress you confirmed yourself.
+If the report can't be made, don't end silently. Write in the chat why it couldn't be made, along with the progress you confirmed yourself. Never download the tool or this document from the internet as a replacement.

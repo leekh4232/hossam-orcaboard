@@ -131,6 +131,7 @@ The timeline draws a task's steps, its workers and the time spent waiting for yo
 - Language: the language of the computer that sends the request. An English request points the bot to `guide.en.md`
 - Contents: work that is running, blocked, waiting for a decision or finished today, plus risks and AI usage. Email addresses and home folder paths are removed
 - Place: a browser window on the same computer, or the bot's chat for a bot on another computer. The file is made only in the system's temporary folder
+- No OrcaBoard on the bot's computer: the bot writes a summary in its chat, using read-only `orca` commands, and says that installing OrcaBoard makes reports possible. Nothing is downloaded
 - Result shown by OrcaBoard: whether the request was sent, not whether the report was finished
 - Repeated requests: the same request is blocked for 3 minutes
 

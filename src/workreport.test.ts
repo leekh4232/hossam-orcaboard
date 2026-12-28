@@ -91,12 +91,13 @@ test('업무 보고: 고정 위치에 풀어 두고, 다른 파일은 그대로 
   }
 })
 
-test('업무 보고 요청 글: 봇의 컴퓨터에서 통하는 경로와 같은 버전의 주소를 적고, 한 컴퓨터에만 맞는 것은 적지 않는다', () => {
-  const ask = { botId: 'b1', all: false, here: '내 컴퓨터', away: false, version: '1.2.3' }
+test('업무 보고 요청 글: 봇의 컴퓨터에서 통하는 경로를 적고, 아무것도 내려받게 하지 않으며, 한 컴퓨터에만 맞는 것은 적지 않는다', () => {
+  const ask = { botId: 'b1', all: false, here: '내 컴퓨터', away: false }
   const text = workReportText(ask)
   assert.ok(text.includes('~/.orca/hossam-orcaboard/work-report/guide.md'))
   assert.ok(text.includes('%USERPROFILE%\\.orca\\hossam-orcaboard\\work-report\\guide.md'))
-  assert.ok(text.includes('https://raw.githubusercontent.com/leekh4232/hossam-orcaboard/v1.2.3/work-report/guide.md'))
+  // 이슈 #6 내장본이 없는 컴퓨터의 봇은 읽기만 하는 명령으로 모아 글로 알린다
+  for (const part of ['내려받거나 다른 것으로 대신하지 말고', 'orca bot work list, orca worktree ps, orca bot chats', 'OrcaBoard를 설치하거나']) assert.ok(text.includes(part), part)
   assert.ok(text.includes('--bot b1') && text.includes('브라우저 창으로 바로'))
   const far = workReportText({ ...ask, all: true, away: true })
   assert.ok(!far.includes('--bot b1') && far.includes('다른 컴퓨터일 때'))
@@ -107,5 +108,7 @@ test('업무 보고 요청 글: 봇의 컴퓨터에서 통하는 경로와 같�
   const english = workReportText(ask)
   setLang('ko')
   assert.ok(english.includes('work-report/guide.en.md') && !english.includes('guide.md') && english.includes('--bot b1'), english)
+  assert.ok(english.includes("Don't download") && english.includes('orca bot work list, orca worktree ps and orca bot chats'), english)
+  for (const one of [text, far, english, ...['guide.md', 'guide.en.md'].map((name) => readFileSync(join(from, name), 'utf8'))]) assert.ok(!/https?:/.test(one), one)
   for (const one of [text, far]) assert.ok(!/Mac Studio|9909|\/Users\/|\.claude/.test(one), one)
 })

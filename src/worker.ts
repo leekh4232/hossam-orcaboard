@@ -406,7 +406,7 @@ export function activateAll(
   )
 
   // 0.9.53 작업 현황 탭의 「전체 업무 보고」와 조직 탭 봇마다의 「업무 보고」. 채팅창은 열지 않는다
-  orca.panels.handle('report.ask', createWorkReport({ runOrca, bots: botRows, computerName, here: systemComputerName, version: MANIFEST.version, now: () => Date.now() }))
+  orca.panels.handle('report.ask', createWorkReport({ runOrca, bots: botRows, computerName, here: systemComputerName, now: () => Date.now() }))
 
   // 0.9.11 「완료로 종료」·「취소로 종료」. 워커 멈춤 → 봇에게 닫기 요청. 다른 컴퓨터 봇은 그 컴퓨터에서 한다(--environment)
   orca.panels.handle('task.stop', async ({ id, kind }) => {
