@@ -198,7 +198,7 @@ const isOpen = (keys) => keys.every((key) => openRows.has(key))
 
 /** @param {TaskDetail} data */
 function drawGantt(data) {
-  const { readAt, left, waits, workers, closedAt } = data
+  const { readAt, left, waits, workers, untimed, closedAt } = data
   const { rows: jobs, rest } = ganttRows(data)
   const ahead = forecast(data)
   const scale = timeScale(data, ahead ? Math.max(ahead.to, ...ahead.running, ...ahead.left.map(({ to }) => to)) : readAt)
@@ -253,7 +253,7 @@ function drawGantt(data) {
   /** @param {import('./format.js').GanttRow} job @param {number} [end] 남은 예상까지 더한 끝 @param {boolean} [placed] 거짓이면 시각을 몰라 글만 둔다 */
   const drawJob = ({ key, kind, title, from, to, tone, word, note: took, plan, late, entries }, end = to ?? from, placed = true) => {
     const when = to === null ? dayClock(from, readAt) : `${dayClock(from, readAt)}~${to === readAt && !closedAt ? tr`지금` : dayClock(to, readAt)}`
-    const facts = [word, ...(tone === 'left' ? [] : [when]), `${took}${plan}`].join(' · ')
+    const facts = [word, ...(tone === 'left' || !placed ? [] : [when]), `${took}${plan}`].join(' · ')
     const marks = []
     if (placed) {
       if (end > (to ?? from)) marks.push(place(el('i', 'bar fill-rest'), x(from), x(end)))
@@ -288,6 +288,17 @@ function drawGantt(data) {
       !!when
     )
   })
+
+  for (const { id: worker, title } of untimed) {
+    drawJob(
+      {
+        key: `worker:${worker}`, kind: say('워커', '한 줄'), title, from: readAt, to: null, tone: 'off',
+        word: tr`기록을 읽지 못함`, note: tr`맡긴 시각 모름`, plan: '', late: false, entries: []
+      },
+      undefined,
+      false
+    )
+  }
 
   if (rest.length) {
     const all = rest.map(entryKey)
@@ -335,7 +346,8 @@ function drawGantt(data) {
   return [
     el('h2', '', tr`간트차트`),
     workers.length ? el('p', 'muted', tr`워커 ${workers.length}번 맡김, 모두 ${duration(total)}. 워커 막대는 맡긴 때부터 끝난 때(끝나지 않았으면 지금)까지이며, 쉬거나 답을 기다린 시간도 들어 있어 실제로 일한 시간이 아닙니다.`) : null,
-    el('div', 'plot', grid, axis, rows),
+    // 시각을 아는 것이 하나도 없으면 시간축을 그리지 않는다
+    el('div', 'plot', ...(jobs.length + left.length + rest.length ? [grid, axis] : []), rows),
     notes
   ].filter((node) => node !== null)
 }
@@ -520,7 +532,7 @@ function draw() {
   get('stale').hidden = !loose?.stale
   get('stale').textContent = loose?.stale ? tr`${dayClock(readAt, Date.now())}에 마지막으로 읽은 내용입니다. 지금은 새로 읽지 못했습니다.` : ''
   // 맡긴 워커가 없는 대화에는 그릴 시간축도 셀 사용량도 없다
-  const empty = !!loose && !detail.workers.length
+  const empty = !!loose && !detail.workers.length && !detail.untimed.length
   for (const name of ['chart', 'log', 'spending']) get(name).hidden = empty
   get('chart').replaceChildren(...(empty ? [] : drawGantt(detail)))
   const issues = drawIssues(detail)

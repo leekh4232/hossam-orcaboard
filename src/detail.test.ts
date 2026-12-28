@@ -123,6 +123,11 @@ test('답 없이 다음 질문으로 바뀐 질문은 그때까지만 기다린 
   assert.deepEqual(issues.map((issue) => (issue as { minutes: number }).minutes), [3, 4])
 })
 
+test('맡긴 시각을 읽지 못한 워커는 시각을 지어내지 않고 따로 알린다', () => {
+  const { workers, untimed, timeline } = buildDetail(task, null, [], [worker({ startedAt: null, endedAt: null })], at(1))
+  assert.deepEqual([workers, untimed, timeline], [[], [{ id: 'ctx_1', title: '조사' }], []])
+})
+
 test('만들자마자 맡긴 워커는 생성 뒤에 온다', () => {
   const made = { ...EVENTS[0], at: T0 + 400 }
   const { timeline } = buildDetail(task, null, [made], [worker({ startedAt: T0, endedAt: null })], at(1))

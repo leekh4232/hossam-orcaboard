@@ -363,6 +363,8 @@ export type TaskDetail = {
   left: { name: string; estimate: number | null }[]
   /** id는 dispatch id. 카드의 워커 줄에서 대시보드를 열면 그 막대를 강조한다. 도는 중이 아닌데 to가 null이면 끝난 시각을 모른다 */
   workers: { id: string; title: string; from: number; to: number | null; outcome: Outcome }[]
+  /** 기록을 읽지 못해 맡긴 시각도 모르는 워커 */
+  untimed: { id: string; title: string }[]
   issues: Issue[]
   timeline: Entry[]
   /** 워커 기록을 읽지 못했으면 true. 타임라인에서 워커가 빠질 수 있다 */

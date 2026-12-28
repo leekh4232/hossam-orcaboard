@@ -189,6 +189,7 @@ export function buildDetail(
     workers: workers.flatMap(({ id, title, startedAt, endedAt, outcome }) =>
       startedAt === null ? [] : [{ id, title, from: startedAt, to: endedAt, outcome }]
     ),
+    untimed: workers.flatMap(({ id, title, startedAt }) => (startedAt === null ? [{ id, title }] : [])),
     issues: issues.sort((a, b) => a.at - b.at),
     timeline: timeline.sort((a, b) => when(a) - when(b) || turn(a) - turn(b))
   }

@@ -1454,6 +1454,8 @@ export const EN = {
   '질문': 'Question',
   '답 받음': 'Answered',
   '답 기록 없음': 'No answer recorded',
+  '기록을 읽지 못함': "Couldn't read the record",
+  '맡긴 시각 모름': 'Unknown start time',
   '그 밖의 기록': 'Other history',
   '{0}건, 점마다 펼침': '{0} in total, click a dot to open it',
   '중단됐거나 미뤄졌거나 끝을 모름': 'Stopped, postponed or unknown end',
