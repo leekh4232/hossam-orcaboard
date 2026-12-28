@@ -121,7 +121,7 @@ When one bot hands your request to another, both items are grouped under one mai
 
 ### Timeline
 
-The timeline draws a task's steps, its workers and its questions as a Gantt chart, one row each, with the time spent waiting for you. Click a row to open its records and the worker's report right below it. A worker bar runs from when it was started until it ended, which is not the time actually worked. It marks steps that ran over their estimate and workers that failed. It also shows the tokens used by this computer's Claude workers and an [estimated cost](#limits-of-the-cost-estimate).
+The timeline draws a task's steps, its workers and its questions as a Gantt chart (0.9.59), one row each, with the time spent waiting for you. Click a row to open its records and the worker's report right below it. A worker bar runs from when it was started until it ended, which is not the time actually worked. It marks steps that ran over their estimate and workers that failed. It also shows the tokens used by this computer's Claude workers and an [estimated cost](#limits-of-the-cost-estimate).
 
 ### Work Reports
 
@@ -166,6 +166,7 @@ Usage from another computer appears only if **Share AI usage** is on in that com
 - **Reapply instructions**: rewrites that section after you edit `guides.json`. You see which bots will change first. The original is saved in `backups/soul/`
 - **Org chart**: opens a read-only chart of teams and bots in your browser
 - Bots on other computers: changes are sent as a request to the bot or to that computer's OrcaBoard. That computer must allow it (see [Orca settings](#orca-settings))
+- Failed changes: shown once at the top of the Org tab, including requests that timed out or weren't allowed. Past results aren't listed (0.9.59)
 
 The section markers and section title in SOUL.md are in Korean in both languages, so that computers set to different languages can read each other's bots. Don't translate or edit them.
 

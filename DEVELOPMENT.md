@@ -73,7 +73,7 @@
 ## 대시보드
 
 - 요약: 진행률, 지금 하는 단계, 예상 종료, 걸린 시간, 확인할 것. 사이드바의 상자와 같은 계산을 씀
-- 간트차트: `ganttRows`(`timeline/format.js`)가 단계, 워커, 질문마다 한 줄을 만들고 `drawGantt`가 그림. 기록은 `Entry.of`(워커의 dispatch id, 단계의 key, 질문의 사건 id)로만 짝짓고 제목으로 추측하지 않음. 짝이 없는 기록은 그때에 점만 두고, 어느 줄에도 들지 않은 기록은 「그 밖의 기록」 줄의 점이 됨. 짧은 일도 12px보다 좁아지지 않고, 기록도 일하는 워커도 없이 한 시간이 넘은 구간은 접음. 여러 날에 걸치면 눈금에 날짜를 적음
+- 간트차트(0.9.59): `ganttRows`(`timeline/format.js`)가 단계, 워커, 질문마다 한 줄을 만들고 `drawGantt`가 그림. 기록은 `Entry.of`(워커의 dispatch id, 단계의 key, 질문의 사건 id)로만 짝짓고 제목으로 추측하지 않음. 짝이 없는 기록은 그때에 점만 두고, 어느 줄에도 들지 않은 기록은 「그 밖의 기록」 줄의 점이 됨. 짧은 일도 12px보다 좁아지지 않고, 기록도 일하는 워커도 없이 한 시간이 넘은 구간은 접음. 여러 날에 걸치면 눈금에 날짜를 적음
 - 간트차트의 상세: 줄을 누르면 바로 아래에 펼침. 펼친 열쇠는 `openRows`에 있어 30초마다 다시 그려도 남음. 상세 목록은 `drawEntries`로 그림. 모든 기록이 어느 줄에든 들어가므로 따로 두던 기록 표는 지움
 - 간트차트 아래: 「주요 이슈」와 「워커 사용량」이 폭을 반씩 나눔. 이슈가 없으면 사용량이 전체 폭을 쓰고 요금과 설명이 나란히 놓임. 좁으면 위아래로 쌓임
 - 끝난 작업: 예상 종료 대신 끝난 시각을 적고, 걸린 시간도 끝난 때까지만 셈. 끝난 뒤에 달린 댓글이 있으면 시간축에 끝난 때를 세로선으로 보임
@@ -239,11 +239,12 @@
   - 미리보기(보내는 쪽): `guide.reapply.preview`가 다른 컴퓨터 봇을 서버마다 묶어 그 서버의 가장 새 상태 줄을 읽음. 읽지 못하면 「연결 안 됨」, 상태 줄이 없으면 「옛 판」, reads에 자기 self가 없으면 「연결 안 됨(한쪽 연결)」, receive가 거짓이면 「받기 꺼짐」으로 그 서버 봇을 모두 skip. 그 밖에는 `expectedHash`(이 컴퓨터 sections + 그 컴퓨터 numbers로 만든 `soulBlock`의 해시)와 받은 해시를 견줘 same·change를 정함. 상태 줄이 45분 넘게 오래됐으면 까닭에 붙임. 입력 `remoteId`(다른 컴퓨터 봇 화면)는 그 봇 하나. 보내는 문안은 미리보기 때 읽은 sections
   - 요청 줄 `orcaboard-reapply/1`: `{id, at, from, to, bots, sha, part, parts, sections}`. id는 `r-…`, to는 받을 설치의 self, bots는 change인 봇 id, sha는 sections 전체의 해시. 한 줄 8000자 안에 들게 절 단위로 나눠 최대 8줄(`MAX_PARTS`), 넘거나 한 절이 한 줄에 안 들면 보내지 않음. 보낸 요청은 worker 메모리(`remoteAsks`, 최근 20개)에만 둠
   - 받는 쪽: 사무실 worker가 30초마다(`REMOTE_GUIDE_MS`, 같은 컴퓨터에 둘 켜졌으면 맡은 쪽만) `bot list`의 서버마다 기록을 읽어 자기 self로 온 요청을 모음(`asksFor`: 조각이 다 와야 처리, 머리가 섞이거나 해시·형식이 틀리면 invalid). 처리 번호 최근 100개와 적용한 가장 새 요청 시각을 저장소 `guideReceived`에 둠. 받기 꺼짐(설정 `receiveGuides`, 기본 켜짐)이면 off, 30분(`ASK_TTL_MS`)이 지났으면 expired, 틀렸으면 invalid, 더 새 요청을 이미 적용했으면 older로 답하고 쓰지 않음. 그 밖에는 `guides.json`의 sections만 받은 문안으로 바꾸고(같으면 쓰지 않음, 바꾸기 전 파일은 `backups/guides/guides-<시각>.json`, sections 밖 키는 그대로, 파일이 없으면 `{version: 1, sections}`로 만듦) `planLocalReapply`·`writeReapply`로 요청의 봇만 다시 씀. 받은 문안은 제어 문자와 `<!--`·`-->`가 없고 절 60개·절마다 줄 100개·줄 2000자 이하여야 함
-  - 결과 줄 `orcaboard-reapply-done/1`: `{id, at, from, state, outcomes}`. 보내는 쪽은 같은 30초 주기와 `guide.reapply.remote`(패널이 결과를 기다리는 동안 10초마다)에서 그 서버 기록의 결과 줄을 찾아, 받은 설치의 self가 요청의 to와 같을 때만 반영하고 알림을 한 번 보임. 35분(`ASK_WAIT_MS`) 넘게 없으면 timeout
+  - 결과 줄 `orcaboard-reapply-done/1`: `{id, at, from, state, outcomes}`. 보내는 쪽은 같은 30초 주기와 `guide.reapply.remote`(조직 탭 목록이 결과를 기다리는 동안 10초마다)에서 그 서버 기록의 결과 줄을 찾아, 받은 설치의 self가 요청의 to와 같을 때만 반영하고 알림을 한 번 보임. 35분(`ASK_WAIT_MS`) 넘게 없으면 timeout
 - 지침이 바뀌면 자동 다시 적용(0.9.37, `worker.ts`의 `tickAutoReapply`): 같은 30초 타이머에서 원격 요청 처리(`tickRemoteGuide`) 뒤에 차례로 돎(`tickGuides`, 켤 때는 `startup` 뒤 첫 확인). 같은 컴퓨터에 둘 켜졌으면 맡은 쪽만. 설정 `autoReapplyGuides`(기본 켜짐)가 꺼졌거나 `settings()`의 sections가 null(파일 없음·JSON 깨짐·절 없음)이면 아무것도 기억하지 않고 다음 차례에 다시 봄
   - 바뀜 판단: `hashText(JSON.stringify(sections))`를 저장소 `guideAuto`(`{version: 1, hash, last}`)의 hash와 견줌. 원문 대신 sections만 보므로 policy·note만 고치면 돌지 않음. 기억이 없으면(새 설치) 처음 확인 때 돎
   - 쓰기: 이 컴퓨터 봇(`!server`)에 단추와 같은 `planLocalReapply`·`writeReapply`(→ `writeSoulWithRecord`: 해시 확인·`backups/soul/` 사본). `busy.run`으로 감싸 업데이트 설치와 겹치지 않게 함. 끝나면 봇별 실패가 있어도 hash를 기억해 같은 문안으로 다시 시도하지 않음. 봇 목록을 읽지 못하는 등 도중에 throw하면 기억하지 않음
-  - 알림·패널: 다시 씀·실패가 1개 이상일 때만 `notifications.show` 하나와 `office.changed`. `last`(`AutoReapply`: 개수와 다시 씀·실패·건너뜀 줄)는 `guide.reapply.auto`로 패널 조직 탭 위 「최근 자동 지침 다시 적용」에 보임
+  - 알림·패널: 다시 씀·실패가 1개 이상일 때만 `notifications.show` 하나와 `office.changed`. `last`(`AutoReapply`: 개수와 다시 씀·실패·건너뜀 줄)는 `guide.reapply.auto`로 패널이 읽어 실패만 알림(아래 「새 실패 알리기」)
+  - 새 실패 알리기(0.9.59, `panel/office/panel.js`의 `tellFailures`, 계산은 `view.js`의 `newFailures`): 조직 탭 목록이 보낸 요청 두 가지(`guide.reapply.remote`·`org.remote.asks`)와 `guide.reapply.auto`를 읽어 실패·받기 꺼짐·시간 초과만 위쪽 결과 상자(`showResult`)에 한 번 보임. 알린 것의 열쇠는 플러그인 저장소 `toldFailures`에 둠. 이 값이 없는 첫 번째에는 저장소에 남아 있던 자동 적용 실패를 알리지 않음. 보낸 요청은 worker 메모리에만 있어 다시 켜면 비므로, 결과를 보기 전에 다시 켜면 그 실패는 알리지 못함
   - 원격 요청과 겹침: 받은 요청이 `guides.json`의 sections를 바꾸면 같은 차례의 자동 적용이 나머지 봇을 맞추고, 요청으로 이미 쓴 봇은 `same`이라 다시 쓰지 않음. 버튼·원격 요청 동작은 그대로임
 
 ### 조직 직접 설정 0.9.40

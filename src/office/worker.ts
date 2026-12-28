@@ -937,7 +937,7 @@ export function activateWith(deps: Deps) {
         }
         for (const line of lines) orca.log(line)
         remoteAsks.set(id, { id, computer: send.computer, at, bots: send.bots.length, state: 'sent', outcomes: [], on: send.on, to: send.to })
-        outcomes.push({ name: tr`${send.computer} · 요청`, ok: true, message: tr`봇 ${send.bots.length}개의 다시 적용을 요청했습니다. 그 컴퓨터가 1분 안팎에 읽고 쓰면 결과가 조직 탭에 보입니다.` })
+        outcomes.push({ name: tr`${send.computer} · 요청`, ok: true, message: tr`봇 ${send.bots.length}개의 다시 적용을 요청했습니다. 그 컴퓨터가 1분 안팎에 읽고 쓰면 결과를 알림으로 알립니다.` })
       }
       for (const old of [...remoteAsks.keys()].slice(0, Math.max(0, remoteAsks.size - KEEP_ASKS))) remoteAsks.delete(old)
       return outcomes
