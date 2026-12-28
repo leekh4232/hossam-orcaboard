@@ -1471,10 +1471,6 @@ export const EN = {
   '나에게 물은 것 ': 'Questions for you ',
   '이 질문에 달린 답 기록 없음': 'No answer recorded for this question',
   '답: {0}': 'Answer: {0}',
-  '함께 {0}건': '{0} in total',
-  '{0}월 {1}일': '{0}/{1}',
-  '최근 기록만 보기': 'Show only recent history',
-  '앞선 기록 {0}묶음 더 보기': 'Show {0} earlier {0|group|groups}',
   '캐시 쓰기 (5분)': 'Cache write (5 min)',
   '캐시 쓰기 (1시간)': 'Cache write (1 hour)',
   '구분': 'Type',
@@ -1566,7 +1562,6 @@ export const EN = {
   '작업 대시보드': 'Task dashboard',
   '대시보드 서버와 연결이 끊겼습니다. Hossam OrcaBoard 패널에서 「대시보드」 단추를 다시 눌러 주세요.': 'The connection to the dashboard server was lost. Press “Dashboard” in the Hossam OrcaBoard panel again.',
   '주요 이슈': 'Main issues',
-  '기록': 'History',
   '워커 사용량': 'Worker usage',
   '요약': 'Summary',
   // timeline/flow.html

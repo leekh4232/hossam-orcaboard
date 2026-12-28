@@ -1,6 +1,6 @@
 // @ts-check
 import { assert, test } from 'orca/testing'
-import { clusters, costParts, dollars, forecast, ganttRows, groups, modelText, spendingNotes, ticks, timeScale, tokenText, verdict, workerEnd, workingCount } from './format.js'
+import { clusters, costParts, dollars, forecast, ganttRows, modelText, spendingNotes, ticks, timeScale, tokenText, verdict, workerEnd, workingCount } from './format.js'
 
 const MIN = 60_000
 const T0 = new Date(2026, 11, 14, 9, 0).getTime()
@@ -123,14 +123,6 @@ test('끝난 시각을 모르는 워커의 막대는 지금까지 자라지 않�
   assert.deepEqual([workerEnd(lost, at(9)), workerEnd(busy, at(9))], [at(1), at(9)])
   const timeline = [T0, at(500)].map((time) => ({ kind: 'comment', at: time, title: '', text: null, by: '봇' }))
   assert.equal(timeScale(detail({ readAt: at(510), spans: [], timeline, workers: [lost] }), at(510)).folds.length, 1)
-})
-
-test('1분 안의 기록을 묶고 중요한 것을 앞에 세운다', () => {
-  /** @type {any[]} */
-  const timeline = [
-    { kind: 'status', at: T0 }, { kind: 'worker_end', at: T0 + 30_000 }, { kind: 'comment', at: at(2) }
-  ]
-  assert.deepEqual(groups(timeline).map(({ top, list }) => [top.kind, list.length]), [['worker_end', 2], ['comment', 1]])
 })
 
 test('답을 받은 질문은 확인할 것으로 세지 않는다', () => {

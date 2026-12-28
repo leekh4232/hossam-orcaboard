@@ -226,27 +226,6 @@ export function ganttRows({ readAt, closedAt, spans, workers, timeline, loose })
   return { rows: rows.sort((a, b) => a.from - b.from), rest }
 }
 
-/** 묶음에서 앞에 세울 차례 @type {Entry['kind'][]} */
-const ORDER = ['question', 'answer', 'worker_end', 'step_done', 'worker_start', 'comment', 'step_start', 'made', 'status']
-
-/**
- * 1분 안에 일어난 일을 묶고 가장 중요한 것을 앞에 세운다.
- * @param {Entry[]} timeline
- */
-export function groups(timeline) {
-  /** @type {{ at: number, list: Entry[], top: Entry }[]} */
-  const found = []
-  for (const entry of timeline) {
-    const last = found[found.length - 1]
-    if (last && entry.at - last.at < MINUTE) last.list.push(entry)
-    else found.push({ at: entry.at, list: [entry], top: entry })
-  }
-  for (const group of found) {
-    group.top = [...group.list].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))[0]
-  }
-  return found
-}
-
 /** @param {Entry} entry @returns {[what: string, title: string]} */
 export function entryText(entry) {
   const { title } = entry

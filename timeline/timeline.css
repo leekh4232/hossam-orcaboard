@@ -93,7 +93,6 @@ summary:focus-visible {
   outline: 2px solid var(--orca-foreground);
   outline-offset: 2px;
 }
-#more,
 #read-spending {
   padding: 4px 10px;
   border: 1px solid var(--orca-border);
@@ -101,7 +100,6 @@ summary:focus-visible {
   background: none;
   white-space: nowrap;
 }
-#more:hover,
 #read-spending:hover {
   background: var(--orca-card);
 }
@@ -491,9 +489,6 @@ header .app-bar {
   border-radius: 8px;
   background: var(--orca-card);
 }
-.pane .inside-log {
-  padding: 8px 0 12px;
-}
 .pane > p:last-child {
   padding-bottom: 10px;
 }
@@ -575,50 +570,25 @@ header .app-bar {
   border-width: 0 1px;
 }
 
-/* ---------- 이슈, 기록 ---------- */
+/* ---------- 이슈 ---------- */
+/* 주요 이슈와 사용량이 폭을 반씩 나누고, 하나만 있으면 그것이 전체 폭을 쓴다. 좁으면 위아래로 쌓인다 */
 .columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
   gap: 34px 48px;
   margin-top: 34px;
 }
-#issues {
-  margin-bottom: 30px;
-}
-#issues li,
-#groups details {
-  border-top: 1px solid var(--orca-border);
-}
 #issues li {
   padding: 8px 0;
+  border-top: 1px solid var(--orca-border);
 }
 #issues li p {
   margin-top: 2px;
-}
-#groups summary {
-  display: grid;
-  grid-template-columns: 46px minmax(0, 1fr) auto;
-  gap: 8px;
-  padding: 7px 0;
-  list-style: none;
-  cursor: pointer;
-}
-#groups summary::-webkit-details-marker {
-  display: none;
-}
-#groups summary:hover {
-  background: var(--orca-card);
 }
 .clock {
   font-variant-numeric: tabular-nums;
   color: var(--orca-muted-foreground);
 }
-.day {
-  padding: 12px 0 6px;
-  font-size: 12px;
-  color: var(--orca-muted-foreground);
-}
-.more::after,
 .arrow::after {
   content: '';
   display: inline-block;
@@ -629,13 +599,12 @@ header .app-bar {
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg);
 }
-[open] > summary .more::after,
 [open] > .arrow::after {
   margin-bottom: -2px;
   transform: rotate(-135deg);
 }
 .inside-log {
-  padding: 2px 0 12px 54px;
+  padding: 8px 0 12px;
 }
 .inside-log li + li {
   margin-top: 10px;
@@ -645,9 +614,6 @@ header .app-bar {
   margin-top: 2px;
   white-space: pre-wrap;
   color: var(--orca-muted-foreground);
-}
-#more {
-  margin-top: 12px;
 }
 
 /* ---------- 사용량 ---------- */
@@ -692,8 +658,13 @@ header .app-bar {
 td {
   font-variant-numeric: tabular-nums;
 }
-#spent > * + p,
-#spent details {
+/* 요금과 설명 두 덩이. 전체 폭을 쓸 때는 나란히, 반이면 위아래로 놓인다 */
+#spent {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 10px 48px;
+}
+#spent > div > * + p {
   margin-top: 10px;
 }
 #spent summary {
@@ -762,8 +733,5 @@ tr.model th {
     width: fit-content;
     padding-right: 6px;
     background: var(--orca-background);
-  }
-  .columns {
-    grid-template-columns: minmax(0, 1fr);
   }
 }

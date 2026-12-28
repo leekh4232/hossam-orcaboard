@@ -2,7 +2,7 @@
 // @ts-check
 import { connect, request } from './api.js'
 import { startAppBar } from '../panel/appbar.js'
-import { avatarStore, AVATAR_EVERY_MS, clock, colorOf, dayClock, duration, etaText, startOfDay } from '../panel/format.js'
+import { avatarStore, AVATAR_EVERY_MS, clock, colorOf, dayClock, duration, etaText } from '../panel/format.js'
 import { aiName } from '../panel/usage.js'
 import {
   clusters,
@@ -12,7 +12,6 @@ import {
   entryText,
   forecast,
   ganttRows,
-  groups,
   looseFacts,
   looseState,
   modelText,
@@ -29,7 +28,6 @@ import { locale, say, tr } from '../panel/i18n.js'
 /** @typedef {import('../src/protocol').Avatar} Avatar */
 
 const PERIOD = 30_000
-const SHOWN = 7
 const NARROW = 760
 const STATUS = { planned: tr`시작 전`, in_progress: tr`진행 중`, waiting: tr`기다리는 중`, needs_you: tr`답을 기다림` }
 
@@ -44,11 +42,8 @@ let focusWorker = ''
 let detail = null
 /** 읽는 중이면 null @type {Spending | Error | null} */
 let spending = null
-/** 기록 표에서 펼친 묶음의 시각 @type {Set<number>} */
-let opened = new Set()
 /** 간트차트에서 펼친 줄과 기록의 열쇠. 새로 읽어도 남는다 @type {Set<string>} */
 let openRows = new Set()
-let showAll = false
 let tableOpen = false
 let lastRead = 0
 /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -172,15 +167,14 @@ function drawSummary({ task, closedAt, startedAt, readAt, waitedMinutes, ...data
 
 // ---------- 간트차트 ----------
 
-/** 펼친 상세의 기록 목록. 간트차트와 기록 표가 함께 쓴다 @param {import('../src/protocol').Entry[]} list @param {number} [now] 주면 기록마다 시각을 적는다 */
+/** 펼친 상세의 기록 목록 @param {import('../src/protocol').Entry[]} list @param {number} now */
 const drawEntries = (list, now) =>
   el(
     'ul',
     'inside-log',
     ...list.map((entry) => {
       const [name, text] = entryText(entry)
-      const at = now === undefined ? null : el('span', 'clock', `${dayClock(entry.at, now)} `)
-      return el('li', '', at, el('b', '', `${name} `), text, entry.text ? el('p', 'full', entry.text) : null)
+      return el('li', '', el('span', 'clock', `${dayClock(entry.at, now)} `), el('b', '', `${name} `), text, entry.text ? el('p', 'full', entry.text) : null)
     })
   )
 
@@ -352,7 +346,7 @@ function drawGantt(data) {
   ].filter((node) => node !== null)
 }
 
-// ---------- 이슈, 기록 ----------
+// ---------- 이슈 ----------
 
 /** @param {TaskDetail} data */
 function drawIssues({ issues }) {
@@ -381,43 +375,6 @@ function drawIssues({ issues }) {
       el('p', 'muted', issue.answer === null ? tr`이 질문에 달린 답 기록 없음` : tr`답: ${issue.answer}`)
     )
   })
-}
-
-/** @param {TaskDetail} data */
-function drawLog({ timeline }) {
-  const all = groups(timeline).reverse()
-  const shown = showAll ? all : all.slice(0, SHOWN)
-  const days = new Set(all.map(({ at }) => startOfDay(at))).size
-  let day = 0
-  const nodes = shown.flatMap(({ at, list, top }) => {
-    const [what, title] = entryText(top)
-    const box = /** @type {HTMLDetailsElement} */ (document.createElement('details'))
-    box.dataset.group = String(at)
-    box.open = opened.has(at)
-    box.append(
-      el(
-        'summary',
-        '',
-        el('span', 'clock', clock(at)),
-        el('span', '', el('span', 'muted', `${what} `), title),
-        el('span', 'muted more', list.length > 1 ? tr`함께 ${list.length - 1}건` : '')
-      ),
-      drawEntries(list)
-    )
-    box.addEventListener('toggle', () => {
-      if (box.open) opened.add(at)
-      else opened.delete(at)
-    })
-    const today = startOfDay(at)
-    const head = days > 1 && today !== day
-    day = today
-    const date = new Date(at)
-    return head ? [el('p', 'day', tr`${date.getMonth() + 1}월 ${date.getDate()}일`), box] : [box]
-  })
-  const more = get('more')
-  more.hidden = all.length <= SHOWN
-  more.textContent = showAll ? tr`최근 기록만 보기` : tr`앞선 기록 ${all.length - SHOWN}묶음 더 보기`
-  return nodes
 }
 
 // ---------- 사용량 ----------
@@ -453,18 +410,19 @@ function drawTable({ models }) {
   )
 }
 
+/** 요금과 그 설명. 자리가 넓으면 나란히 놓이는 두 덩이다 */
 function drawSpending() {
   if (spending === null) return [el('p', 'muted', tr`사용량을 읽는 중입니다`)]
   const again = el('button', '', tr`다시 읽기`)
   again.id = 'read-spending'
   again.addEventListener('click', () => void readSpending())
   if (spending instanceof Error) {
-    return [el('p', 'warn', tr`사용량을 읽지 못했습니다. (${spending.message})`), el('p', '', again)]
+    return [el('div', '', el('p', 'warn', tr`사용량을 읽지 못했습니다. (${spending.message})`), el('p', '', again))]
   }
   if (!spending.workers) return [el('p', 'muted', tr`맡긴 워커가 없습니다. 봇이 직접 쓴 양은 작업별로 나눌 수 없습니다.`)]
   const { total, parts, tokens } = costParts(spending)
   const notes = spendingNotes(spending).map((text) => el('p', 'warn small', text))
-  if (!spending.models.length) return [el('p', 'cost', tr`알 수 없음`), ...notes, el('p', '', again)]
+  if (!spending.models.length) return [el('p', 'cost', tr`알 수 없음`), el('div', '', ...notes, el('p', '', again))]
 
   const stack = el('div', 'stack')
   stack.setAttribute('role', 'img')
@@ -484,17 +442,25 @@ function drawSpending() {
   table.open = tableOpen
   table.addEventListener('toggle', () => (tableOpen = table.open))
   return [
-    el('p', 'cost', total === null ? tr`요금 알 수 없음` : tr`약 ${dollars(total)}`),
-    el('p', 'muted', tr`토큰 ${tokenText(tokens)}, ${spending.models.map(({ name }) => modelText(name)).join(', ')}`),
-    ...(total ? [stack, list] : []),
-    table,
-    ...notes,
     el(
-      'p',
-      'muted small',
-      tr`API 요금으로 환산한 추정치이며 실제 청구액이 아닙니다. 요금은 Claude만 계산합니다. 워커 사용량만 셌고, 봇이 대화에서 쓴 양과 Claude Code의 보조 호출은 빠져 있습니다. 요금표는 Anthropic 공식 문서에서 ${spending.pricedOn}에 확인한 것입니다.`
+      'div',
+      '',
+      el('p', 'cost', total === null ? tr`요금 알 수 없음` : tr`약 ${dollars(total)}`),
+      el('p', 'muted', tr`토큰 ${tokenText(tokens)}, ${spending.models.map(({ name }) => modelText(name)).join(', ')}`),
+      ...(total ? [stack, list] : [])
     ),
-    el('p', '', again)
+    el(
+      'div',
+      '',
+      table,
+      ...notes,
+      el(
+        'p',
+        'muted small',
+        tr`API 요금으로 환산한 추정치이며 실제 청구액이 아닙니다. 요금은 Claude만 계산합니다. 워커 사용량만 셌고, 봇이 대화에서 쓴 양과 Claude Code의 보조 호출은 빠져 있습니다. 요금표는 Anthropic 공식 문서에서 ${spending.pricedOn}에 확인한 것입니다.`
+      ),
+      el('p', '', again)
+    )
   ]
 }
 
@@ -505,16 +471,13 @@ function draw() {
   const { task, readAt, closedAt, workersUnread, loose } = detail
   // 다시 그려도 초점을 잃지 않게 같은 자리를 찾아 돌려준다.
   const active = document.activeElement
-  const box = active?.closest('[data-group]')
   const focus =
     active instanceof HTMLElement
       ? active.id
         ? `#${active.id}`
-        : box instanceof HTMLElement
-          ? `[data-group="${box.dataset.group}"] summary`
-          : active.dataset.key
-            ? `[data-key="${CSS.escape(active.dataset.key)}"]`
-            : null
+        : active.dataset.key
+          ? `[data-key="${CSS.escape(active.dataset.key)}"]`
+          : null
       : null
 
   document.title = task.title
@@ -533,13 +496,12 @@ function draw() {
   get('stale').textContent = loose?.stale ? tr`${dayClock(readAt, Date.now())}에 마지막으로 읽은 내용입니다. 지금은 새로 읽지 못했습니다.` : ''
   // 맡긴 워커가 없는 대화에는 그릴 시간축도 셀 사용량도 없다
   const empty = !!loose && !detail.workers.length && !detail.untimed.length
-  for (const name of ['chart', 'log', 'spending']) get(name).hidden = empty
+  for (const name of ['chart', 'spending']) get(name).hidden = empty
   get('chart').replaceChildren(...(empty ? [] : drawGantt(detail)))
   const issues = drawIssues(detail)
   if (workersUnread) issues.push(el('li', 'warn', tr`워커 기록 일부를 읽지 못해 타임라인에서 빠졌을 수 있습니다.`))
   get('issues').hidden = !issues.length
   get('issues').querySelector('ul')?.replaceChildren(...issues)
-  get('groups').replaceChildren(...drawLog(detail))
   get('spent').replaceChildren(...drawSpending())
   main.hidden = false
   tip.hidden = true
@@ -610,9 +572,8 @@ function show(next, worker = '') {
   id = next
   detail = null
   spending = null
-  opened = new Set()
   openRows = new Set()
-  showAll = tableOpen = false
+  tableOpen = false
   main.hidden = true
   get('title').textContent = tr`작업 타임라인`
   get('meta').textContent = tr`읽는 중`
@@ -644,10 +605,6 @@ show(new URL(location.href).searchParams.get('id') ?? '', new URL(location.href)
 
 addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !event.isComposing) tip.hidden = true
-})
-get('more').addEventListener('click', () => {
-  showAll = !showAll
-  draw()
 })
 document.addEventListener('visibilitychange', schedule)
 
