@@ -90,18 +90,18 @@ From top to bottom:
 
 - Refresh row: the time of the last read, **Refresh**, and the automatic refresh interval (10 seconds by default)
 - Filters: one bot or one project. Progress and finish times are recalculated for the filtered tasks
-- Summary: overall progress, remaining tasks, expected finish of everything, and the number of questions waiting for you
+- Summary: overall progress, remaining tasks, expected finish of everything, and the number of questions waiting for you. When there are no open items, only work without an item, it shows the number of running workers and working bots instead of progress and finish time (0.9.58)
 - **Server dashboards**: one button per server paired with this Orca. It opens the remaining tasks of that server's bots
 - **Waiting for your answer**: work a bot has stopped to ask you about
 - **Remaining tasks**: work in progress or not started
-- Finished tasks: work finished today or this week, with the time it took
+- Finished tasks: work finished today or this week, with the time it took. Workers that finished without an item are listed separately below and aren't added to the count (0.9.58). Work a bot finished in a chat without a worker isn't listed, because Orca doesn't say when such work is done
 
 Work without an item appears too, as a **Chat task** when a bot works in a chat, or as a **Worker task** when a bot started a worker.
 
 ### Task Cards
 
 - Pressing a card: opens the bot's chat in Orca. For a task on another computer, OrcaBoard tells you which computer to use
-- **Dashboard**: opens the task's timeline in your default browser
+- **Dashboard**: opens the task's timeline in your default browser. Chat tasks and worker tasks have it too (0.9.58)
 - Reply icon: opens a text box in the card. Your text goes to the task's chat with `[Continuing item #N]` in front, so the bot continues that item instead of making a new one. It is delivered right away, even while the bot is working
 - **Answered**: for questions you already answered in the chat. The card moves down to **Remaining tasks**. This mark is kept only on this computer and doesn't change the item in Orca
 - **End as done** and **End as canceled**: stop the running workers linked to the task, then ask the bot to stop and close the item. You confirm first. Workspaces, branches and uncommitted changes are kept
@@ -160,7 +160,7 @@ Usage from another computer appears only if **Share AI usage** is on in that com
 
 ### Org
 
-- Bot cards: role, purpose, model, effort, open items, and whether the bot is busy
+- Bot cards: role, purpose, model, effort, open items, and whether the bot is busy. A bot with no open items shows its running chats and workers instead (0.9.58)
 - Bot page: model, effort, bot instructions, SOUL.md and MEMORY.md. Nothing changes until you save
 - Roles: **Lead bot** (one per computer) and **Member**. Choosing one writes a marked section into the bot's SOUL.md. Text outside that section is kept
 - **Reapply instructions**: rewrites that section after you edit `guides.json`. You see which bots will change first. The original is saved in `backups/soul/`
