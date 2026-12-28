@@ -35,6 +35,6 @@ test('깨진 백업은 어느 파일이 깨졌는지 한국어로 알림', async
       return readBundle(nodeFs, dir).then(() => '', (error: Error) => error.message)
     }
     assert.match(await read('{ "format": '), /manifest\.json이 깨져 읽지 못했습니다/)
-    assert.match(await read('null'), /사무실 관리 백업이 아닙니다/)
+    assert.match(await read('null'), /OrcaBoard 백업이 아닙니다/)
   })
 })
