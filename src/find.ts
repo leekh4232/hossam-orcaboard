@@ -1,5 +1,6 @@
 // 화면이 보낸 id로 마지막으로 읽은 작업을 찾는다. 남은 작업과 끝낸 작업을 가리지 않는다.
 import type { Known } from './board'
+import { say, tr } from '../panel/i18n.js'
 
 // 자동으로 다시 읽는 간격(30초)보다 조금 짧게 둔다.
 const STALE = 25_000
@@ -16,7 +17,7 @@ export function createFinder(
     if (found) return found
     const computer = known.away.get(id)
     throw new Error(
-      computer ? `${computer} 연결이 끊겨 타임라인을 읽을 수 없습니다. 연결된 뒤 새로고침하고 다시 눌러 주세요.` : GONE
+      computer ? tr`${computer} 연결이 끊겨 타임라인을 읽을 수 없습니다. 연결된 뒤 새로고침하고 다시 눌러 주세요.` : say(GONE)
     )
   }
   return {

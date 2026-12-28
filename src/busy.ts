@@ -2,6 +2,7 @@
 // 자동 업데이트는 이 수가 0일 때만 설치를 시작하고, 설치하는 동안에는 새 일을 받지 않는다.
 // 업데이트가 끝나면 Orca가 워커를 새 버전으로 다시 켜므로, 그 사이에 시작한 일이 끊기지 않게 막는 것이다.
 
+import { say } from '../panel/i18n.js'
 export type Busy = {
   /** 진행 중인 일의 수 */
   count(): number
@@ -21,7 +22,7 @@ export function createBusy(): Busy {
   return {
     count: () => running,
     async run(work) {
-      if (held) throw new Error(UPDATING_MESSAGE)
+      if (held) throw new Error(say(UPDATING_MESSAGE))
       running++
       try {
         return await work()

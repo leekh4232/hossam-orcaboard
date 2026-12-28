@@ -41,6 +41,7 @@ import {
 import { accountLabel, aiIcon, aiLines, aiName, mergeAccounts, noValue, providerSections, switchWarning } from './usage.js'
 import { startAppBar } from './appbar.js'
 import { errorText, failText, holdFocus, limited, settled, UNSURE, WRITE } from './screen.js'
+import { say, tr } from './i18n.js'
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').WaitingChat} WaitingChat */
 /** @typedef {import('../src/protocol').WorkingChat} WorkingChat */
@@ -51,15 +52,15 @@ import { errorText, failText, holdFocus, limited, settled, UNSURE, WRITE } from 
 /** @typedef {import('../src/protocol').Avatar} Avatar */
 /** @typedef {import('../src/protocol').CardWorker} CardWorker */
 
-const STATUS = { planned: '시작 전', in_progress: '진행 중', waiting: '기다리는 중', needs_you: '내 답을 기다림' }
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
+const STATUS = { planned: tr`시작 전`, in_progress: tr`진행 중`, waiting: tr`기다리는 중`, needs_you: tr`내 답을 기다림` }
+const WEEKDAYS = [tr`일`, tr`월`, tr`화`, tr`수`, tr`목`, tr`금`, tr`토`]
 const VIEW = 'view'
-const UNMARKED = '답이 오지 않아 표시됐는지 확인하지 못했습니다. 새로고침한 뒤 확인해 주세요.'
+const UNMARKED = tr`답이 오지 않아 표시됐는지 확인하지 못했습니다. 새로고침한 뒤 확인해 주세요.`
 
 /** @template {HTMLElement} T @param {string} id @param {new () => T} type @returns {T} */
 function get(id, type) {
   const node = document.getElementById(id)
-  if (!(node instanceof type)) throw new Error(`#${id}가 없음`)
+  if (!(node instanceof type)) throw new Error(tr`#${id}가 없음`)
   return node
 }
 const readAt = get('read-at', HTMLElement)
@@ -106,14 +107,14 @@ let wholeWeek = false
 /** 열었을 때 보일 글. 이미 보고 있던 화면이면 달라지는 것이 없어 글로 알린다 @param {string} id @param {Action} action */
 const openedText = (id, action) =>
   action === 'timeline'
-    ? '기본 브라우저에 대시보드를 열었습니다'
+    ? tr`기본 브라우저에 대시보드를 열었습니다`
     : action === 'flow'
-      ? '기본 브라우저에 흐름 보기를 열었습니다'
+      ? tr`기본 브라우저에 흐름 보기를 열었습니다`
       : action === 'worker'
-      ? '워커의 작업 공간을 열었습니다'
+      ? tr`워커의 작업 공간을 열었습니다`
       : action === 'answer'
-        ? 'Orca에 항목을 열었습니다. 답은 거기서 답 단추로 합니다'
-        : '대화를 열었습니다'
+        ? tr`Orca에 항목을 열었습니다. 답은 거기서 답 단추로 합니다`
+        : tr`대화를 열었습니다`
 /** 여는 중인 작업. worker는 워커 줄에서 누른 워커 @type {{ id: string, action: Action, worker?: string } | null} */
 let opening = null
 /** 워커 줄을 펼친 작업. 새로 읽어 다시 그려도 펼친 채로 둔다 @type {Set<string>} */
@@ -172,7 +173,7 @@ function bar(steps) {
   const node = el('div', steps.length > 40 ? 'bar many' : 'bar')
   const done = steps.filter((step) => step.state === 'done').length
   node.setAttribute('role', 'img')
-  node.setAttribute('aria-label', `${steps.length}단계 중 ${done}단계 끝남`)
+  node.setAttribute('aria-label', tr`${steps.length}단계 중 ${done}단계 끝남`)
   for (const step of steps) {
     const part = el('i', step.state)
     part.title = step.name
@@ -247,7 +248,7 @@ function drawAi(ai, now) {
 function spinner() {
   const node = el('span', 'spinner')
   node.setAttribute('role', 'img')
-  node.setAttribute('aria-label', '진행 중')
+  node.setAttribute('aria-label', tr`진행 중`)
   return node
 }
 
@@ -259,8 +260,8 @@ function drawSummary(data) {
   const cell = (value, label, className = '') =>
     el('div', '', el('dt', '', label), el('dd', className, value))
   const notes = [
-    all.withoutSteps ? `단계가 없는 ${all.withoutSteps}개는 진행률에서 뺐습니다.` : '',
-    all.end && all.untimed ? `언제 끝날지 모르는 ${all.untimed}개는 종료 시각에서 뺐습니다.` : ''
+    all.withoutSteps ? tr`단계가 없는 ${all.withoutSteps}개는 진행률에서 뺐습니다.` : '',
+    all.end && all.untimed ? tr`언제 끝날지 모르는 ${all.untimed}개는 종료 시각에서 뺐습니다.` : ''
   ].filter(Boolean)
   return [
     el(
@@ -268,11 +269,11 @@ function drawSummary(data) {
       '',
       cell(
         all.percent === null ? '-' : `${all.percent}%`,
-        all.percent === null ? '단계 기록 없음' : `전체 ${all.steps.length}단계 중 ${all.doneSteps}단계`
+        all.percent === null ? tr`단계 기록 없음` : tr`전체 ${all.steps.length}단계 중 ${all.doneSteps}단계`
       ),
-      cell(`${all.restCount}개`, '남은 작업'),
-      cell(all.end ?? '-', '모두 끝나는 예상 시각'),
-      cell(`${all.askingCount}개`, '내 답을 기다림', all.askingCount ? 'warn' : '')
+      cell(tr`${all.restCount}개`, tr`남은 작업`),
+      cell(all.end ?? '-', tr`모두 끝나는 예상 시각`),
+      cell(tr`${all.askingCount}개`, tr`내 답을 기다림`, all.askingCount ? 'warn' : '')
     ),
     all.steps.length ? bar([...all.steps].sort((a, b) => order[a.state] - order[b.state])) : '',
     notes.length ? el('p', 'note muted', notes.join(' ')) : ''
@@ -281,17 +282,17 @@ function drawSummary(data) {
 
 /** @param {OpenTask} task @param {number} now */
 function drawAsking(task, now) {
-  const waited = task.askedAt === null ? '' : `${duration((now - task.askedAt) / 60_000)}째`
+  const waited = task.askedAt === null ? '' : tr`${duration((now - task.askedAt) / 60_000)}째`
   return taskBox(
     task,
     task.title,
     task.answerAt,
     'task asking',
-    [el('span', '', opening?.id === task.id ? '여는 중' : waited)],
+    [el('span', '', opening?.id === task.id ? tr`여는 중` : waited)],
     true,
     task.question ? el('p', 'question', task.question) : null,
     drawAsked(task, now),
-    task.rep ? el('ul', 'facts', fact('대표 카드', `${numbered(task.rep, task.rep.title)} (${task.rep.bot})`)) : null,
+    task.rep ? el('ul', 'facts', fact(tr`대표 카드`, `${numbered(task.rep, task.rep.title)} (${task.rep.bot})`)) : null,
     etaFact(task, now) ? el('ul', 'facts', etaFact(task, now)) : null,
     drawAi(task.ai, now),
     drawWorkers(task, now)
@@ -307,9 +308,9 @@ function drawAsked(task, now) {
 
 /** 질문인지 권한 승인인지, 언제부터인지는 Orca가 알려 주지 않아 적지 않는다 @param {WaitingChat} chat */
 function drawWaitingChat(chat) {
-  const title = chat.title ? `대화: ${chat.title}` : '대화'
-  const side = [el('span', '', opening?.id === chat.id ? '여는 중' : '')]
-  return taskBox(chat, title, chat.answerAt, 'task asking', side, false, el('p', 'question', '대화에서 확인이 필요합니다'))
+  const title = chat.title ? tr`대화: ${chat.title}` : tr`대화`
+  const side = [el('span', '', opening?.id === chat.id ? tr`여는 중` : '')]
+  return taskBox(chat, title, chat.answerAt, 'task asking', side, false, el('p', 'question', tr`대화에서 확인이 필요합니다`))
 }
 
 /**
@@ -325,7 +326,7 @@ function taskBox(task, plain, at, className, side, dashboard, ...body) {
   const title = numbered(task, plain)
   const asking = className.split(' ').includes('asking')
   const press = cardPress(undefined, at)
-  const label = press === 'answer' ? 'Orca에 항목 열기' : asking && id.startsWith('chat:') ? '답할 대화 열기' : '채팅 열기'
+  const label = press === 'answer' ? tr`Orca에 항목 열기` : asking && id.startsWith('chat:') ? tr`답할 대화 열기` : tr`채팅 열기`
   const elsewhere = answerText(at)
   const folded = cardsClosed.has(id)
   // 접으면 제목 줄만 그린다
@@ -347,7 +348,7 @@ function taskBox(task, plain, at, className, side, dashboard, ...body) {
     ),
     ...body,
     task.stopAsked
-      ? el('p', 'warn stop-asked', `종료 요청함(${STOP_LABELS[task.stopAsked]}). ${task.worker ? '워커가 아직 멈추지 않았습니다' : task.chatWork ? '대화가 아직 일하고 있습니다' : '봇이 아직 항목을 닫지 않았습니다'}`)
+      ? el('p', 'warn stop-asked', tr`종료 요청함(${STOP_LABELS[task.stopAsked]}). ${task.worker ? tr`워커가 아직 멈추지 않았습니다` : task.chatWork ? tr`대화가 아직 일하고 있습니다` : tr`봇이 아직 항목을 닫지 않았습니다`}`)
       : null,
     replyForm(task, title),
     stopForm(task, title),
@@ -375,8 +376,8 @@ function foldButton(id, title, folded, redraw = draw) {
   const button = el('button', 'fold', el('span', 'chev'))
   button.setAttribute('type', 'button')
   button.setAttribute('aria-expanded', String(!folded))
-  button.setAttribute('aria-label', `${title} ${folded ? '펴기' : '접기'}`)
-  button.title = folded ? '펴기' : '접기'
+  button.setAttribute('aria-label', `${title} ${folded ? tr`펴기` : tr`접기`}`)
+  button.title = folded ? tr`펴기` : tr`접기`
   button.dataset.task = id
   button.dataset.action = 'fold'
   button.dataset.focus = id
@@ -425,9 +426,9 @@ function drawOpened(id) {
  */
 function openButton(id, title, action, label) {
   const busy = opening?.id === id && opening.action === action
-  const button = el('button', `open-button ${action}`, busy ? '여는 중' : label)
+  const button = el('button', `open-button ${action}`, busy ? tr`여는 중` : label)
   button.setAttribute('type', 'button')
-  button.setAttribute('aria-label', `${busy ? '여는 중' : label}: ${title}`)
+  button.setAttribute('aria-label', `${busy ? tr`여는 중` : label}: ${title}`)
   if (busy) button.setAttribute('aria-disabled', 'true')
   button.dataset.task = id
   button.dataset.action = action
@@ -449,7 +450,7 @@ function titleButton(id, title, action, label) {
 
 /** 카드 둘째 줄 오른쪽 끝의 단추. 누르면 타임라인만 열고 항목 카드나 대화는 열지 않는다 @param {string} id @param {string} title */
 function dashboardButton(id, title) {
-  const button = openButton(id, title, 'timeline', '대시보드')
+  const button = openButton(id, title, 'timeline', tr`대시보드`)
   button.classList.add('dashboard')
   return button
 }
@@ -476,12 +477,12 @@ function replyButton(task, title) {
   const shown = replyForms.has(task.id) && replyPlaces.get(task.id) === here
   const button = el('button', 'reply', replyIcon())
   button.setAttribute('type', 'button')
-  button.setAttribute('aria-label', `답글: ${title}`)
+  button.setAttribute('aria-label', tr`답글: ${title}`)
   button.setAttribute('aria-expanded', String(shown))
   button.title =
     typeof task.number === 'number'
-      ? `답글: 여기서 쓰면 [항목 #${task.number}에 이어서]를 앞에 붙여 이 작업의 대화로 보냅니다`
-      : '답글: 여기서 쓰면 이 대화로 보냅니다'
+      ? tr`답글: 여기서 쓰면 [항목 #${task.number}에 이어서]를 앞에 붙여 이 작업의 대화로 보냅니다`
+      : tr`답글: 여기서 쓰면 이 대화로 보냅니다`
   button.dataset.task = task.id
   button.dataset.action = 'reply'
   button.addEventListener('click', (event) => {
@@ -521,10 +522,10 @@ function replyForm(task, title) {
   if (!area || replyPlaces.get(task.id) !== place) return null
   const busy = sending === task.id
   const head = replyLead(task)
-  area.setAttribute('aria-label', `답글: ${title}`)
-  area.placeholder = head ? `${head} 뒤에 이어질 글을 씁니다` : '이 대화에 보낼 글을 씁니다'
+  area.setAttribute('aria-label', tr`답글: ${title}`)
+  area.placeholder = head ? tr`${head} 뒤에 이어질 글을 씁니다` : tr`이 대화에 보낼 글을 씁니다`
   area.readOnly = busy
-  const send = el('button', 'reply-send', busy ? '보내는 중' : '보내기')
+  const send = el('button', 'reply-send', busy ? tr`보내는 중` : tr`보내기`)
   send.setAttribute('type', 'button')
   const empty = () => !area.value.trim()
   send.toggleAttribute('disabled', busy || empty())
@@ -537,7 +538,7 @@ function replyForm(task, title) {
     else if (sending !== task.id) closeReply(task.id)
   }
   send.addEventListener('click', () => void sendReply(task.id))
-  const cancel = el('button', 'reply-cancel', '취소')
+  const cancel = el('button', 'reply-cancel', tr`취소`)
   cancel.setAttribute('type', 'button')
   cancel.toggleAttribute('disabled', busy)
   cancel.addEventListener('click', () => closeReply(task.id))
@@ -545,7 +546,7 @@ function replyForm(task, title) {
     'div',
     'reply-form',
     area,
-    el('div', 'reply-actions', send, cancel, el('span', 'muted', head ? `Enter 보내기 · Shift+Enter 줄바꿈 · 앞에 ${head}, 끝에 이 항목의 후속 지시라는 안내를 붙입니다` : 'Enter 보내기 · Shift+Enter 줄바꿈'))
+    el('div', 'reply-actions', send, cancel, el('span', 'muted', head ? tr`Enter 보내기 · Shift+Enter 줄바꿈 · 앞에 ${head}, 끝에 이 항목의 후속 지시라는 안내를 붙입니다` : tr`Enter 보내기 · Shift+Enter 줄바꿈`))
   )
   // 글 칸 안을 눌러도 카드 누르기(대화 열기)로 전해지지 않게 한다.
   form.addEventListener('click', (event) => event.stopPropagation())
@@ -574,7 +575,7 @@ async function sendReply(id) {
     replyPlaces.delete(id)
     result = { id, text: sentText(sent), failed: !sent.opened && !sent.computer }
   } catch (error) {
-    result = { id, text: `${errorText(error)} 쓴 글은 그대로 있습니다.`, failed: true }
+    result = { id, text: tr`${errorText(error)} 쓴 글은 그대로 있습니다.`, failed: true }
   }
   opened = result
   openStatus.textContent = result.text
@@ -595,10 +596,10 @@ function stopButton(task, title, kind) {
   button.setAttribute('type', 'button')
   button.setAttribute('aria-label', `${label}: ${title}`)
   button.title = task.worker
-    ? `${label}: 이 워커만 멈추고 맡긴 대화에 이 일을 더 진행하지 말라고 보냅니다. 누르면 먼저 확인합니다`
+    ? tr`${label}: 이 워커만 멈추고 맡긴 대화에 이 일을 더 진행하지 말라고 보냅니다. 누르면 먼저 확인합니다`
     : task.chatWork
-      ? `${label}: 이 대화가 맡긴 워커를 멈추고 대화에 더 진행하지 말라고 보냅니다. 누르면 먼저 확인합니다`
-      : `${label}: 이 카드의 워커를 멈추고 봇에게 항목을 ${kind === 'done' ? '완료' : '취소'}로 닫으라고 보냅니다. 누르면 먼저 확인합니다`
+      ? tr`${label}: 이 대화가 맡긴 워커를 멈추고 대화에 더 진행하지 말라고 보냅니다. 누르면 먼저 확인합니다`
+      : tr`${label}: 이 카드의 워커를 멈추고 봇에게 항목을 ${kind === 'done' ? tr`완료` : say('취소', '상태')}로 닫으라고 보냅니다. 누르면 먼저 확인합니다`
   if (stopping === task.id) button.setAttribute('aria-disabled', 'true')
   button.dataset.task = task.id
   button.dataset.action = 'stop'
@@ -617,12 +618,12 @@ function stopForm(task, title) {
   if (stopAsk?.id !== task.id || stopAsk.place !== place) return null
   const { kind } = stopAsk
   const busy = stopping === task.id
-  const go = el('button', `open-button stop-go ${kind}`, busy ? '종료하는 중' : `${STOP_LABELS[kind]}하기`)
+  const go = el('button', `open-button stop-go ${kind}`, busy ? tr`종료하는 중` : tr`${STOP_LABELS[kind]}하기`)
   go.setAttribute('type', 'button')
-  go.setAttribute('aria-label', `${STOP_LABELS[kind]}하기: ${title}`)
+  go.setAttribute('aria-label', tr`${STOP_LABELS[kind]}하기: ${title}`)
   go.toggleAttribute('disabled', busy)
   go.addEventListener('click', () => void stopTask(task.id, kind))
-  const back = el('button', 'reply-cancel', '그만두기')
+  const back = el('button', 'reply-cancel', tr`그만두기`)
   back.setAttribute('type', 'button')
   back.toggleAttribute('disabled', busy)
   back.addEventListener('click', () => {
@@ -636,10 +637,10 @@ function stopForm(task, title) {
       'p',
       '',
       task.worker
-        ? `「${STOP_LABELS[kind]}」: 이 워커만 멈추고, 맡긴 대화에 이 일을 더 진행하지 말라고 보냅니다. 그 대화의 다른 일과 다른 워커는 멈추지 않습니다. 워커의 작업공간과 브랜치는 지우지 않습니다.`
+        ? tr`「${STOP_LABELS[kind]}」: 이 워커만 멈추고, 맡긴 대화에 이 일을 더 진행하지 말라고 보냅니다. 그 대화의 다른 일과 다른 워커는 멈추지 않습니다. 워커의 작업공간과 브랜치는 지우지 않습니다.`
         : task.chatWork
-          ? `「${STOP_LABELS[kind]}」: 이 대화가 맡긴 살아 있는 워커를 멈추고, 이 대화에 더 진행하지 말라고 보냅니다. 워커의 작업공간과 브랜치는 지우지 않습니다.`
-          : `「${STOP_LABELS[kind]}」: 이 항목에 연결된 살아 있는 워커를 멈추고, 담당 봇에게 더 진행하지 말고 항목을 ${kind === 'done' ? '완료' : '취소'}로 닫으라고 보냅니다. 워커의 작업공간과 브랜치는 지우지 않습니다.`
+          ? tr`「${STOP_LABELS[kind]}」: 이 대화가 맡긴 살아 있는 워커를 멈추고, 이 대화에 더 진행하지 말라고 보냅니다. 워커의 작업공간과 브랜치는 지우지 않습니다.`
+          : tr`「${STOP_LABELS[kind]}」: 이 항목에 연결된 살아 있는 워커를 멈추고, 담당 봇에게 더 진행하지 말고 항목을 ${kind === 'done' ? tr`완료` : say('취소', '상태')}로 닫으라고 보냅니다. 워커의 작업공간과 브랜치는 지우지 않습니다.`
     ),
     el('div', 'reply-actions', go, back)
   )
@@ -670,7 +671,7 @@ async function stopTask(id, kind) {
 }
 
 /** 「답했음」으로 내린 카드의 상태 글(0.9.6) */
-const ANSWERED_TEXT = '답함, 봇 처리 대기'
+const ANSWERED_TEXT = tr`답함, 봇 처리 대기`
 
 /**
  * 답을 기다리는 항목 카드의 「답했음」 단추와, 그것으로 「남은 작업」에 내린 카드의 「표시 풀기」 단추(0.9.6).
@@ -681,13 +682,13 @@ function markButton(task, title) {
   if (task.status !== 'needs_you' || !task.askKey) return null
   const on = !task.answered
   const busy = marking === task.id
-  const label = on ? '답했음' : '표시 풀기'
-  const button = el('button', 'open-button mark', busy ? '적는 중' : label)
+  const label = on ? tr`답했음` : tr`표시 풀기`
+  const button = el('button', 'open-button mark', busy ? tr`적는 중` : label)
   button.setAttribute('type', 'button')
-  button.setAttribute('aria-label', `${on ? '답했음' : '답했음 표시 풀기'}: ${title}`)
+  button.setAttribute('aria-label', `${on ? tr`답했음` : tr`답했음 표시 풀기`}: ${title}`)
   button.title = on
-    ? '채팅 등에서 이미 답했으면 누릅니다. 이 컴퓨터의 작업 현황에서만 남은 작업으로 내리고, 봇이 다시 물으면 다시 올라옵니다. Orca 항목 상태는 바꾸지 않습니다'
-    : '답했음 표시를 풀어 다시 내 답을 기다리는 일로 올립니다'
+    ? tr`채팅 등에서 이미 답했으면 누릅니다. 이 컴퓨터의 작업 현황에서만 남은 작업으로 내리고, 봇이 다시 물으면 다시 올라옵니다. Orca 항목 상태는 바꾸지 않습니다`
+    : tr`답했음 표시를 풀어 다시 내 답을 기다리는 일로 올립니다`
   if (busy) button.setAttribute('aria-disabled', 'true')
   button.dataset.task = task.id
   button.dataset.action = 'mark'
@@ -708,7 +709,7 @@ async function mark(id, on) {
     await limited(orca.plugin.request('answered.set', { id, on }), undefined, UNMARKED)
     pendingMarks.set(id, { on, at: Date.now() })
   } catch (error) {
-    opened = { id, text: failText('표시하지 못했습니다.', error), failed: true }
+    opened = { id, text: failText(tr`표시하지 못했습니다.`, error), failed: true }
   }
   marking = null
   draw()
@@ -732,7 +733,7 @@ const FLOW = 'flow'
 
 /** 「남은 작업」 제목 오른쪽 끝의 단추. 모양은 「대시보드」와 같다 */
 function flowButton() {
-  const button = openButton(FLOW, '모든 봇의 남은 작업', 'flow', '흐름 보기')
+  const button = openButton(FLOW, tr`모든 봇의 남은 작업`, 'flow', tr`흐름 보기`)
   button.classList.add('flow-open')
   button.addEventListener('click', () => void open(FLOW, 'flow', openedText(FLOW, 'flow')))
   return button
@@ -748,9 +749,9 @@ let reportPick = null
 
 /** 0.9.53 「흐름 보기」 왼쪽의 「전체 업무 보고」. 총괄 팀장 봇에게 모든 봇의 업무 보고를 요청한다 */
 function reportButton() {
-  const button = el('button', 'open-button report', reporting ? '보내는 중' : '전체 업무 보고')
+  const button = el('button', 'open-button report', reporting ? tr`보내는 중` : tr`전체 업무 보고`)
   button.setAttribute('type', 'button')
-  button.title = '총괄 팀장 봇의 Home 채팅에 모든 봇의 업무 보고를 요청합니다. 총괄 팀장이 없거나 여럿이면 받을 봇을 고릅니다. 보고서는 봇이 만들어 브라우저로 띄우고, 다른 컴퓨터의 봇이면 그 채팅에 보입니다'
+  button.title = tr`총괄 팀장 봇의 Home 채팅에 모든 봇의 업무 보고를 요청합니다. 총괄 팀장이 없거나 여럿이면 받을 봇을 고릅니다. 보고서는 봇이 만들어 브라우저로 띄우고, 다른 컴퓨터의 봇이면 그 채팅에 보입니다`
   if (reporting) button.setAttribute('aria-disabled', 'true')
   button.dataset.task = REPORT
   button.dataset.action = REPORT
@@ -772,9 +773,9 @@ function drawReportPick() {
   return el(
     'div',
     'report-pick',
-    el('p', '', `총괄 팀장 봇이 ${chiefs ? `${chiefs}개라` : '없어(다른 컴퓨터의 봇은 연결되고 1분쯤 지나야 역할이 보임)'} 받을 봇을 골라야 합니다. 봇을 누르면 바로 보내고, 그 봇이 모든 봇의 업무를 모아 보고합니다.`),
+    el('p', '', tr`총괄 팀장 봇이 ${chiefs ? tr`${chiefs}개라` : tr`없어(다른 컴퓨터의 봇은 연결되고 1분쯤 지나야 역할이 보임)`} 받을 봇을 골라야 합니다. 봇을 누르면 바로 보내고, 그 봇이 모든 봇의 업무를 모아 보고합니다.`),
     ...bots.map((bot) => press(bot.computer ? `${bot.name}(${bot.computer})` : bot.name, `report:${bot.id}`, () => void askReport(bot.id))),
-    press('그만두기', 'report:stop', () => {
+    press(tr`그만두기`, 'report:stop', () => {
       reportPick = null
       draw(true)
     })
@@ -793,7 +794,7 @@ async function askReport(botId) {
   try {
     if (!botId) {
       const { bots } = await limited(orca.plugin.request('org.read'))
-      if (!bots.length) throw new Error('업무 보고를 받을 봇이 없습니다. Orca에서 봇을 먼저 만들어 주세요.')
+      if (!bots.length) throw new Error(tr`업무 보고를 받을 봇이 없습니다. Orca에서 봇을 먼저 만들어 주세요.`)
       const chiefs = bots.filter((bot) => bot.role === '총괄 팀장')
       if (chiefs.length !== 1) {
         reportPick = { chiefs: chiefs.length, bots: chiefs.length ? chiefs : bots }
@@ -806,7 +807,7 @@ async function askReport(botId) {
     const sent = await settled(orca.plugin.request('report.ask', { botId, all: true }, WRITE))
     result = { id: REPORT, text: reportText(sent, true), failed: false }
   } catch (error) {
-    result = { id: REPORT, text: failText('업무 보고를 요청하지 못했습니다.', error), failed: true }
+    result = { id: REPORT, text: failText(tr`업무 보고를 요청하지 못했습니다.`, error), failed: true }
   }
   opened = result
   openStatus.textContent = result.text
@@ -832,12 +833,12 @@ function drawServers() {
   box.hidden = !servers.length
   const buttons = servers.map((name) => {
     const id = `server:${name}`
-    const button = openButton(id, `${name}의 남은 작업`, 'flow', name)
-    button.addEventListener('click', () => void open(id, 'flow', `기본 브라우저에 ${name} 대시보드를 열었습니다`, name))
+    const button = openButton(id, tr`${name}의 남은 작업`, 'flow', name)
+    button.addEventListener('click', () => void open(id, 'flow', tr`기본 브라우저에 ${name} 대시보드를 열었습니다`, name))
     return button
   })
   redraw(box, [
-    el('div', 'servers', el('h2', '', '서버 대시보드'), ...buttons),
+    el('div', 'servers', el('h2', '', tr`서버 대시보드`), ...buttons),
     ...servers.flatMap((name) => drawOpened(`server:${name}`) ?? [])
   ])
 }
@@ -852,7 +853,7 @@ function foldAllButton(group, cards, redraw = draw) {
   const folds = cards.flatMap((card) => Array.from(/** @type {NodeListOf<HTMLElement>} */ (card.querySelectorAll('.fold'))))
   if (!folds.length) return null
   const anyOpen = folds.some((fold) => fold.getAttribute('aria-expanded') === 'true')
-  const button = el('button', 'open-button fold-all', anyOpen ? '모두 접기' : '모두 펼치기')
+  const button = el('button', 'open-button fold-all', anyOpen ? tr`모두 접기` : tr`모두 펼치기`)
   button.setAttribute('type', 'button')
   button.dataset.task = group
   button.dataset.action = 'fold-all'
@@ -898,7 +899,7 @@ function redraw(list, children) {
 function drawAskingList(tasks, chats, now, tree) {
   const cards = [...chats.map(drawWaitingChat), ...tasks.flatMap((task) => drawBranch(task, now, tree, 0))]
   redraw(askingList, [
-    ...(cards.length ? [el('div', 'rest-head', el('h2', '', '내 답을 기다리는 일'), foldAllButton('fold-all:asking', cards))] : []),
+    ...(cards.length ? [el('div', 'rest-head', el('h2', '', tr`내 답을 기다리는 일`), foldAllButton('fold-all:asking', cards))] : []),
     ...cards
   ])
 }
@@ -923,7 +924,7 @@ function drawBranch(task, now, tree, depth) {
 function drawWaiters(task, children, now, tree, depth) {
   const { id } = task
   const expanded = !waitersClosed.has(id)
-  const toggle = el('button', 'waiters-toggle', el('span', 'chev'), el('strong', '', `이 일을 기다리는 작업 ${tree.count.get(id) ?? children.length}`))
+  const toggle = el('button', 'waiters-toggle', el('span', 'chev'), el('strong', '', tr`이 일을 기다리는 작업 ${tree.count.get(id) ?? children.length}`))
   toggle.setAttribute('type', 'button')
   toggle.setAttribute('aria-expanded', String(expanded))
   toggle.dataset.task = id
@@ -951,7 +952,7 @@ function drawTask(task, now) {
     'task',
     [
       opening?.id === task.id
-        ? el('span', '', '여는 중')
+        ? el('span', '', tr`여는 중`)
         : percent !== null
           ? el('span', '', `${percent}%`)
           : null,
@@ -967,11 +968,11 @@ function drawTask(task, now) {
         : !task.waitsOn && (task.status !== 'in_progress' || !steps.length)
           ? fact('', STATUS[task.status])
           : null,
-      task.waitsOn ? fact('기다리는 것', task.waitsOn) : null,
+      task.waitsOn ? fact(tr`기다리는 것`, task.waitsOn) : null,
       doing ? fact(...doing) : null,
       etaFact(task, now),
-      task.lateMinutes ? fact('', `예상보다 ${duration(task.lateMinutes)} 늦음`, 'warn') : null,
-      task.minutes === null ? null : fact('', `${duration(task.minutes)}째`)
+      task.lateMinutes ? fact('', tr`예상보다 ${duration(task.lateMinutes)} 늦음`, 'warn') : null,
+      task.minutes === null ? null : fact('', tr`${duration(task.minutes)}째`)
     ),
     drawAi(task.ai, now),
     drawWorkers(task, now),
@@ -994,7 +995,7 @@ function drawMembers(task, now) {
     'button',
     'waiters-toggle members-toggle',
     el('span', 'chev'),
-    el('strong', '', `이 지시의 실행 ${total}`),
+    el('strong', '', tr`이 지시의 실행 ${total}`),
     ...states.map(({ label, tone, count }) => el('span', `state ${tone}`, dot(tone), `${label} ${count}`))
   )
   toggle.setAttribute('type', 'button')
@@ -1017,7 +1018,7 @@ function drawMembers(task, now) {
               '',
               member.closedAt === null
                 ? drawTask(member.task, now)
-                : taskBox(member.task, member.task.title, null, 'task', [], true, el('ul', 'facts', fact('', `${clock(member.closedAt)} 완료`)))
+                : taskBox(member.task, member.task.title, null, 'task', [], true, el('ul', 'facts', fact('', tr`${clock(member.closedAt)} 완료`)))
             )
           )
         )
@@ -1031,7 +1032,7 @@ function drawMembers(task, now) {
         'ul',
         'facts extras',
         ...task.extras.map((extra) =>
-          fact('추가 전달', `${numbered(extra, extra.title)} (${extra.bot}) · ${extra.closedAt === null ? /** @type {Record<string, string>} */ (STATUS)[extra.status] || '' : `${clock(extra.closedAt)} 끝남`}`)
+          fact(tr`추가 전달`, `${numbered(extra, extra.title)} (${extra.bot}) · ${extra.closedAt === null ? /** @type {Record<string, string>} */ (STATUS)[extra.status] || '' : tr`${clock(extra.closedAt)} 끝남`}`)
         )
       )
     : null
@@ -1082,7 +1083,7 @@ function drawWorkers(task, now) {
     'button',
     'workers-toggle',
     el('span', 'chev'),
-    el('strong', '', `워커 ${total}`),
+    el('strong', '', tr`워커 ${total}`),
     ...states.map(({ label, tone, count }) => el('span', `state ${tone}`, dot(tone), `${label} ${count}`))
   )
   toggle.setAttribute('type', 'button')
@@ -1127,15 +1128,15 @@ function drawWorker(task, worker, now) {
     return node
   }
   const name = worker.openable
-    ? button('worker-name', 'worker', `${busy('worker') ? '여는 중' : 'Orca에서 열기'}: ${worker.title}`, worker.title, el('span', 'go', '↗'))
+    ? button('worker-name', 'worker', `${busy('worker') ? tr`여는 중` : tr`Orca에서 열기`}: ${worker.title}`, worker.title, el('span', 'go', '↗'))
     : el('strong', 'worker-name', worker.title)
-  const dash = button('worker-dash', 'timeline', `${busy('timeline') ? '여는 중' : '대시보드에서 보기'}: ${worker.title}`)
-  dash.title = '대시보드에서 보기'
+  const dash = button('worker-dash', 'timeline', `${busy('timeline') ? tr`여는 중` : tr`대시보드에서 보기`}: ${worker.title}`)
+  dash.title = tr`대시보드에서 보기`
   dash.append(listIcon())
   const row = el(
     'div',
     `worker-row ${tone}${worker.openable ? ' openable' : ''}`,
-    el('div', 'w1', dot(tone), name, el('span', 'grow'), el('span', 'when', busy('worker') ? '여는 중' : state)),
+    el('div', 'w1', dot(tone), name, el('span', 'grow'), el('span', 'when', busy('worker') ? tr`여는 중` : state)),
     el('div', 'w2', el('span', 'meta', meta), dash)
   )
   row.dataset.worker = worker.id
@@ -1152,18 +1153,18 @@ function drawWorkingChat(chat, now) {
     // 봇을 모르는 워커는 열 대화가 없고, 까닭은 아래 줄에 적는다
     chat.replyBlocked ? null : chat.answerAt,
     'task',
-    [opening?.id === chat.id ? el('span', '', '여는 중') : null, isIdle(worker) ? null : spinner()],
+    [opening?.id === chat.id ? el('span', '', tr`여는 중`) : null, isIdle(worker) ? null : spinner()],
     false,
     worker
       ? el(
           'ul',
           'facts',
-          fact('', '워커 작업'),
+          fact('', tr`워커 작업`),
           fact('', looseWorkerText(worker, now)),
-          worker.chatBusy ? fact('', '봇 대화도 작업 중') : null,
-          chat.replyBlocked ? fact('', '맡긴 봇 확인 불가') : null
+          worker.chatBusy ? fact('', tr`봇 대화도 작업 중`) : null,
+          chat.replyBlocked ? fact('', tr`맡긴 봇 확인 불가`) : null
         )
-      : el('ul', 'facts', fact('', '대화 작업')),
+      : el('ul', 'facts', fact('', tr`대화 작업`)),
     drawAi(chat.ai, now)
   )
 }
@@ -1172,25 +1173,25 @@ function drawWorkingChat(chat, now) {
 function drawDone(data) {
   const today = startOfDay(data.readAt)
   const tasks = data.done.filter((task) => wholeWeek || task.closedAt >= today)
-  doneToggle.textContent = `${wholeWeek ? '이번 주' : '오늘'} 끝낸 작업 ${tasks.length}개`
+  doneToggle.textContent = tr`${wholeWeek ? tr`이번 주` : tr`오늘`} 끝낸 작업 ${tasks.length}개`
   todayButton.setAttribute('aria-pressed', String(!wholeWeek))
   weekButton.setAttribute('aria-pressed', String(wholeWeek))
   const items = tasks.map((task) => {
     const day = task.closedAt < today ? `${WEEKDAYS[new Date(task.closedAt).getDay()]} ` : ''
-    const took = (task.minutes === null ? '' : ` · ${duration(task.minutes)} 걸림`) + (task.memberCount ? ` · 실행 ${task.memberCount}건` : '')
-    const when = `${day}${clock(task.closedAt)} 완료${took}`
+    const took = (task.minutes === null ? '' : tr` · ${duration(task.minutes)} 걸림`) + (task.memberCount ? tr` · 실행 ${task.memberCount}건` : '')
+    const when = tr`${day}${clock(task.closedAt)} 완료${took}`
     const row = el(
       'li',
       '',
-      titleButton(task.id, numbered(task, task.title), 'timeline', '타임라인'),
-      el('div', 'labels', ...drawLabels(task.labels), el('small', '', openingTimeline(task.id) ? '여는 중' : when), replyButton(task, task.title)),
+      titleButton(task.id, numbered(task, task.title), 'timeline', tr`타임라인`),
+      el('div', 'labels', ...drawLabels(task.labels), el('small', '', openingTimeline(task.id) ? tr`여는 중` : when), replyButton(task, task.title)),
       replyForm(task, task.title),
       drawOpened(task.id)
     )
     return onPress(row, () => void open(task.id, 'timeline', openedText(task.id, 'timeline')))
   })
   redraw(doneList, [
-    items.length ? el('ul', 'finished', ...items) : el('p', 'muted', '아직 없습니다')
+    items.length ? el('ul', 'finished', ...items) : el('p', 'muted', tr`아직 없습니다`)
   ])
 }
 
@@ -1222,14 +1223,14 @@ function draw(force = false) {
   const { asking, askingCount, rest, workingChats } = summary(shown)
   const behind = summary(marked).askingCount - askingCount
   hiddenAsking.hidden = !behind
-  hiddenAsking.textContent = `내 답을 기다리는 일 ${behind}개가 필터에 가려져 있습니다. 필터 풀기`
+  hiddenAsking.textContent = tr`내 답을 기다리는 일 ${behind}개가 필터에 가려져 있습니다. 필터 풀기`
   const workersUnread = board.workersUnread ?? []
   offline.hidden = !board.offline.length && !board.chatsUnread.length && !workersUnread.length
   const now = board.readAt
   offline.textContent = [
     ...board.offline.map((computer) => offlineText(computer, now)),
-    ...board.chatsUnread.map((name) => `${name}: 확인이 필요한 대화를 다 읽지 못했습니다.`),
-    ...workersUnread.map((name) => `${name}: 일하는 워커를 읽지 못했습니다. 항목 없는 워커 작업이 빠져 있을 수 있습니다.`)
+    ...board.chatsUnread.map((name) => tr`${name}: 확인이 필요한 대화를 다 읽지 못했습니다.`),
+    ...workersUnread.map((name) => tr`${name}: 일하는 워커를 읽지 못했습니다. 항목 없는 워커 작업이 빠져 있을 수 있습니다.`)
   ].join(' ')
 
   get('summary', HTMLElement).replaceChildren(...drawSummary(shown))
@@ -1246,11 +1247,11 @@ function draw(force = false) {
     ...workingChats.map((chat) => drawWorkingChat(chat, now))
   ]
   redraw(get('rest', HTMLElement), [
-    el('div', 'rest-head', el('h2', '', '남은 작업'), reportButton(), flowButton(), foldAllButton('fold-all:rest', restCards)),
+    el('div', 'rest-head', el('h2', '', tr`남은 작업`), reportButton(), flowButton(), foldAllButton('fold-all:rest', restCards)),
     ...(opened?.id === FLOW || opened?.id === REPORT ? [/** @type {HTMLElement} */ (drawOpened(opened.id))] : []),
     ...(reportPick ? [/** @type {HTMLElement} */ (drawReportPick())] : []),
     ...restCards,
-    ...(rest.length || workingChats.length ? [] : [el('p', 'muted', '남은 작업이 없습니다')])
+    ...(rest.length || workingChats.length ? [] : [el('p', 'muted', tr`남은 작업이 없습니다`)])
   ])
   // 0.9.55 단계를 적은 작업이 하나도 없으면 적는 형식을 알린다
   get('format-help', HTMLElement).hidden = [...board.open, ...board.done].some((task) => 'steps' in task && Array.isArray(task.steps) && task.steps.length > 0)
@@ -1288,15 +1289,15 @@ function ring({ percent, value }) {
   }
   const node = el('div', 'ring', svg, el('strong', '', value))
   node.setAttribute('role', 'img')
-  node.setAttribute('aria-label', percent === null ? '남은 양 확인 불가' : `${value} 남음`)
+  node.setAttribute('aria-label', percent === null ? tr`남은 양 확인 불가` : tr`${value} 남음`)
   return node
 }
 
 /** 고리 옆 글: 남은 비율과 적게 남았을 때의 경고 @param {import('./usage.js').Meter} meter */
 function meterWords(meter) {
-  const left = meter.percent === null ? '확인 불가' : `남은 ${meter.value}`
+  const left = meter.percent === null ? tr`확인 불가` : tr`남은 ${meter.value}`
   // 0.9.3 남은 양이 적으면(usage.js의 emphasisOf) 색 대신 굵은 고리·테두리·경고 글로 강조한다
-  const flag = meter.level === 'critical' ? '⚠ 거의 없음' : meter.level === 'low' ? '⚠ 적게 남음' : ''
+  const flag = meter.level === 'critical' ? tr`⚠ 거의 없음` : meter.level === 'low' ? tr`⚠ 적게 남음` : ''
   return { left, flag }
 }
 
@@ -1370,7 +1371,7 @@ async function openSwitch(card, computer, mode = 'switch') {
   try {
     targets = await limited(orca.plugin.request('account.targets', null))
   } catch (error) {
-    if (switching?.key === card.key) switching.error = `확인할 값을 읽지 못했습니다. (${/** @type {Error} */ (error).message})`
+    if (switching?.key === card.key) switching.error = tr`확인할 값을 읽지 못했습니다. (${/** @type {Error} */ (error).message})`
   }
   drawUsage()
 }
@@ -1384,24 +1385,24 @@ async function runSwitch(card) {
   drawUsage()
   try {
     if (computer === null) {
-      if (!card.local) throw new Error('이 컴퓨터에 없는 계정입니다.')
+      if (!card.local) throw new Error(tr`이 컴퓨터에 없는 계정입니다.`)
       usage = await settled(orca.plugin.request('account.select', { agent: card.agent, id: card.local.id }, WRITE))
-      usageStatus.textContent = `이 컴퓨터의 ${card.name}를 ${accountLabel(card)}(으)로 바꿨습니다. 새로 시작하는 ${card.name}부터 이 계정을 씁니다.`
+      usageStatus.textContent = tr`이 컴퓨터의 ${card.name}를 ${accountLabel(card)}(으)로 바꿨습니다. 새로 시작하는 ${card.name}부터 이 계정을 씁니다.`
     } else {
-      if (!botId) throw new Error('부탁할 봇을 골라 주세요.')
+      if (!botId) throw new Error(tr`부탁할 봇을 골라 주세요.`)
       const { agent, email, org, provider, workspace, system } = card.account
       const sent = await settled(orca.plugin.request('account.ask', { computer, botId, account: { agent, email, org, provider, workspace, system } }, WRITE))
       const bot = botsOn(computer).find((one) => one.id === botId)?.name ?? botId
       askBots = { ...askBots, [computer]: botId }
       orca.storage.set('askBot', askBots).catch(() => undefined)
-      usageStatus.textContent = `${computer}의 ${bot} 봇에게 ${card.name}를 ${accountLabel(card)}(으)로 바꿔 달라고 부탁했습니다.${sent.queued ? ' 봇이 하던 차례가 끝나면 읽습니다.' : ''} 바뀌면 그 컴퓨터가 다음에 남기는 사용량(최대 10분 뒤)에 보입니다.`
+      usageStatus.textContent = tr`${computer}의 ${bot} 봇에게 ${card.name}를 ${accountLabel(card)}(으)로 바꿔 달라고 부탁했습니다.${sent.queued ? tr` 봇이 하던 차례가 끝나면 읽습니다.` : ''} 바뀌면 그 컴퓨터가 다음에 남기는 사용량(최대 10분 뒤)에 보입니다.`
     }
     switching = null
   } catch (error) {
     // 확인 줄은 열린 채로 둔다
     if (switching) {
       switching.busy = false
-      switching.error = failText(`${computer === null ? '바꾸지' : '부탁을 보내지'} 못했습니다.`, error)
+      switching.error = failText(tr`${computer === null ? tr`바꾸지` : tr`부탁을 보내지`} 못했습니다.`, error)
     }
   }
   drawUsage()
@@ -1415,7 +1416,7 @@ function botsOn(computer) {
 
 /** 확인 줄의 「그만두기」 @param {string} focus @param {() => void} close */
 function quitButton(focus, close) {
-  const node = el('button', '', '그만두기')
+  const node = el('button', '', tr`그만두기`)
   node.setAttribute('type', 'button')
   node.dataset.focus = focus
   node.addEventListener('click', () => {
@@ -1445,13 +1446,13 @@ async function runManage(card) {
     if (mode === 'again') await startSignIn(agent, managed.id)
     else {
       usage = await settled(orca.plugin.request('account.remove', { agent, id: managed.id }, WRITE))
-      usageStatus.textContent = `이 컴퓨터의 Orca에서 ${card.name} ${card.email ?? '이메일 모름'} 계정을 지웠습니다.`
+      usageStatus.textContent = tr`이 컴퓨터의 Orca에서 ${card.name} ${card.email ?? tr`이메일 모름`} 계정을 지웠습니다.`
       switching = null
     }
   } catch (error) {
     if (switching) {
       switching.busy = false
-      switching.error = failText(`${mode === 'again' ? '로그인을 시작하지' : '지우지'} 못했습니다.`, error)
+      switching.error = failText(tr`${mode === 'again' ? tr`로그인을 시작하지` : tr`지우지`} 못했습니다.`, error)
     }
   }
   drawUsage()
@@ -1467,25 +1468,25 @@ function drawManage(card) {
   // Claude는 등록된 계정을 다시 추가할 수 없어 먼저 지운다(src/signin.ts)
   const removeFirst = removing || agent === 'claude'
   const count = targets?.running?.[agent]
-  const lines = [el('b', '', `이 컴퓨터의 ${name} ${card.email ?? '이메일 모름'}: ${removing ? '계정 삭제' : '다시 로그인'}`)]
+  const lines = [el('b', '', tr`이 컴퓨터의 ${name} ${card.email ?? tr`이메일 모름`}: ${removing ? tr`계정 삭제` : tr`다시 로그인`}`)]
   if (removing) {
-    lines.push(el('strong', 'warn', '⚠ 이 컴퓨터의 Orca에 저장된 로그인 정보를 지웁니다. 되돌리려면 다시 로그인해야 합니다.'))
+    lines.push(el('strong', 'warn', tr`⚠ 이 컴퓨터의 Orca에 저장된 로그인 정보를 지웁니다. 되돌리려면 다시 로그인해야 합니다.`))
   } else {
-    lines.push(el('span', '', `Orca 터미널이 열리고 거기서 로그인합니다. 브라우저에서 ${card.email ?? '같은 계정'}(으)로 로그인해 주세요.`))
+    lines.push(el('span', '', tr`Orca 터미널이 열리고 거기서 로그인합니다. 브라우저에서 ${card.email ?? tr`같은 계정`}(으)로 로그인해 주세요.`))
     lines.push(
       removeFirst
-        ? el('strong', 'warn', `⚠ Orca에 다시 로그인만 하는 명령이 없어, 등록된 ${name} 계정을 먼저 지우고 로그인합니다. 로그인을 마치지 않으면 이 계정은 목록에서 빠진 채 남고, 「계정 추가」로 다시 넣어야 합니다.`)
-        : el('span', '', `Orca에 다시 로그인만 하는 명령이 없어, 로그인한 계정을 새로 등록한 뒤 옛 등록을 지웁니다. 로그인을 마치지 않으면 지금 등록은 그대로입니다.`)
+        ? el('strong', 'warn', tr`⚠ Orca에 다시 로그인만 하는 명령이 없어, 등록된 ${name} 계정을 먼저 지우고 로그인합니다. 로그인을 마치지 않으면 이 계정은 목록에서 빠진 채 남고, 「계정 추가」로 다시 넣어야 합니다.`)
+        : el('span', '', tr`Orca에 다시 로그인만 하는 명령이 없어, 로그인한 계정을 새로 등록한 뒤 옛 등록을 지웁니다. 로그인을 마치지 않으면 지금 등록은 그대로입니다.`)
     )
   }
-  if (managed.active) lines.push(el('span', 'warn', `지금 이 컴퓨터에서 쓰는 계정입니다.${removeFirst ? ` ${removing ? '지우면' : '로그인을 마칠 때까지'} 새로 시작하는 ${name}는 시스템 기본 로그인을 씁니다.` : ''}`))
+  if (managed.active) lines.push(el('span', 'warn', tr`지금 이 컴퓨터에서 쓰는 계정입니다.${removeFirst ? tr` ${removing ? tr`지우면` : tr`로그인을 마칠 때까지`} 새로 시작하는 ${name}는 시스템 기본 로그인을 씁니다.` : ''}`))
   if (targets && count !== 0) {
-    const running = count === undefined ? `돌고 있는 ${name} 대화·워커 수는 알 수 없습니다.` : `이 컴퓨터에서 ${name} 대화·워커 ${count}개가 일하거나 답을 기다립니다.`
-    lines.push(el('span', '', `${running} 이 계정을 쓰는지는 Orca가 알려 주지 않아 모릅니다. 쓰고 있으면 끊길 수 있습니다.`))
+    const running = count === undefined ? tr`돌고 있는 ${name} 대화·워커 수는 알 수 없습니다.` : tr`이 컴퓨터에서 ${name} 대화·워커 ${count}개가 일하거나 답을 기다립니다.`
+    lines.push(el('span', '', tr`${running} 이 계정을 쓰는지는 Orca가 알려 주지 않아 모릅니다. 쓰고 있으면 끊길 수 있습니다.`))
   }
-  if (card.system) lines.push(el('span', '', '같은 계정의 시스템 기본 로그인은 그대로 남습니다.'))
+  if (card.system) lines.push(el('span', '', tr`같은 계정의 시스템 기본 로그인은 그대로 남습니다.`))
   if (error) lines.push(el('span', 'warn', error))
-  const label = removing ? (busy ? '지우는 중' : '계정 삭제') : busy ? '시작하는 중' : '로그인 시작'
+  const label = removing ? (busy ? tr`지우는 중` : tr`계정 삭제`) : busy ? tr`시작하는 중` : tr`로그인 시작`
   const go = action(label, `go:${card.key}`, () => void runManage(card), true)
   go.className = 'go'
   return el('div', 'confirm', ...lines, el('div', 'buttons', go, quitButton(`stop:${card.key}`, () => (switching = null))))
@@ -1494,9 +1495,9 @@ function drawManage(card) {
 /** 칸 아래 「다시 로그인」·「계정 삭제」. 이 컴퓨터의 Orca에 등록한 계정에만 있고, 접힌 칸에는 로그인이 풀렸을 때 「다시 로그인」만 둔다 @param {AccountCard} card @param {boolean} folded */
 function drawManageButtons(card, folded) {
   if (!card.managed || (folded && !card.managed.needsSignIn)) return null
-  const again = action('다시 로그인', `again:${card.key}`, () => void openSwitch(card, null, 'again'), true)
+  const again = action(tr`다시 로그인`, `again:${card.key}`, () => void openSwitch(card, null, 'again'), true)
   if (card.managed.needsSignIn) again.className = 'needed'
-  return el('div', 'manage', again, folded ? null : action('계정 삭제', `remove:${card.key}`, () => void openSwitch(card, null, 'remove'), true))
+  return el('div', 'manage', again, folded ? null : action(tr`계정 삭제`, `remove:${card.key}`, () => void openSwitch(card, null, 'remove'), true))
 }
 
 /** 「계정 추가」를 누르면 여는 줄. AI를 고르고 「로그인 시작」을 눌러야 시작한다 */
@@ -1513,14 +1514,14 @@ function drawAdding() {
   select.addEventListener('change', () => {
     if (adding) adding.agent = select.value
   })
-  const go = action('로그인 시작', 'add-go', () => void runAdd(), true)
+  const go = action(tr`로그인 시작`, 'add-go', () => void runAdd(), true)
   go.className = 'go'
   return el(
     'div',
     'confirm',
-    el('b', '', '이 컴퓨터의 Orca에 계정 추가'),
-    el('label', '', 'AI 종류 ', select),
-    el('span', '', 'Orca 터미널이 열리고 거기서 로그인합니다. 브라우저에 다른 계정이 로그인돼 있으면 추가할 계정으로 바꾸거나 시크릿 창을 쓰세요. 지금 쓰는 계정은 바뀌지 않습니다. Orca가 명령으로 지원하는 Claude와 Codex만 추가하고 바꿀 수 있고, 다른 AI는 사용량만 보입니다.'),
+    el('b', '', tr`이 컴퓨터의 Orca에 계정 추가`),
+    el('label', '', tr`AI 종류 `, select),
+    el('span', '', tr`Orca 터미널이 열리고 거기서 로그인합니다. 브라우저에 다른 계정이 로그인돼 있으면 추가할 계정으로 바꾸거나 시크릿 창을 쓰세요. 지금 쓰는 계정은 바뀌지 않습니다. Orca가 명령으로 지원하는 Claude와 Codex만 추가하고 바꿀 수 있고, 다른 AI는 사용량만 보입니다.`),
     adding.error ? el('span', 'warn', adding.error) : null,
     el('div', 'buttons', go, quitButton('add-stop', () => (adding = null)))
   )
@@ -1531,7 +1532,7 @@ async function runAdd() {
   try {
     await startSignIn(adding.agent, null)
   } catch (error) {
-    if (adding) adding.error = `로그인을 시작하지 못했습니다. (${/** @type {Error} */ (error).message})`
+    if (adding) adding.error = tr`로그인을 시작하지 못했습니다. (${/** @type {Error} */ (error).message})`
   }
   drawUsage()
 }
@@ -1541,8 +1542,8 @@ function drawSignIn() {
   if (!signIn || !signingIn()) return null
   const name = aiName(signIn.agent ?? '')
   const waiting = signIn.phase === 'waiting'
-  const text = waiting ? `「OrcaBoard 로그인」 터미널에서 ${name} 로그인을 마쳐 주세요. 끝나면 목록이 저절로 바뀝니다.` : `${name} 로그인 터미널을 여는 중입니다.`
-  const cancel = action('로그인 취소', 'sign-in-cancel', () => void orca.plugin.request('account.cancel', null).catch(() => undefined))
+  const text = waiting ? tr`「OrcaBoard 로그인」 터미널에서 ${name} 로그인을 마쳐 주세요. 끝나면 목록이 저절로 바뀝니다.` : tr`${name} 로그인 터미널을 여는 중입니다.`
+  const cancel = action(tr`로그인 취소`, 'sign-in-cancel', () => void orca.plugin.request('account.cancel', null).catch(() => undefined))
   return el('div', 'confirm', el('b', '', text), el('div', 'buttons', cancel))
 }
 
@@ -1555,22 +1556,22 @@ function drawConfirm(card, cards) {
   const lines = []
   if (computer === null) {
     const current = cards.find((one) => one.agent === card.agent && one.used.some(({ here }) => here))
-    const from = current ? accountLabel(current) : '지금 계정'
-    lines.push(el('b', '', `이 컴퓨터의 ${card.name}: ${from} → ${to}`))
-    lines.push(el('span', '', `이 컴퓨터에서 새로 시작하는 ${card.name}부터 ${to}을(를) 씁니다. 지금 돌고 있는 대화와 워커는 끝날 때까지 ${from}(으)로 계속합니다.`))
+    const from = current ? accountLabel(current) : tr`지금 계정`
+    lines.push(el('b', '', tr`이 컴퓨터의 ${card.name}: ${from} → ${to}`))
+    lines.push(el('span', '', tr`이 컴퓨터에서 새로 시작하는 ${card.name}부터 ${to}을(를) 씁니다. 지금 돌고 있는 대화와 워커는 끝날 때까지 ${from}(으)로 계속합니다.`))
     const others = card.used.filter(({ here }) => !here).map(({ computer: name }) => name)
-    if (others.length) lines.push(el('span', '', `${others.join(', ')}도 이 계정을 쓰고 있어 같은 사용량을 나눠 씁니다. 그 컴퓨터의 선택은 바뀌지 않습니다.`))
+    if (others.length) lines.push(el('span', '', tr`${others.join(', ')}도 이 계정을 쓰고 있어 같은 사용량을 나눠 씁니다. 그 컴퓨터의 선택은 바뀌지 않습니다.`))
   } else {
     const current = cards.find((one) => one.agent === card.agent && one.used.some((use) => use.computer === computer))
-    lines.push(el('b', '', `${computer}의 ${card.name}: ${current ? accountLabel(current) : '지금 계정'} → ${to}`))
-    lines.push(el('span', '', `이 컴퓨터에서는 ${computer}의 계정을 바꿀 수 없어, ${computer}의 봇에게 바꿔 달라고 부탁하는 글을 보냅니다. 봇이 바꾸지 않으면 그대로입니다.`))
+    lines.push(el('b', '', tr`${computer}의 ${card.name}: ${current ? accountLabel(current) : tr`지금 계정`} → ${to}`))
+    lines.push(el('span', '', tr`이 컴퓨터에서는 ${computer}의 계정을 바꿀 수 없어, ${computer}의 봇에게 바꿔 달라고 부탁하는 글을 보냅니다. 봇이 바꾸지 않으면 그대로입니다.`))
     if (card.machines.find((one) => one.computer === computer)?.state === 'absent') {
-      lines.push(el('span', 'warn', `${computer}에는 이 계정이 등록되어 있지 않아 봇이 바로 바꾸지 못합니다. 글에는 사용자에게 그 컴퓨터의 Orca 설정에서 로그인해 달라고 알리라고 적습니다.`))
+      lines.push(el('span', 'warn', tr`${computer}에는 이 계정이 등록되어 있지 않아 봇이 바로 바꾸지 못합니다. 글에는 사용자에게 그 컴퓨터의 Orca 설정에서 로그인해 달라고 알리라고 적습니다.`))
     }
     const bots = botsOn(computer)
     const select = /** @type {HTMLSelectElement} */ (el('select', ''))
     select.dataset.focus = `bot:${card.key}`
-    select.append(el('option', '', '봇 고르기'))
+    select.append(el('option', '', tr`봇 고르기`))
     select.options[0].value = ''
     for (const bot of bots) {
       const option = /** @type {HTMLOptionElement} */ (el('option', '', bot.name))
@@ -1582,13 +1583,13 @@ function drawConfirm(card, cards) {
     select.addEventListener('change', () => {
       if (switching) switching.botId = select.value
     })
-    lines.push(el('label', '', `부탁할 봇 `, select))
-    if (targets && !bots.length) lines.push(el('span', 'warn', `${computer}의 봇을 찾지 못했습니다.`))
+    lines.push(el('label', '', tr`부탁할 봇 `, select))
+    if (targets && !bots.length) lines.push(el('span', 'warn', tr`${computer}의 봇을 찾지 못했습니다.`))
   }
   const warning = targets ? switchWarning(card, targets.warn, now) : null
   if (warning) lines.push(el('strong', 'warn', warning))
   if (switching.error) lines.push(el('span', 'warn', switching.error))
-  const go = action(switching.busy ? (computer === null ? '바꾸는 중' : '보내는 중') : computer === null ? '바꾸기' : '부탁 보내기', `go:${card.key}`, () => void runSwitch(card))
+  const go = action(switching.busy ? (computer === null ? tr`바꾸는 중` : tr`보내는 중`) : computer === null ? tr`바꾸기` : tr`부탁 보내기`, `go:${card.key}`, () => void runSwitch(card))
   go.className = 'go'
   return el('div', 'confirm', ...lines, el('div', 'buttons', go, quitButton(`stop:${card.key}`, () => (switching = null))))
 }
@@ -1604,9 +1605,9 @@ function drawMachine(card, { computer, here, state, account, note, old, reachabl
   const tail = []
   // 0.9.19 값을 읽지 못한 계정은 컴퓨터 줄과 사용 중 표시만 두고 바꾸기·부탁 단추는 그리지 않는다
   const act = !noValue(card)
-  if (state === 'using') tail.push(el('span', 'using', '사용 중'))
-  else if (act && here && state === 'idle' && account?.id && !account.needsSignIn) tail.push(action('바꾸기', `use:${card.key}`, () => void openSwitch(card, null), true))
-  else if (act && !here && reachable) tail.push(action('이 계정 쓰기 부탁', `ask:${card.key}:${computer}`, () => void openSwitch(card, computer)))
+  if (state === 'using') tail.push(el('span', 'using', tr`사용 중`))
+  else if (act && here && state === 'idle' && account?.id && !account.needsSignIn) tail.push(action(tr`바꾸기`, `use:${card.key}`, () => void openSwitch(card, null), true))
+  else if (act && !here && reachable) tail.push(action(tr`이 계정 쓰기 부탁`, `ask:${card.key}:${computer}`, () => void openSwitch(card, computer)))
   if (note) {
     const why = el('span', 'muted why', note)
     why.title = note
@@ -1626,12 +1627,12 @@ function drawAccount(card, cards) {
   const { key, email, from, plan, system, used, machines, meters: list, note, recalled, old, reason, unread, summary, spent, color } = card
   // AI 이름은 섹션 머리글에 있으므로 칸 머리에는 계정만 적는다
   // 0.9.20 메일을 모르는 시스템 기본 계정은 컴퓨터 이름 대신 「시스템 기본 · 메일 모름」
-  const name = email ?? from ?? (system ? '시스템 기본 · 메일 모름' : '이메일 모름')
+  const name = email ?? from ?? (system ? tr`시스템 기본 · 메일 모름` : tr`이메일 모름`)
   const more = plan ? ` · ${plan}` : ''
   const label = `${name}${more}`
   // 0.9.29 메일 앞 이모지는 따로 두어 글을 골라 복사해도 메일만 담긴다
   const mark = email ? el('span', 'mail-mark', `${mailMark(email, system)} `) : null
-  if (mark && system) mark.title = '시스템 기본 계정'
+  if (mark && system) mark.title = tr`시스템 기본 계정`
   // 0.9.41 다 쓴 계정은 이름에 취소선을 긋고, 화면 읽기 프로그램과 마우스 설명에는 글로 알린다
   const chip = el(
     'span',
@@ -1639,9 +1640,9 @@ function drawAccount(card, cards) {
     mark,
     spent ? el('s', '', name) : name,
     more || null,
-    spent ? el('span', 'sr-only', ' 사용량 소진') : null
+    spent ? el('span', 'sr-only', tr` 사용량 소진`) : null
   )
-  chip.title = `${from ? `계정을 모르는 값: ${from}에서 받음` : label}${spent ? ' · 사용량 소진' : ''}`
+  chip.title = `${from ? tr`계정을 모르는 값: ${from}에서 받음` : label}${spent ? tr` · 사용량 소진` : ''}`
   const fold = usageFoldKey(card.agent, key)
   // 0.9.39 새로 읽지 못한 칸은 펴기 전까지 접어 둔다. 확인 줄을 연 칸은 도중에 접지 않는다
   const folded = unread && switching?.key !== key ? !unreadOpen.has(fold) : cardsClosed.has(fold)
@@ -1663,7 +1664,7 @@ function drawAccount(card, cards) {
     el(
       'h4',
       '',
-      el('span', 'ai-title', chip, system && email ? el('span', 'tag', '시스템 기본') : null),
+      el('span', 'ai-title', chip, system && email ? el('span', 'tag', tr`시스템 기본`) : null),
       notes ? el('span', 'muted note', notes) : null,
       foldButton(fold, name, folded, drawUsage)
     ),
@@ -1691,9 +1692,9 @@ function drawUsage() {
   const { cards, missing } = mergeAccounts(usage, remoteUsage, now)
   if (switching && !cards.some(({ key }) => key === switching?.key) && !switching.busy) switching = null
   const restore = holdFocus(usageBox)
-  const left = missing.length ? el('p', 'usage-missing muted', `사용량을 받지 못한 컴퓨터: ${missing.join(', ')}`) : null
-  if (left) left.title = '그 컴퓨터가 0.9.2보다 옛 버전이거나 끊겼거나 아직 남기지 않았습니다'
-  const empty = cards.length ? null : el('p', 'muted', usage ? '보일 AI 계정이 없습니다.' : '아직 읽지 않았습니다.')
+  const left = missing.length ? el('p', 'usage-missing muted', tr`사용량을 받지 못한 컴퓨터: ${missing.join(', ')}`) : null
+  if (left) left.title = tr`그 컴퓨터가 0.9.2보다 옛 버전이거나 끊겼거나 아직 남기지 않았습니다`
+  const empty = cards.length ? null : el('p', 'muted', usage ? tr`보일 AI 계정이 없습니다.` : tr`아직 읽지 않았습니다.`)
   const sections = providerSections(cards).map(({ agent, name, cards: mine }) => {
     // 0.9.20 이름 앞 이모지. 간격은 CSS 여백으로 주고 화면 읽기 프로그램은 읽지 않는다
     const emoji = aiIcon(agent)
@@ -1705,16 +1706,16 @@ function drawUsage() {
     const boxes = folded ? [] : mine.map((card) => drawAccount(card, cards))
     // 0.9.41 확인 줄이 열린 칸은 도중에 접지 않게 「모두 접기」에서 뺀다
     const foldAll = foldAllButton(`fold-all:${fold}`, boxes.filter((box) => !box.querySelector('.confirm')), drawUsage)
-    if (foldAll) foldAll.title = `${name} 계정 칸 ${foldAll.textContent}`
-    const head = el('h3', 'provider-head', el('span', 'provider-name', icon, name), el('span', 'muted', `계정 ${mine.length}개`), foldAll, foldButton(fold, name, folded, drawUsage))
+    if (foldAll) foldAll.title = tr`${name} 계정 칸 ${foldAll.textContent}`
+    const head = el('h3', 'provider-head', el('span', 'provider-name', icon, name), el('span', 'muted', tr`계정 ${mine.length}개`), foldAll, foldButton(fold, name, folded, drawUsage))
     return el('section', 'provider', head, ...boxes)
   })
-  const add = action('계정 추가', 'add', () => {
+  const add = action(tr`계정 추가`, 'add', () => {
     switching = null
     adding = { agent: 'claude', error: '' }
     drawUsage()
   }, true)
-  const top = [el('div', 'usage-head', el('h2', '', 'AI별 남은 사용량'), add), drawSignIn(), drawAdding()].filter((node) => node !== null)
+  const top = [el('div', 'usage-head', el('h2', '', tr`AI별 남은 사용량`), add), drawSignIn(), drawAdding()].filter((node) => node !== null)
   usageBox.replaceChildren(...top, ...sections, ...(empty ? [empty] : []), ...(left ? [left] : []))
   restore()
 }
@@ -1745,8 +1746,8 @@ async function refreshUsage() {
   }
   readingUsage = false
   usageRead = Date.now()
-  usageReadAt.textContent = `${clock(usageRead)} 갱신`
-  usageRefresh.textContent = '새로고침'
+  usageReadAt.textContent = tr`${clock(usageRead)} 갱신`
+  usageRefresh.textContent = tr`새로고침`
   usageRefresh.removeAttribute('aria-disabled')
   redrawUsage()
   // 카드의 사용량도 같은 값을 쓴다.
@@ -1778,7 +1779,7 @@ setInterval(redrawUsage, 30_000)
 let usageRead = 0
 const USAGE_EVERY_MS = 60_000
 usageRefresh.addEventListener('click', () => {
-  usageRefresh.textContent = '읽는 중'
+  usageRefresh.textContent = tr`읽는 중`
   usageRefresh.setAttribute('aria-disabled', 'true')
   void refreshUsage()
 })
@@ -1826,7 +1827,7 @@ async function refresh() {
   clearTimeout(timer)
   void refreshUsage()
   void refreshServers()
-  refreshButton.textContent = '읽는 중'
+  refreshButton.textContent = tr`읽는 중`
   // disabled로 바꾸면 키보드 초점을 잃으므로 쓰지 않는다.
   refreshButton.setAttribute('aria-disabled', 'true')
   try {
@@ -1834,7 +1835,7 @@ async function refresh() {
     for (const [id, { at }] of pendingMarks) if (at <= started) pendingMarks.delete(id)
     // 조직 탭의 작업 상태순 정렬도 이 자료를 쓴다(office/panel.js, 0.9.2)
     window.dispatchEvent(new CustomEvent('board:read', { detail: board }))
-    readAt.textContent = `${clock(board.readAt)} 갱신`
+    readAt.textContent = tr`${clock(board.readAt)} 갱신`
     problem.hidden = true
     draw()
     // 일하는 AI가 바뀌면 사용량 묶음도 바뀐다.
@@ -1842,13 +1843,13 @@ async function refresh() {
     void loadAvatars(board)
   } catch (error) {
     // 마지막으로 읽은 화면은 그대로 두고 언제 것인지 알린다.
-    const last = board ? ` 화면은 ${clock(board.readAt)}에 읽은 것입니다.` : ''
-    problem.textContent = `작업을 읽지 못했습니다.${last} (${/** @type {Error} */ (error).message})`
+    const last = board ? tr` 화면은 ${clock(board.readAt)}에 읽은 것입니다.` : ''
+    problem.textContent = tr`작업을 읽지 못했습니다.${last} (${/** @type {Error} */ (error).message})`
     problem.hidden = false
   }
   reading = false
   drawStale()
-  refreshButton.textContent = '새로고침'
+  refreshButton.textContent = tr`새로고침`
   refreshButton.removeAttribute('aria-disabled')
   lastTry = Date.now()
   schedule()
@@ -1865,7 +1866,7 @@ async function open(id, action, text, worker) {
   if (opening) {
     // 누른 것이 말없이 버려지지 않게 까닭을 보인다
     if (opening.id !== id) {
-      opened = { id, text: '다른 화면을 여는 중입니다. 다 열린 뒤 다시 눌러 주세요.', failed: true }
+      opened = { id, text: tr`다른 화면을 여는 중입니다. 다 열린 뒤 다시 눌러 주세요.`, failed: true }
       draw()
     }
     return
@@ -1890,7 +1891,7 @@ async function open(id, action, text, worker) {
       draw()
     }, 5000)
   } catch (error) {
-    result = { id, text: failText('화면에 띄우지 못했습니다.', error), failed: true }
+    result = { id, text: failText(tr`화면에 띄우지 못했습니다.`, error), failed: true }
   }
   opened = result
   openStatus.textContent = result.text

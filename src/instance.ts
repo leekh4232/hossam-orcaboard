@@ -3,6 +3,8 @@
 // 자료 폴더에 「지금 자동 작업을 맡은 설치」를 적은 파일을 두고 1분마다 새로 쓴다. 3분 넘게 새로 쓰지 않으면 다른 설치가 이어받는다.
 // 설치마다 instances/<key>.json에도 1분마다 적어, 맡은 쪽과 쉬는 쪽 모두 다른 설치가 켜져 있음을 패널에 알린다.
 // 0.8.9 이하는 이 파일을 모르므로 막을 수 없다. 그래서 옛 설치는 새 설치를 켜기 전에 꺼야 한다(README의 순서)
+import { tr } from '../panel/i18n.js'
+
 export const LEASE_FILE = 'instance.json'
 export const LEASE_MS = 60_000
 export const STALE_MS = 180_000
@@ -85,6 +87,6 @@ export function duplicateNote(me: string, active: boolean, others: Lease[]): str
   if (others.length === 0) return null
   const keys = [me, ...others.map((o) => o.key)]
   const off = keys.find((k) => k.startsWith('local.')) ?? me
-  const who = active ? '이 설치가' : '다른 설치가'
-  return `이 컴퓨터에 Hossam OrcaBoard가 ${keys.length}개 켜져 있습니다(${keys.join(', ')}). 자동 업데이트·자동 내보내기는 ${who} 맡습니다. 하나만 남기려면 터미널에서 orca plugin disable ${off}를 실행하세요.`
+  const who = active ? tr`이 설치가` : tr`다른 설치가`
+  return tr`이 컴퓨터에 Hossam OrcaBoard가 ${keys.length}개 켜져 있습니다(${keys.join(', ')}). 자동 업데이트·자동 내보내기는 ${who} 맡습니다. 하나만 남기려면 터미널에서 orca plugin disable ${off}를 실행하세요.`
 }

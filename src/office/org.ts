@@ -2,6 +2,7 @@
 import { computerName } from '../board'
 import type { Automation, Bot, Org, Role, SoulRole } from './protocol'
 import type { Launch } from './orcastate'
+import { tr, words } from '../../panel/i18n.js'
 
 export type RawBot = { id: string; name: string; agent: string; paused?: boolean; specialty?: string; linked?: string[]; server?: { name: string; on: string } | null }
 /** 이 컴퓨터의 봇. bot list에는 연결된 컴퓨터의 봇도 server와 함께 나옴 */
@@ -60,8 +61,8 @@ export function automationAgent(raw: RawAutomation): string | null {
 
 /** `automations edit --agent`는 새 대화에서 도는 봇 자동화만 받음(CLI 도움말) */
 export function automationLock(raw: RawAutomation): string | null {
-  if (!raw.bot?.botId) return '봇 자동화만 AI를 바꿀 수 있습니다.'
-  if ((raw.bot.runsIn ?? 'new') !== 'new') return '봇 대화에서 이어 도는 자동화는 AI를 바꿀 수 없습니다(runs-in new만 가능).'
+  if (!raw.bot?.botId) return tr`봇 자동화만 AI를 바꿀 수 있습니다.`
+  if ((raw.bot.runsIn ?? 'new') !== 'new') return tr`봇 대화에서 이어 도는 자동화는 AI를 바꿀 수 없습니다(runs-in new만 가능).`
   return null
 }
 
@@ -93,22 +94,22 @@ export function settleLaunches(launches: Map<string, Launch> | null, pending: Ma
   return out
 }
 
-const DAYS: Record<string, string> = { MO: '월', TU: '화', WE: '수', TH: '목', FR: '금', SA: '토', SU: '일' }
+const DAYS: Record<string, string> = words({ MO: '월', TU: '화', WE: '수', TH: '목', FR: '금', SA: '토', SU: '일' })
 
 /** RRULE을 「평일 18:00」 같은 짧은 글로. 모르는 모양은 원문 */
 export function scheduleText(rrule: string | null | undefined): string {
-  if (!rrule) return '일정 없음'
+  if (!rrule) return tr`일정 없음`
   const parts = new Map(rrule.split(';').map((p) => p.split('=') as [string, string]))
   const hour = parts.get('BYHOUR')
   const time = hour !== undefined ? ` ${hour.padStart(2, '0')}:${(parts.get('BYMINUTE') ?? '0').padStart(2, '0')}` : ''
   const freq = parts.get('FREQ')
-  if (freq === 'DAILY') return `매일${time}`
+  if (freq === 'DAILY') return tr`매일${time}`
   if (freq === 'WEEKLY') {
     const days = (parts.get('BYDAY') ?? '').split(',').filter(Boolean)
-    const label = days.join(',') === 'MO,TU,WE,TH,FR' ? '평일' : days.length ? days.map((d) => DAYS[d] ?? d).join('·') : '매주'
+    const label = days.join(',') === 'MO,TU,WE,TH,FR' ? tr`평일` : days.length ? days.map((d) => DAYS[d] ?? d).join('·') : tr`매주`
     return `${label}${time}`
   }
-  if (freq === 'HOURLY') return `${parts.get('INTERVAL') ?? '1'}시간마다`
+  if (freq === 'HOURLY') return tr`${parts.get('INTERVAL') ?? '1'}시간마다`
   return rrule
 }
 
@@ -138,7 +139,7 @@ export function buildOrg(
   const automations: Automation[] = rawAutos.map((raw) => ({
     id: raw.id,
     name: raw.name,
-    bot: raw.bot?.botId ? (names.get(raw.bot.botId) ?? '다른 봇') : null,
+    bot: raw.bot?.botId ? (names.get(raw.bot.botId) ?? tr`다른 봇`) : null,
     agent: automationAgent(raw),
     model: setupModel(raw.bot?.agentSetup),
     effort: setupEffort(raw.bot?.agentSetup),

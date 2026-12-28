@@ -28,6 +28,7 @@ import { roleFromGuide, type RawBot } from './org'
 import type { BotSave, BotSaveResult, OrgAsk, OrgPreview, OrgRow, Outcome, SoulRole } from './protocol'
 import { cleanText } from './secrets'
 import { blockText, compactDiff, diffLines, hashText, setSoulPurpose, soulPurpose } from './soul'
+import { say, tr } from '../../panel/i18n.js'
 
 const PLAN_TTL_MS = 10 * 60_000
 const KEEP_ASKS = 20
@@ -66,10 +67,10 @@ type Sent = OrgAsk & { on: string; to: string; botId: string }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const placeOf = (raw: RawBot) => (raw.server ? computerName(raw.server.name) : null)
-const showRole = (role: OrgBot['role']) => (role === 'broken' ? '지침 구간 표시가 깨짐' : (roleFromGuide(role) ?? '모름'))
+const showRole = (role: OrgBot['role']) => (role === 'broken' ? tr`지침 구간 표시가 깨짐` : say(roleFromGuide(role) ?? '모름'))
 
 function roleRefusal(now: OrgBot['role'], want: OrgSet['role']): string | null {
-  return want !== null && roleFromGuide(now) === '총괄 팀장' ? '총괄 팀장의 역할은 이 방법으로 바꾸지 않습니다. 사용자가 그 컴퓨터의 조직 탭에서 바꿉니다.' : null
+  return want !== null && roleFromGuide(now) === '총괄 팀장' ? tr`총괄 팀장의 역할은 이 방법으로 바꾸지 않습니다. 사용자가 그 컴퓨터의 조직 탭에서 바꿉니다.` : null
 }
 
 export function createOrgControl(deps: OrgControlDeps) {
@@ -88,10 +89,10 @@ export function createOrgControl(deps: OrgControlDeps) {
    */
   const requireChief = async (session: unknown): Promise<OrgNow> => {
     const chiefs = (await deps.local()).filter((b) => b.role === '총괄 팀장')
-    if (chiefs.length !== 1) throw new Error(`이 컴퓨터의 총괄 팀장 봇이 ${chiefs.length}명이라 요청을 받지 않습니다. 한 명이어야 합니다.`)
+    if (chiefs.length !== 1) throw new Error(tr`이 컴퓨터의 총괄 팀장 봇이 ${chiefs.length}명이라 요청을 받지 않습니다. 한 명이어야 합니다.`)
     const [chief] = chiefs
     const chats = typeof session === 'string' && session ? await deps.chats(chief.id) : []
-    if (!chats.some((c) => c.id === session && c.closed !== true)) throw new Error('이 컴퓨터의 총괄 팀장 봇이 자기 대화에서 부른 명령만 받습니다.')
+    if (!chats.some((c) => c.id === session && c.closed !== true)) throw new Error(tr`이 컴퓨터의 총괄 팀장 봇이 자기 대화에서 부른 명령만 받습니다.`)
     return chief
   }
 
@@ -115,7 +116,7 @@ export function createOrgControl(deps: OrgControlDeps) {
       model: bot?.model ?? null,
       effort: bot?.effort ?? null,
       hash: bot?.hash ?? null,
-      note: bot ? '' : raw.server ? '그 컴퓨터의 상태를 받지 못함(연결 안 됨, 0.9.39 이하, 켠 지 1분이 안 됨)' : 'SOUL.md를 읽지 못함'
+      note: bot ? '' : raw.server ? tr`그 컴퓨터의 상태를 받지 못함(연결 안 됨, 0.9.39 이하, 켠 지 1분이 안 됨)` : tr`SOUL.md를 읽지 못함`
     }
   }
 
@@ -126,13 +127,13 @@ export function createOrgControl(deps: OrgControlDeps) {
 
   /** id나 이름이 같은 봇, 없으면 이름에 그 글이 든 봇. 둘 이상이면 고르지 않는다 */
   const find = async (ref: unknown, computer: unknown): Promise<RawBot> => {
-    if (typeof ref !== 'string' || !ref.trim()) throw new Error('봇 이름이나 id를 적어 주세요.')
-    const all = (await deps.bots()).filter((b) => computer == null || (placeOf(b) ?? HERE) === computer || b.server?.name === computer)
+    if (typeof ref !== 'string' || !ref.trim()) throw new Error(tr`봇 이름이나 id를 적어 주세요.`)
+    const all = (await deps.bots()).filter((b) => computer == null || (placeOf(b) ?? HERE) === computer || (!b.server && computer === say(HERE)) || b.server?.name === computer)
     const exact = all.filter((b) => b.id === ref || b.name === ref)
     const found = exact.length > 0 ? exact : all.filter((b) => b.name.includes(ref))
     if (found.length === 1) return found[0]
-    if (found.length === 0) throw new Error(`봇을 찾지 못했습니다: ${ref}`)
-    throw new Error(`여러 봇이 맞습니다. id로 골라 주세요: ${found.map((b) => `${b.name}(${placeOf(b) ?? HERE}, ${b.id})`).join(', ')}`)
+    if (found.length === 0) throw new Error(tr`봇을 찾지 못했습니다: ${ref}`)
+    throw new Error(tr`여러 봇이 맞습니다. id로 골라 주세요: ${found.map((b) => `${b.name}(${placeOf(b) ?? say(HERE)}, ${b.id})`).join(', ')}`)
   }
 
   // ── 다른 컴퓨터 ──────────────────────────────────────────
@@ -159,14 +160,14 @@ export function createOrgControl(deps: OrgControlDeps) {
     const { on } = raw.server!
     const computer = placeOf(raw)
     const lines = await deps.logLines(on).catch(() => {
-      throw new Error(`${computer}의 기록을 읽지 못했습니다(연결 안 됨).`)
+      throw new Error(tr`${computer}의 기록을 읽지 못했습니다(연결 안 됨).`)
     })
     await scan(on, lines)
     const { state, bot } = stateOf(raw)
-    if (!state) throw new Error(`${computer}의 상태가 없습니다. 그 컴퓨터에 OrcaBoard 0.9.40 이상이 켜져 있어야 합니다. 방금 켰다면 1분 뒤 다시 해 주세요.`)
-    if (!state.reads.includes(await deps.selfId())) throw new Error(`${computer}가 이 컴퓨터의 기록을 읽지 못해 요청이 닿지 않습니다(한쪽 연결). 방금 켰다면 1분 뒤 다시 해 주세요.`)
-    if (!state.receive) throw new Error(`${computer}에서 「다른 컴퓨터의 조직 변경 받기」 설정이 꺼져 있습니다.`)
-    if (!bot) throw new Error(`${computer}가 남긴 상태에 없는 봇입니다. 잠시 뒤 다시 해 주세요.`)
+    if (!state) throw new Error(tr`${computer}의 상태가 없습니다. 그 컴퓨터에 OrcaBoard 0.9.40 이상이 켜져 있어야 합니다. 방금 켰다면 1분 뒤 다시 해 주세요.`)
+    if (!state.reads.includes(await deps.selfId())) throw new Error(tr`${computer}가 이 컴퓨터의 기록을 읽지 못해 요청이 닿지 않습니다(한쪽 연결). 방금 켰다면 1분 뒤 다시 해 주세요.`)
+    if (!state.receive) throw new Error(tr`${computer}에서 「다른 컴퓨터의 조직 변경 받기」 설정이 꺼져 있습니다.`)
+    if (!bot) throw new Error(tr`${computer}가 남긴 상태에 없는 봇입니다. 잠시 뒤 다시 해 주세요.`)
     return { state, bot }
   }
 
@@ -176,7 +177,7 @@ export function createOrgControl(deps: OrgControlDeps) {
     const id = deps.newId()
     const at = deps.now()
     const lines = packLines(ORG_ASK_TAG, { id, at, from: await deps.selfId(), to }, body)
-    if (!lines) throw new Error('글이 너무 길어 보내지 않았습니다.')
+    if (!lines) throw new Error(tr`글이 너무 길어 보내지 않았습니다.`)
     for (const line of lines) deps.log(line)
     const ask: Sent = { id, kind: body.kind, bot: raw.name, computer: placeOf(raw)!, at, state: 'sent', outcomes: [], soul: null, on: raw.server!.on, to, botId: raw.id }
     asks.set(id, ask)
@@ -209,25 +210,25 @@ export function createOrgControl(deps: OrgControlDeps) {
       const known = souls.get(raw.id)
       before = known !== undefined && hashText(known) === bot.hash ? known : null
       now = { ...bot, purpose: before === null ? (raw.specialty ?? '') : soulPurpose(before) }
-      if (set.soul !== null && before === null) problems.push('지금 SOUL.md를 보지 않고는 글을 바꾸지 않습니다. 먼저 show --soul로 그 컴퓨터의 지금 글을 받아 고쳐 주세요.')
-      if (cleanText(`${set.soul ?? ''}\n${set.purpose ?? ''}`).removed > 0) problems.push('비밀값처럼 보이는 줄이 있어 다른 컴퓨터로 보내지 않습니다. 그 줄을 빼 주세요.')
-      if (set.role === '팀원' && !guides && bot.role !== null && bot.role !== '팀원') problems.push('그 컴퓨터에 지침 문안 파일(guides.json)이 없어 이미 있는 지침 구간을 바꾸지 못합니다.')
+      if (set.soul !== null && before === null) problems.push(tr`지금 SOUL.md를 보지 않고는 글을 바꾸지 않습니다. 먼저 show --soul로 그 컴퓨터의 지금 글을 받아 고쳐 주세요.`)
+      if (cleanText(`${set.soul ?? ''}\n${set.purpose ?? ''}`).removed > 0) problems.push(tr`비밀값처럼 보이는 줄이 있어 다른 컴퓨터로 보내지 않습니다. 그 줄을 빼 주세요.`)
+      if (set.role === '팀원' && !guides && bot.role !== null && bot.role !== '팀원') problems.push(tr`그 컴퓨터에 지침 문안 파일(guides.json)이 없어 이미 있는 지침 구간을 바꾸지 못합니다.`)
       if (before !== null && (set.soul !== null || set.purpose !== null)) {
         after = set.soul ?? before
         // 사무실 지침 구간은 role로만 바꾼다. 받는 쪽도 다시 확인한다
         try {
-          if (blockText(after) !== blockText(before)) problems.push('SOUL.md 글에서 봇 지침 구간이 바뀌었습니다. 그 구간은 --role로만 바꿉니다.')
+          if (blockText(after) !== blockText(before)) problems.push(tr`SOUL.md 글에서 봇 지침 구간이 바뀌었습니다. 그 구간은 --role로만 바꿉니다.`)
         } catch (error) {
           problems.push(message(error))
         }
         if (set.purpose !== null) after = setSoulPurpose(after, set.purpose)
       }
-      if (set.role !== null) notes.push('지침 구간의 글은 받는 컴퓨터가 자기 문안으로 만들어 차이에는 보이지 않습니다.')
-      if (set.model || set.effort) notes.push('모델과 강도를 쓸 수 있는지는 받는 컴퓨터가 확인합니다.')
-      if (deps.now() - state.at > STATE_STALE_MS) notes.push('그 컴퓨터의 상태가 오래되었습니다. 그 사이 바뀌었으면 쓰지 않습니다.')
+      if (set.role !== null) notes.push(tr`지침 구간의 글은 받는 컴퓨터가 자기 문안으로 만들어 차이에는 보이지 않습니다.`)
+      if (set.model || set.effort) notes.push(tr`모델과 강도를 쓸 수 있는지는 받는 컴퓨터가 확인합니다.`)
+      if (deps.now() - state.at > STATE_STALE_MS) notes.push(tr`그 컴퓨터의 상태가 오래되었습니다. 그 사이 바뀌었으면 쓰지 않습니다.`)
     } else {
       const found = (await deps.local()).find((b) => b.id === raw.id)
-      if (!found) throw new Error('이 봇의 SOUL.md를 읽지 못했습니다.')
+      if (!found) throw new Error(tr`이 봇의 SOUL.md를 읽지 못했습니다.`)
       now = { ...found, purpose: soulPurpose(found.soul) }
       before = found.soul
       guides = (await deps.settings()).guides
@@ -241,19 +242,19 @@ export function createOrgControl(deps: OrgControlDeps) {
     }
     const refused = roleRefusal(now.role, set.role)
     if (refused) problems.unshift(refused)
-    if (set.role === '팀원' && now.role === null && !guides) notes.push(NO_GUIDES)
+    if (set.role === '팀원' && now.role === null && !guides) notes.push(say(NO_GUIDES))
 
     const rows: OrgPreview['rows'] = []
     const row = (item: string, from: string, want: string | null) => {
       if (want !== null && want !== from) rows.push({ item, before: from, after: want })
     }
-    row('역할', showRole(now.role), set.role === 'none' ? '그 밖' : set.role)
-    row('하는 일', now.purpose, set.purpose)
-    const shown = (value: string | null) => (value === RESET ? '기본값' : value)
-    row('모델', now.model ?? '기본값', shown(set.model))
-    row('강도', now.effort ?? '기본값', shown(set.effort))
+    row(tr`역할`, showRole(now.role), set.role === 'none' ? tr`그 밖` : set.role && say(set.role))
+    row(tr`하는 일`, now.purpose, set.purpose)
+    const shown = (value: string | null) => (value === RESET ? tr`기본값` : value)
+    row(tr`모델`, now.model ?? tr`기본값`, shown(set.model))
+    row(tr`강도`, now.effort ?? tr`기본값`, shown(set.effort))
     const diff = before !== null && after !== null && before !== after ? compactDiff(diffLines(before, after)) : []
-    if (rows.length === 0 && diff.length === 0 && problems.length === 0) problems.push('이미 같은 값이라 바꿀 것이 없습니다.')
+    if (rows.length === 0 && diff.length === 0 && problems.length === 0) problems.push(tr`이미 같은 값이라 바꿀 것이 없습니다.`)
 
     let plan: string | null = null
     if (problems.length === 0) {
@@ -268,12 +269,12 @@ export function createOrgControl(deps: OrgControlDeps) {
   const applyHere = async (botId: string, base: OrgBase, set: OrgSet): Promise<Outcome[]> => {
     const all = await deps.local()
     const now = all.find((b) => b.id === botId)
-    if (!now) return [{ name: botId, ok: false, message: '이 컴퓨터에 없거나 SOUL.md를 읽지 못한 봇입니다.' }]
+    if (!now) return [{ name: botId, ok: false, message: tr`이 컴퓨터에 없거나 SOUL.md를 읽지 못한 봇입니다.` }]
     const { name } = now.raw
     const fail = (why: string): Outcome[] => [{ name, ok: false, message: why }]
     // 저장은 이름으로 봇을 고르므로 같은 이름이 둘이면 다른 봇에 쓸 수 있다
-    if (all.filter((b) => b.raw.name === name).length > 1) return fail('이 컴퓨터에 이름이 같은 봇이 둘 이상이라 쓰지 않았습니다.')
-    if (now.hash !== base.hash || now.model !== base.model || now.effort !== base.effort) return fail('본 뒤에 SOUL.md나 모델·강도가 바뀌어 쓰지 않았습니다. 다시 미리보기 해 주세요.')
+    if (all.filter((b) => b.raw.name === name).length > 1) return fail(tr`이 컴퓨터에 이름이 같은 봇이 둘 이상이라 쓰지 않았습니다.`)
+    if (now.hash !== base.hash || now.model !== base.model || now.effort !== base.effort) return fail(tr`본 뒤에 SOUL.md나 모델·강도가 바뀌어 쓰지 않았습니다. 다시 미리보기 해 주세요.`)
     const refused = roleRefusal(now.role, set.role)
     if (refused) return fail(refused)
     return (await deps.save({ bot: name, model: set.model, effort: set.effort, purpose: set.purpose, guide: set.role ?? 'keep', soul: set.soul, soulHash: base.hash })).outcomes
@@ -281,17 +282,17 @@ export function createOrgControl(deps: OrgControlDeps) {
 
   const report = (who: string, name: string, outcomes: Outcome[]) => {
     const failed = outcomes.filter((o) => !o.ok).length
-    void deps.notify('조직 설정', `${who} 「${name}」 봇의 설정을 ${failed === 0 ? '바꿨습니다' : `바꾸다 ${failed}건이 실패했습니다`}. SOUL.md를 바꿨으면 바꾸기 전 원본이 backups/soul/에 있습니다.`)
+    void deps.notify(tr`조직 설정`, tr`${who} 「${name}」 봇의 설정을 ${failed === 0 ? tr`바꿨습니다` : tr`바꾸다 ${failed}건이 실패했습니다`}. SOUL.md를 바꿨으면 바꾸기 전 원본이 backups/soul/에 있습니다.`)
   }
 
   const apply = async (planId: unknown, who: string | null): Promise<{ outcomes: Outcome[]; request: OrgAsk | null }> => {
     const plan = plans.get(String(planId))
     plans.delete(String(planId))
-    if (!plan || deps.now() - plan.at > PLAN_TTL_MS) throw new Error('미리보기가 오래되었거나 없습니다. 다시 미리보기 해 주세요.')
+    if (!plan || deps.now() - plan.at > PLAN_TTL_MS) throw new Error(tr`미리보기가 오래되었거나 없습니다. 다시 미리보기 해 주세요.`)
     const { raw, base, set, to } = plan
     if (to !== null) return { outcomes: [], request: await send(raw, to, { kind: 'set', bot: raw.id, base, set }) }
     const outcomes = await applyHere(raw.id, base, set)
-    if (who !== null) report(`총괄 팀장 「${who}」 봇이`, raw.name, outcomes)
+    if (who !== null) report(tr`총괄 팀장 「${who}」 봇이`, raw.name, outcomes)
     return { outcomes, request: null }
   }
 
@@ -307,11 +308,11 @@ export function createOrgControl(deps: OrgControlDeps) {
       // 결과는 기록에 남아 다른 컴퓨터로 가므로 비밀값을 뺌. 줄이 빠진 글은 해시가 달라 고치는 데 쓰이지 않음
       const { text, removed } = cleanText(now.soul)
       if (removed === 0) return doneBody('done', [], now.soul)
-      return doneBody('done', [{ name: 'SOUL.md', ok: true, message: `비밀값처럼 보이는 줄 ${removed}개를 빼고 보냈습니다. 줄이 빠진 글이라 이 글로는 SOUL.md를 고칠 수 없습니다. 그 컴퓨터에서 직접 고치세요.` }], text)
+      return doneBody('done', [{ name: 'SOUL.md', ok: true, message: tr`비밀값처럼 보이는 줄 ${removed}개를 빼고 보냈습니다. 줄이 빠진 글이라 이 글로는 SOUL.md를 고칠 수 없습니다. 그 컴퓨터에서 직접 고치세요.` }], text)
     }
-    if (ask.kind === 'read') return doneBody('done', [{ name: ask.bot, ok: false, message: '이 컴퓨터에 없거나 SOUL.md를 읽지 못한 봇입니다.' }])
+    if (ask.kind === 'read') return doneBody('done', [{ name: ask.bot, ok: false, message: tr`이 컴퓨터에 없거나 SOUL.md를 읽지 못한 봇입니다.` }])
     const outcomes = await applyHere(ask.bot, ask.base, ask.set)
-    report(`${computer}에서 온 요청으로`, now?.raw.name ?? ask.bot, outcomes)
+    report(tr`${computer}에서 온 요청으로`, now?.raw.name ?? ask.bot, outcomes)
     return doneBody('done', outcomes)
   }
 
@@ -325,9 +326,9 @@ export function createOrgControl(deps: OrgControlDeps) {
       ids = [...ids, key].slice(-200)
       // 처리하다 꺼져도 같은 요청을 다시 쓰지 않게 먼저 적는다
       await deps.storage.set('orgReceived', { version: 1, ids })
-      const done = await answer(packet, computer).catch((error) => doneBody('done', [{ name: '요청', ok: false, message: message(error) }]))
+      const done = await answer(packet, computer).catch((error) => doneBody('done', [{ name: tr`요청`, ok: false, message: message(error) }]))
       const head = { id: packet.id, at: deps.now(), from: packet.to, to: packet.from }
-      const lines = packLines(ORG_DONE_TAG, head, done) ?? packLines(ORG_DONE_TAG, head, doneBody('done', [{ name: 'SOUL.md', ok: false, message: '글이 너무 길어 보내지 않았습니다.' }]))
+      const lines = packLines(ORG_DONE_TAG, head, done) ?? packLines(ORG_DONE_TAG, head, doneBody('done', [{ name: 'SOUL.md', ok: false, message: tr`글이 너무 길어 보내지 않았습니다.` }]))
       for (const line of lines ?? []) deps.log(line)
     }
   }
@@ -348,11 +349,11 @@ export function createOrgControl(deps: OrgControlDeps) {
       const all = await sentAsks()
       if (input.id == null) return { requests: all.map((ask) => ({ ...ask, soul: null })) }
       const ask = all.find((one) => one.id === input.id)
-      if (!ask) throw new Error('모르는 요청 번호입니다. 결과는 플러그인이 다시 켜지면 사라집니다.')
+      if (!ask) throw new Error(tr`모르는 요청 번호입니다. 결과는 플러그인이 다시 켜지면 사라집니다.`)
       return { requests: [ask] }
     }
     if (name === 'apply') return apply(input.plan, chief.raw.name)
-    if (name !== 'show' && name !== 'preview') throw new Error('모르는 명령입니다.')
+    if (name !== 'show' && name !== 'preview') throw new Error(tr`모르는 명령입니다.`)
     const raw = await find(input.bot, input.computer)
     if (name === 'preview') return preview(raw, orgSetOf(input.set))
     if (input.soul === true && raw.server) {
@@ -372,7 +373,7 @@ export function createOrgControl(deps: OrgControlDeps) {
     /** 조직 탭: 다른 컴퓨터 봇의 역할만 바꾼다 */
     previewRemoteRole: async (id: string, role: unknown): Promise<OrgPreview> => {
       const raw = (await deps.bots()).find((b) => b.id === id && b.server)
-      if (!raw) throw new Error('다른 컴퓨터의 봇을 찾지 못했습니다.')
+      if (!raw) throw new Error(tr`다른 컴퓨터의 봇을 찾지 못했습니다.`)
       return preview(raw, orgSetOf({ role }))
     },
     applyFromPanel: (planId: string) => apply(planId, null),

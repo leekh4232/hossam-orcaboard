@@ -702,3 +702,10 @@ nav#tabs button[aria-selected='true'] {
   flex: 1 1 140px;
   min-width: 0;
 }
+/* 0.9.56 영어는 글이 길어 줄임표로 자르지 않고 줄을 넘긴다 */
+:lang(en) #office-root .pline {
+  flex-wrap: wrap;
+}
+:lang(en) #office-root .pmeta {
+  white-space: normal;
+}

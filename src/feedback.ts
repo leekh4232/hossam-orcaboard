@@ -3,6 +3,7 @@
 // 패널에는 토큰과 device_code를 보내지 않는다
 import type { Busy } from './busy'
 import { createIssue, createJob, FeedbackError, ISSUES_PAGE, REVOKE_PAGE, type Account, type DeviceCode, type Issue, type Job, type Post } from './github'
+import { tr } from '../panel/i18n.js'
 
 export const DRAFT_KEY = 'feedbackDraft'
 /** Orca는 한동안 요청이 없는 worker를 멈춘다. 로그인을 기다리는 동안 이 간격으로 저장소를 읽어 켜 둔다 */
@@ -131,8 +132,8 @@ export function createFeedback(deps: FeedbackDeps) {
   function failure(error: unknown, posting: boolean): FeedbackResult {
     if (error instanceof FeedbackError) return { kind: error.kind === 'unknown' ? 'unknown' : 'failed', message: error.message }
     return posting
-      ? { kind: 'unknown', message: '보내는 중에 예상하지 못한 오류가 났습니다.' }
-      : { kind: 'failed', message: '예상하지 못한 오류로 보내지 못했습니다.' }
+      ? { kind: 'unknown', message: tr`보내는 중에 예상하지 못한 오류가 났습니다.` }
+      : { kind: 'failed', message: tr`예상하지 못한 오류로 보내지 못했습니다.` }
   }
 
   async function run(mine: Job, draft: Draft) {
@@ -178,8 +179,8 @@ export function createFeedback(deps: FeedbackDeps) {
     async send(title: string, body: string, again: boolean) {
       await prepare()
       if (job) return null
-      if (!title.trim()) throw new Error('제목을 적어 주세요.')
-      if (state.draft.uncertain && !again) throw new Error('앞서 보낸 글이 이미 등록됐을 수 있습니다. 이슈 목록을 먼저 확인해 주세요.')
+      if (!title.trim()) throw new Error(tr`제목을 적어 주세요.`)
+      if (state.draft.uncertain && !again) throw new Error(tr`앞서 보낸 글이 이미 등록됐을 수 있습니다. 이슈 목록을 먼저 확인해 주세요.`)
       const mine = (job = (deps.newJob ?? createJob)())
       const draft = { ...state.draft, title, body }
       change({ phase: 'checking', result: null, draft })
@@ -195,7 +196,7 @@ export function createFeedback(deps: FeedbackDeps) {
       return null
     },
     cancel() {
-      if (job && stop()) change({ phase: 'idle', code: null, result: { kind: 'failed', message: '취소했습니다.' } })
+      if (job && stop()) change({ phase: 'idle', code: null, result: { kind: 'failed', message: tr`취소했습니다.` } })
       return show()
     },
     /** 입력창을 닫음: 로그인 중이면 취소하고 지난 결과를 지운다. 보내는 중이면 그대로 둔다 */
@@ -226,7 +227,7 @@ export function createFeedback(deps: FeedbackDeps) {
       const url = { issue: sent, issues: ISSUES_PAGE, revoke: REVOKE_PAGE, login: state.code?.url }[page]
       if (!url) return null
       await deps.openUrl(url).catch(() => {
-        throw new Error(`브라우저를 열지 못했습니다. 이 주소를 직접 열어 주세요: ${url}`)
+        throw new Error(tr`브라우저를 열지 못했습니다. 이 주소를 직접 열어 주세요: ${url}`)
       })
       return null
     },

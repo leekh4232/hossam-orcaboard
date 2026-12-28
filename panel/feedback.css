@@ -1,6 +1,7 @@
 /* 맨 위 「설정」·「도움말」·「불편한 점 보내기」 단추(settings.js, help.js, feedback.js)와 입력창 */
 .feedback-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   align-items: flex-start;
   gap: 4px;

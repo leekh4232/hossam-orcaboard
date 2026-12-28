@@ -1,5 +1,6 @@
 // 워커 목록 읽기. 보드·종료 단추(src/board.ts)와 사무실(src/office/worker.ts)이 함께 쓴다
 import type { RunOrca } from './cli'
+import { tr } from '../panel/i18n.js'
 
 /**
  * scope는 목록이 덮는 범위다. source가 all이면 전체, bound면 부른 쪽이 묶인 Run 하나, flag면 --run으로 고른 Run 하나.
@@ -18,7 +19,7 @@ async function* pagesOf<P extends { nextCursor?: string | null }>(runOrca: RunOr
     const page = (await runOrca([...args, ...(cursor ? ['--cursor', cursor] : []), ...on], signal)) as P
     yield page
     cursor = page.nextCursor
-    if (cursor && seen.has(cursor)) throw new Error('Orca가 목록의 같은 자리를 다시 주어 끝까지 읽지 못했습니다.')
+    if (cursor && seen.has(cursor)) throw new Error(tr`Orca가 목록의 같은 자리를 다시 주어 끝까지 읽지 못했습니다.`)
     if (cursor) seen.add(cursor)
   } while (cursor)
 }

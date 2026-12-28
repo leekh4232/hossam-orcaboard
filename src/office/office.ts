@@ -14,6 +14,7 @@ import {
 } from './backup'
 import type { BotRecords, RawBot } from './org'
 import type { RawRepo } from './projects'
+import { tr } from '../../panel/i18n.js'
 
 export type RawFullAutomation = {
   id: string
@@ -80,12 +81,12 @@ function toolOf(bot: string | null, raw: RawMcp): { tool: BackupTool; removed: n
   const line = raw.command ?? (raw.detail && !url ? raw.detail : null)
   // 인자는 빈칸이 든 값도 하나로 보아야 해서 명령과 잇기 전에 거름
   const command = line === null ? null : cleanCommand(line, raw.args)
-  const { tool, removed } = cleanTool({ bot, name: raw.name ?? '이름 없음', url, command: null, transport: raw.transport ?? (url ? 'http' : command ? 'stdio' : null) })
+  const { tool, removed } = cleanTool({ bot, name: raw.name ?? tr`이름 없음`, url, command: null, transport: raw.transport ?? (url ? 'http' : command ? 'stdio' : null) })
   return { tool: { ...tool, command: command?.text ?? null }, removed: removed + (command?.removed ?? 0) }
 }
 
 /** 뺀 곳의 이름. 복원이 같은 이름으로 찾아 알림 */
-export const promptLabel = (automation: string, bot: string | null = null) => `자동화 「${automation}」${bot ? `(${bot})` : ''} 프롬프트`
+export const promptLabel = (automation: string, bot: string | null = null) => tr`자동화 「${automation}」${bot ? `(${bot})` : ''} 프롬프트`
 
 /** removed는 뺀 곳의 이름 → 수 */
 export function buildOffice(input: OfficeInput): { office: Office; removed: Record<string, number> } {
@@ -141,7 +142,7 @@ export function buildOffice(input: OfficeInput): { office: Office; removed: Reco
     }))
 
   const tools = [...input.mcp.map((m) => toolOf(null, m)), ...[...input.botTools].flatMap(([id, list]) => list.map((m) => toolOf(names.get(id) ?? id, m)))].map(({ tool, removed: n }) => {
-    count(`도구 「${tool.bot ? `${tool.bot} · ` : ''}${tool.name}」`, n)
+    count(tr`도구 「${tool.bot ? `${tool.bot} · ` : ''}${tool.name}」`, n)
     return tool
   })
 

@@ -2,6 +2,7 @@
 // 파일을 읽고 쓰는 일은 backupfs.ts가 하고, 여기는 시험하기 쉽게 순수 함수만 둔다.
 import { homePath, normalizePath } from './projects'
 import { stripCredentials } from './secrets'
+import { tr, words } from '../../panel/i18n.js'
 
 export const FORMAT = 'hom-backup'
 export const FORMAT_VERSION = 1
@@ -218,7 +219,7 @@ export type Office = {
 }
 
 /** 설정 키 → 화면 이름 */
-export const SETTING_LABEL: Record<keyof BackupSettings, string> = {
+export const SETTING_LABEL: Record<keyof BackupSettings, string> = words({
   warn5h: '5시간 사용량 경고 기준(%)',
   warnWeekly: '주간 사용량 경고 기준(%)',
   workerLimit: '동시 워커 경고 기준(개)',
@@ -226,7 +227,7 @@ export const SETTING_LABEL: Record<keyof BackupSettings, string> = {
   autoUnregister: '미사용 프로젝트 자동 등록 해제',
   autoRegister: '새 폴더 자동 등록',
   protectedPaths: '보호 목록'
-}
+})
 
 /**
  * 0.9.47까지는 이름이 같은 봇(연결된 다른 컴퓨터의 봇 포함)이 있으면 둘 다 마지막 봇의 폴더를 가리켰다. 파일은 백업 안에 있으므로
@@ -253,18 +254,18 @@ export function splitSameNames(bots: BackupBot[], paths: Iterable<string>): { bo
   })
   const notes = [...seen].map((name) => {
     const renamed = found.filter((b) => b.name === name && kept.some((k) => k.folder === b.folder && k.name !== name)).map((b) => `「${b.folder}」`)
-    return `「${name}」과 이름이 같은 봇이 이 백업에 더 있습니다. ${renamed.length > 0 ? `나머지는 백업 안의 폴더 이름(${renamed.join(', ')})으로 보입니다.` : '파일이 든 쪽(백업을 만든 컴퓨터의 봇)만 보입니다.'}`
+    return tr`「${name}」과 이름이 같은 봇이 이 백업에 더 있습니다. ${renamed.length > 0 ? tr`나머지는 백업 안의 폴더 이름(${renamed.join(', ')})으로 보입니다.` : tr`파일이 든 쪽(백업을 만든 컴퓨터의 봇)만 보입니다.`}`
   })
   return { bots: kept, notes }
 }
 
 /** 버전 차이 경고. 형식 버전이 더 새로우면 읽지 않음(throw) */
 export function versionNotes(manifest: Manifest, here: { hom: string; orca: string }): string[] {
-  if (manifest.format !== FORMAT) throw new Error('OrcaBoard 백업 폴더가 아닙니다(manifest.json 형식이 다름).')
-  if (manifest.formatVersion > FORMAT_VERSION) throw new Error(`더 새 버전이 만든 백업입니다(형식 ${manifest.formatVersion}). 플러그인을 올린 뒤 다시 해 주세요.`)
+  if (manifest.format !== FORMAT) throw new Error(tr`OrcaBoard 백업 폴더가 아닙니다(manifest.json 형식이 다름).`)
+  if (manifest.formatVersion > FORMAT_VERSION) throw new Error(tr`더 새 버전이 만든 백업입니다(형식 ${manifest.formatVersion}). 플러그인을 올린 뒤 다시 해 주세요.`)
   const notes: string[] = []
   const minor = (v: string) => v.split('.').slice(0, 2).join('.')
-  if (minor(manifest.hom) !== minor(here.hom)) notes.push(`OrcaBoard 버전이 다릅니다: 백업 ${manifest.hom}, 이 컴퓨터 ${here.hom}`)
-  if (manifest.orca !== here.orca) notes.push(`Orca 버전이 다릅니다: 백업 ${manifest.orca || '알 수 없음'}, 이 컴퓨터 ${here.orca || '알 수 없음'}`)
+  if (minor(manifest.hom) !== minor(here.hom)) notes.push(tr`OrcaBoard 버전이 다릅니다: 백업 ${manifest.hom}, 이 컴퓨터 ${here.hom}`)
+  if (manifest.orca !== here.orca) notes.push(tr`Orca 버전이 다릅니다: 백업 ${manifest.orca || tr`알 수 없음`}, 이 컴퓨터 ${here.orca || tr`알 수 없음`}`)
   return notes
 }

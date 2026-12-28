@@ -39,9 +39,11 @@ import { createPublisher, createRemoteAvatars, localCards, REMOTE_OK_MS, REMOTE_
 import { createLogCache, createRemoteUsage, createUsagePublisher } from './remoteusage'
 import type { Avatar, RemoteUsage } from './protocol'
 import { createKeyOn } from './pluginkey'
+import { createLanguage, LANG_FILE, systemLocale, type Language } from './language'
 import { createOptions, type OptionsStore } from './options'
 import { findBotHome, GUIDE_EXTRAS, guideRoleOf, readSoul } from './office/soul'
 import { appInfo, autoUpdateOn, createUpdater, emptyState, fetchLatestRelease, installedKey, readInstall, spawnUpdate, updateRunDir, type Updater } from './update'
+import { langNow, say, tr } from '../panel/i18n.js'
 
 // 대시보드 서버가 내보낼 파일이 있는 플러그인 폴더(src의 위)
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -85,15 +87,27 @@ export default function activate(raw: OrcaWorkerApi): void {
   const carried = carryOverInstall(raw, installedKey(ROOT)).catch((error) => raw.log(`옛 설치본 자료를 이어받지 못함: ${error}`))
   // 0.9.55 새 설치인지 전부터 쓰던 설치인지 여기서 정한다. 옛 Hossam Office Manager 자료는 이 플러그인의 설치 기록이 아니므로 가져오기 전에 본다
   const options = createOptions(raw, carried)
+  const dataDir = join(homedir(), '.orca', DATA_DIR_NAME)
+  const language = createLanguage({
+    storage: raw.storage,
+    choice: async () => (await options.read()).language,
+    system: systemLocale,
+    // 자료 폴더의 자리가 정해진 뒤에 적는다. 터미널 명령(src/orgctl.mjs)이 읽는다
+    changed: (lang) =>
+      void instanceReady
+        .then(() => mkdir(dataDir, { recursive: true }))
+        .then(() => writeFile(join(dataDir, LANG_FILE), lang))
+        .catch((error) => raw.log(`명령이 쓸 언어를 적지 못함: ${error}`))
+  })
   const imported = (async () => {
     await options.read().catch((error) => raw.log(`설정을 정하지 못해 공유와 받기를 끈 채로 둠: ${error}`))
+    await language.apply().catch((error) => raw.log(`언어를 정하지 못해 한국어로 둠: ${error}`))
     await importOfficeData(raw).catch((error) => raw.log(`옛 사무실 관리 자료를 가져오지 못함: ${error}`))
   })()
   // 아래에서는 raw를 쓰지 않는다. 이어받기 전에 저장하면 그 키를 이어받지 못한다
   const orca = afterImport(raw, imported)
   // 같은 컴퓨터에 이 플러그인이 둘 켜졌을 때 자동 작업은 한쪽만(0.9.0). key는 실행 중인 자기 설치의 것(local.·leekh4232. 모두)
   const myKey = installedKey(ROOT) ?? `dev:${ROOT}`
-  const dataDir = join(homedir(), '.orca', DATA_DIR_NAME)
   const instance = createInstance({ fs: LEASE_FS, dir: dataDir, join, key: myKey, version: MANIFEST.version, now: () => Date.now() })
   const tickInstance = () => instance.tick().catch((error) => {
     orca.log(`설치 겹침 확인 실패: ${error}`)
@@ -152,7 +166,8 @@ export default function activate(raw: OrcaWorkerApi): void {
     remote,
     remoteUsage,
     usageMemory,
-    options
+    options,
+    language
   )
 }
 
@@ -203,7 +218,7 @@ function startPublishing(orca: OrcaWorkerApi, key: string | null, usageMemory: U
   let own: Promise<string[]> | null = null
   const ownLines = () =>
     (own ??= (async () => {
-      if (!key) throw new Error('설치 key 없음')
+      if (!key) throw new Error(tr`설치 key 없음`)
       const result = (await guardedRun(['plugin', 'logs', key], { purpose: 'avatar' })) as { lines?: { line?: unknown }[] }
       return (result.lines ?? []).map((entry) => String(entry?.line ?? ''))
     })())
@@ -254,7 +269,8 @@ export function activateAll(
   remote: (id: string) => Promise<Avatar | null> = async () => null,
   remoteUsage: () => Promise<RemoteUsage[]> = async () => [],
   usageMemory?: UsageMemory,
-  options: OptionsStore = createOptions(orca, Promise.resolve())
+  options: OptionsStore = createOptions(orca, Promise.resolve()),
+  language?: Language
 ): void {
   const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
   const talking: Talking = new Map()
@@ -318,10 +334,16 @@ export function activateAll(
   // 0.9.55 맨 위 「설정」(src/options.ts)
   orca.panels.handle('options.read', async () => ({
     options: await options.read(),
-    extras: GUIDE_EXTRAS.map(({ id, label }) => ({ id, label })),
+    extras: GUIDE_EXTRAS.map(({ id, label }) => ({ id, label: say(label) })),
     bots: (await botRows()).map(({ id, name = id, server }) => ({ id, name, computer: server ? computerName(server.name) : null, team: teamOf(name) }))
   }))
-  orca.panels.handle('options.write', (input) => options.write(input))
+  orca.panels.handle('options.write', async (input) => {
+    const saved = await options.write(input)
+    await language?.apply()
+    return saved
+  })
+  // 0.9.56 화면과 봇에게 보내는 글의 언어(src/language.ts)
+  orca.panels.handle('lang.read', async ({ locale }) => (await language?.seen(locale)) ?? langNow())
 
   // 0.9.0 오른쪽 위 이름·버전과 업데이트 상태. 누르면 지금 확인한다
   orca.panels.handle('app.info', () => updater.info())
@@ -353,7 +375,7 @@ export function activateAll(
   // 「도움말」. Orca 명령으로는 두지 않는다. 명령이 늘면 이미 설치한 사람의 업데이트가 승인 필요로 멈춘다(0.9.44)
   orca.panels.handle('help.open', async () => {
     await openUrl(HELP_PAGE).catch(() => {
-      throw new Error(`브라우저를 열지 못했습니다. 이 주소를 직접 열어 주세요: ${HELP_PAGE}`)
+      throw new Error(tr`브라우저를 열지 못했습니다. 이 주소를 직접 열어 주세요: ${HELP_PAGE}`)
     })
     return null
   })
@@ -368,7 +390,7 @@ export function activateAll(
   // 대화로 옮겨 가며 패널이 닫힐 수 있으므로, 패널이 닫히면 멈추는 signal을 넘기지 않는다.
   // 흐름 보기의 「채팅」 단추도 같은 함수를 부른다(0.8.6).
   async function chatOpen(id: unknown) {
-    await openChat(runOrca, talking, id, '지금 남은 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+    await openChat(runOrca, talking, id, tr`지금 남은 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.`)
     await openBoard()
     return null
   }
@@ -378,7 +400,7 @@ export function activateAll(
   // 보내기 전까지는 아무것도 열지 않아 사이드바가 작업 현황에 머문다. 다른 컴퓨터 봇의 대화는 그 컴퓨터에만 보낸다.
   orca.panels.handle('reply.send', async ({ id, text }) =>
     sendReply(runOrca, replying, id, text, async (botId, chatId) => {
-      await openChat(runOrca, new Map([[id, { botId, chatId }]]), id, '대화를 찾지 못했습니다.')
+      await openChat(runOrca, new Map([[id, { botId, chatId }]]), id, tr`대화를 찾지 못했습니다.`)
       await openBoard()
     })
   )
@@ -396,7 +418,7 @@ export function activateAll(
   // 다른 컴퓨터 봇의 답 대기 카드를 누름(0.9.2). 운영체제의 열기 명령으로 orca:// 주소를 넘겨
   // 이 컴퓨터의 Orca에 그 항목을 연다. 답은 주인이 Orca의 답 단추로 하며, 여기서는 아무것도 보내지 않는다.
   orca.panels.handle('answer.open', async ({ id }) => {
-    await openRemoteItem(openUrl, remoteItems, id, '지금 답을 기다리는 다른 컴퓨터의 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+    await openRemoteItem(openUrl, remoteItems, id, tr`지금 답을 기다리는 다른 컴퓨터의 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.`)
     return null
   })
 
@@ -462,7 +484,7 @@ export function activateAll(
     // 열기 명령은 브라우저가 화면을 띄우지 못해도 성공으로 끝난다. 화면이 서버에 붙은 것까지 본다(0.9.53)
     if (!(await server.joined(JOIN_MS))) {
       orca.log('대시보드 화면이 서버에 붙지 않음')
-      throw new Error(`브라우저에 화면이 뜬 것을 ${JOIN_MS / 1000}초 안에 확인하지 못했습니다. 창이 없으면 다시 눌러 주세요.`)
+      throw new Error(tr`브라우저에 화면이 뜬 것을 ${JOIN_MS / 1000}초 안에 확인하지 못했습니다. 창이 없으면 다시 눌러 주세요.`)
     }
     return null
   }

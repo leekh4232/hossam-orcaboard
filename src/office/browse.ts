@@ -4,6 +4,7 @@
 import { access, readdir, stat } from 'node:fs/promises'
 import { join, posix, win32 } from 'node:path'
 import type { BrowseResult } from './protocol'
+import { tr, words } from '../../panel/i18n.js'
 
 export type BrowseFs = {
   /** 아래 항목. 읽지 못하면 code(ENOENT·EACCES 등)가 붙은 오류를 던짐 */
@@ -19,12 +20,12 @@ function isHidden(name: string, platform: string): boolean {
   return platform === 'win32' && (name.startsWith('$') || HIDDEN_WIN.has(name.toLowerCase()))
 }
 
-const REASONS: Record<string, string> = {
+const REASONS: Record<string, string> = words({
   ENOENT: '없는 폴더입니다.',
   ENOTDIR: '폴더가 아닙니다.',
   EACCES: '이 폴더를 읽을 권한이 없습니다.',
   EPERM: '이 폴더를 읽을 권한이 없습니다.'
-}
+})
 
 /** 적은 경로를 전체 경로로. ~는 홈. 상대 경로면 null */
 export function resolvePath(input: string, home: string, platform: string): string | null {
@@ -46,7 +47,7 @@ export async function browse(input: string, opts: { home: string; platform: stri
   const p = platform === 'win32' ? win32 : posix
   const roots = platform === 'win32' ? await fs.drives().catch(() => []) : ['/']
   const path = resolvePath(input, home, platform)
-  if (path === null) return { path: input.trim(), parent: null, home, roots, folders: [], zips: [], hidden: 0, error: '전체 경로로 적어 주세요.' }
+  if (path === null) return { path: input.trim(), parent: null, home, roots, folders: [], zips: [], hidden: 0, error: tr`전체 경로로 적어 주세요.` }
   const up = p.dirname(path)
   const base = { path, parent: up === path ? null : up, home, roots }
   try {
@@ -64,7 +65,7 @@ export async function browse(input: string, opts: { home: string; platform: stri
     }
   } catch (error) {
     const code = (error as { code?: string })?.code ?? ''
-    return { ...base, folders: [], zips: [], hidden: 0, error: REASONS[code] ?? `폴더를 읽지 못했습니다(${code || String(error)}).` }
+    return { ...base, folders: [], zips: [], hidden: 0, error: REASONS[code] ?? tr`폴더를 읽지 못했습니다(${code || String(error)}).` }
   }
 }
 

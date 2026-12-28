@@ -1,5 +1,6 @@
 // 프로젝트 마지막 사용 시각, 보호 규칙, 미리보기 계산. 순수 함수만 둔다(시험하기 쉽게).
 import type { Action, PlanRow, ProjectRow } from './protocol'
+import { say, tr } from '../../panel/i18n.js'
 
 /**
  * 0단계 격리 검증(docs/VERIFY-0.md) 통과 표시. 등록 해제가 파일·.git·브랜치를 남김을 이 버전에서 확인함.
@@ -102,14 +103,14 @@ export function protectionsOf(repo: RawRepo, input: ProjectInput): string[] {
   const workers = input.workers.filter(
     (w) => w.liveness === 'live' && (w.host ?? 'local') === 'local' && (w.workspace ?? '').startsWith(prefix)
   ).length
-  if (workers > 0) reasons.push(`일하는 워커 ${workers}개`)
+  if (workers > 0) reasons.push(tr`일하는 워커 ${workers}개`)
 
   const agents = minePs.filter(
     (w) => w.status === 'working' || (w.agents ?? []).some((a) => ACTIVE_AGENT.has(a.state ?? ''))
   ).length
-  if (agents > 0) reasons.push('일하거나 답을 기다리는 에이전트')
+  if (agents > 0) reasons.push(tr`일하거나 답을 기다리는 에이전트`)
 
-  if (mine.some((w) => (w.linkedItems ?? []).length > 0)) reasons.push('연결된 항목')
+  if (mine.some((w) => (w.linkedItems ?? []).length > 0)) reasons.push(tr`연결된 항목`)
 
   const projectIds = new Set(mine.map((w) => w.projectId).filter(Boolean))
   const ids = new Set(mine.map((w) => w.id))
@@ -118,27 +119,27 @@ export function protectionsOf(repo: RawRepo, input: ProjectInput): string[] {
       (a.projectId && projectIds.has(a.projectId)) ||
       (a.workspaceId && (ids.has(a.workspaceId) || a.workspaceId.startsWith(prefix)))
   )
-  if (autos.length > 0) reasons.push(`자동화 대상(${autos.map((a) => a.name).join(', ')})`)
+  if (autos.length > 0) reasons.push(tr`자동화 대상(${autos.map((a) => a.name).join(', ')})`)
 
-  if (mine.some((w) => w.isPinned)) reasons.push('고정된 워크스페이스')
+  if (mine.some((w) => w.isPinned)) reasons.push(tr`고정된 워크스페이스`)
 
-  if (input.protectedPaths.some((p) => within(path, pathKey(p, input.home)))) reasons.push('보호 목록')
+  if (input.protectedPaths.some((p) => within(path, pathKey(p, input.home)))) reasons.push(tr`보호 목록`)
 
-  if (within(path, pathKey('~/.orca', input.home))) reasons.push('Orca 폴더(봇 홈 등)')
+  if (within(path, pathKey('~/.orca', input.home))) reasons.push(tr`Orca 폴더(봇 홈 등)`)
   return reasons
 }
 
 /** 등록 해제만 막는 사유(0단계 결과 반영) */
 export function unregisterBlocksOf(repo: RawRepo, input: ProjectInput): string[] {
   const blocks: string[] = []
-  if (!input.unregisterEnabled) blocks.push('0단계 검증 표시 없음')
+  if (!input.unregisterEnabled) blocks.push(tr`0단계 검증 표시 없음`)
   const terminals = input.ps
     .filter((w) => w.repoId === repo.id)
     .reduce((sum, w) => sum + (w.liveTerminalCount ?? 0), 0)
-  if (terminals > 0) blocks.push(`열린 터미널 ${terminals}개`)
+  if (terminals > 0) blocks.push(tr`열린 터미널 ${terminals}개`)
   // 되돌려도 Orca 워크트리 기록은 돌아오지 않음(0단계 확인)
   const extra = input.worktrees.filter((w) => w.repoId === repo.id && w.isMainWorktree === false).length
-  if (extra > 0) blocks.push(`Orca 워크트리 ${extra}개`)
+  if (extra > 0) blocks.push(tr`Orca 워크트리 ${extra}개`)
   return blocks
 }
 
@@ -165,25 +166,25 @@ export function buildRows(input: ProjectInput): ProjectRow[] {
     .sort((a, b) => a.lastUsedAt - b.lastUsedAt)
 }
 
-const STATE = (hidden: boolean) => (hidden ? '숨김' : '보임')
+const STATE = (hidden: boolean) => (hidden ? tr`숨김` : tr`보임`)
 
 export function planRow(action: Action, row: ProjectRow): PlanRow {
   const base = { id: row.id, name: row.name }
   if (action === 'unhide') {
-    if (!row.hidden) return { ...base, before: '보임', after: '보임', ok: false, reason: '이미 보임' }
-    return { ...base, before: '숨김', after: '보임', ok: true, reason: '' }
+    if (!row.hidden) return { ...base, before: tr`보임`, after: tr`보임`, ok: false, reason: tr`이미 보임` }
+    return { ...base, before: tr`숨김`, after: tr`보임`, ok: true, reason: '' }
   }
   if (row.protections.length > 0) {
     return { ...base, before: STATE(row.hidden), after: STATE(row.hidden), ok: false, reason: row.protections.join(', ') }
   }
   if (action === 'hide') {
-    if (row.hidden) return { ...base, before: '숨김', after: '숨김', ok: false, reason: '이미 숨김' }
-    return { ...base, before: '보임', after: '숨김', ok: true, reason: '' }
+    if (row.hidden) return { ...base, before: tr`숨김`, after: tr`숨김`, ok: false, reason: tr`이미 숨김` }
+    return { ...base, before: tr`보임`, after: tr`숨김`, ok: true, reason: '' }
   }
   if (row.unregisterBlocks.length > 0) {
-    return { ...base, before: `등록됨(${STATE(row.hidden)})`, after: `등록됨(${STATE(row.hidden)})`, ok: false, reason: row.unregisterBlocks.join(', ') }
+    return { ...base, before: tr`등록됨(${STATE(row.hidden)})`, after: tr`등록됨(${STATE(row.hidden)})`, ok: false, reason: row.unregisterBlocks.join(', ') }
   }
-  return { ...base, before: `등록됨(${STATE(row.hidden)})`, after: '등록 해제(파일은 그대로)', ok: true, reason: '' }
+  return { ...base, before: tr`등록됨(${STATE(row.hidden)})`, after: tr`등록 해제(파일은 그대로)`, ok: true, reason: '' }
 }
 
 export const UNREGISTER_NOTES = [
@@ -202,9 +203,9 @@ export function planRows(action: Action, ids: string[], rows: ProjectRow[]): { r
         before: '-',
         after: '-',
         ok: false,
-        reason: '지금 등록된 프로젝트가 아님'
+        reason: tr`지금 등록된 프로젝트가 아님`
       }
   )
-  const notes = action === 'unregister' ? UNREGISTER_NOTES : action === 'hide' ? ['Orca 사이드바에서만 감춥니다. 파일과 기록은 그대로입니다.'] : []
+  const notes = action === 'unregister' ? UNREGISTER_NOTES.map((note) => say(note)) : action === 'hide' ? [tr`Orca 사이드바에서만 감춥니다. 파일과 기록은 그대로입니다.`] : []
   return { rows: planned, notes }
 }

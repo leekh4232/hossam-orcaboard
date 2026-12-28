@@ -3,6 +3,7 @@
 import type { Run } from './cli'
 import { baseEntry } from './journal'
 import type { CleanupRow, JournalEntry } from './protocol'
+import { tr } from '../../panel/i18n.js'
 
 export type RawWorkerRow = {
   dispatchId?: string
@@ -51,14 +52,14 @@ export function buildCleanupRows(workers: RawWorkerRow[], workspaces: RawWorkspa
     if (ws.workspaceStatus === DONE_STATUS && list.every((w) => w.terminalState === 'released' || !w.terminalState)) continue
     const reasons: string[] = []
     const unsettled = list.filter((w) => w.liveness === 'live' || !SETTLED.has(w.state ?? ''))
-    if (unsettled.some((w) => w.liveness !== 'exited' || w.state === 'starting')) reasons.push('일하는 워커')
-    else if (unsettled.length) reasons.push('결과를 남기지 못하고 끝난 워커')
-    if (ws.status === 'working') reasons.push('일하는 에이전트')
-    if (ws.status === 'permission') reasons.push('답을 기다리는 에이전트')
-    if (ws.isMainWorktree) reasons.push('주 워크스페이스')
-    if (ws.botHome || (ws.bot && BOT_HOME.test(ws.path ?? ''))) reasons.push('봇 홈')
-    if (ws.isPinned) reasons.push('고정됨')
-    if ((ws.linkedItems ?? []).length > 0) reasons.push('연결된 항목')
+    if (unsettled.some((w) => w.liveness !== 'exited' || w.state === 'starting')) reasons.push(tr`일하는 워커`)
+    else if (unsettled.length) reasons.push(tr`결과를 남기지 못하고 끝난 워커`)
+    if (ws.status === 'working') reasons.push(tr`일하는 에이전트`)
+    if (ws.status === 'permission') reasons.push(tr`답을 기다리는 에이전트`)
+    if (ws.isMainWorktree) reasons.push(tr`주 워크스페이스`)
+    if (ws.botHome || (ws.bot && BOT_HOME.test(ws.path ?? ''))) reasons.push(tr`봇 홈`)
+    if (ws.isPinned) reasons.push(tr`고정됨`)
+    if ((ws.linkedItems ?? []).length > 0) reasons.push(tr`연결된 항목`)
     rows.push({
       id,
       name: ws.displayName || (ws.path ?? id).split(/[\\/]/).pop() || id,
@@ -86,7 +87,7 @@ export async function performCleanup(run: Run, row: CleanupRow, opts: Opts): Pro
     }
     await run(['worktree', 'set', '--worktree', `id:${row.id}`, '--workspace-status', DONE_STATUS], { purpose: 'cleanup' })
     entry.ok = true
-    entry.message = `워커 터미널 ${released.length}개를 해제하고 상태를 완료로 바꿨습니다. 파일은 그대로입니다.`
+    entry.message = tr`워커 터미널 ${released.length}개를 해제하고 상태를 완료로 바꿨습니다. 파일은 그대로입니다.`
   } catch (error) {
     entry.message = error instanceof Error ? error.message : String(error)
   }

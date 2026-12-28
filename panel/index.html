@@ -27,6 +27,8 @@
       <p class="muted">켜면 이 컴퓨터의 이름과 AI 계정(메일, 조직·작업 공간 이름과 id, 요금제), 남은 사용량을 이 플러그인의 기록에 남깁니다. Orca로 연결된 컴퓨터는 이 기록을 읽을 수 있습니다. 토큰과 비밀번호는 남기지 않습니다. 끄면 더 남기지 않지만, 전에 남긴 기록은 Orca가 지울 때까지 남아 있습니다.</p>
       <p class="muted">다른 컴퓨터가 이 컴퓨터의 봇 지침과 조직 설정을 바꾸게 할지는 Orca 설정 → 플러그인 → Hossam OrcaBoard의 「다른 컴퓨터의 지침 다시 적용 받기」와 「다른 컴퓨터의 조직 변경 받기」에서 정합니다. 새로 설치하면 모두 꺼져 있습니다.</p>
       <h3>화면</h3>
+      <label>언어 <select id="settings-language"><option value="auto">자동</option><option value="ko">한국어</option><option value="en">English</option></select></label>
+      <p class="muted">봇에게 보내는 글도 이 언어로 갑니다. 자동은 Orca나 운영체제의 언어가 한국어면 한국어, 아니면 영어입니다. 저장한 뒤 이 패널을 닫았다가 다시 열면 바뀝니다.</p>
       <label>한 주의 시작 <select id="settings-week"><option value="mon">월요일</option><option value="sun">일요일</option></select></label>
       <label>새 폴더를 찾을 곳 <input id="settings-dir" type="text" placeholder="~/workspace" /></label>
       <p class="muted">프로젝트 탭의 새 폴더 후보와 「새 폴더 자동 등록」이 이 폴더 바로 아래를 봅니다.</p>
@@ -152,10 +154,6 @@
       <div id="result" role="status" hidden></div>
       <main id="main"></main>
     </div>
-    <script type="module" src="panel.js"></script>
-    <script type="module" src="feedback.js"></script>
-    <script type="module" src="settings.js"></script>
-    <script type="module" src="help.js"></script>
-    <script type="module" src="office/panel.js"></script>
+    <script type="module" src="boot.js"></script>
   </body>
 </html>

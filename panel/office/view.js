@@ -1,5 +1,6 @@
 // 패널이 쓰는 순수 계산. DOM을 만지지 않아 단위 시험으로 확인한다.
 import { stepPercent } from '../format.js'
+import { say, tr } from '../i18n.js'
 // 타입 표기만 한다. 패널이 워커에서 받는 자료(src/office/protocol.ts)는 그대로 넘겨받아 any로 둔다
 /** @typedef {{ value: string, label: string }} Option */
 /** @typedef {Option & { current: boolean }} Choice */
@@ -8,20 +9,20 @@ import { stepPercent } from '../format.js'
 export const KEEP = '__keep__'
 
 export const TABS = [
-  { id: 'org', label: '조직' },
-  { id: 'projects', label: '프로젝트' },
-  { id: 'workers', label: '워커' },
-  { id: 'backup', label: '백업·복원' }
+  { id: 'org', label: tr`조직` },
+  { id: 'projects', label: say('프로젝트', '탭') },
+  { id: 'workers', label: tr`워커` },
+  { id: 'backup', label: tr`백업·복원` }
 ]
 
 export const GUIDES = [
-  { value: 'keep', label: '그대로' },
-  { value: '총괄 팀장', label: '총괄 팀장 지침' },
-  { value: '팀원', label: '팀원 지침' },
-  { value: 'none', label: '지침 빼기' }
+  { value: 'keep', label: tr`그대로` },
+  { value: '총괄 팀장', label: tr`총괄 팀장 지침` },
+  { value: '팀원', label: tr`팀원 지침` },
+  { value: 'none', label: tr`지침 빼기` }
 ]
 
-export const STATUS_LABEL = { new: '새로 만듦', changed: '바뀜', same: '같음', manual: '손으로 해야 함' }
+export const STATUS_LABEL = { new: tr`새로 만듦`, changed: tr`바뀜`, same: tr`같음`, manual: tr`손으로 해야 함` }
 
 /** 아바타 대신 보일 이름 첫 글자 */
 /** @param {unknown} name */
@@ -36,7 +37,7 @@ export const orNull = (v) => (v && v !== KEEP ? v : null)
  */
 export function modelOptions(catalog, agent, keepLabel) {
   const list = (agent && catalog?.agents?.[agent]?.models) || []
-  return [{ value: KEEP, label: keepLabel }, ...list.map((/** @type {any} */ m) => ({ value: m.id, label: `${m.label}${m.isDefault ? ' (기본)' : ''}` }))]
+  return [{ value: KEEP, label: keepLabel }, ...list.map((/** @type {any} */ m) => ({ value: m.id, label: `${m.label}${m.isDefault ? tr` (기본)` : ''}` }))]
 }
 
 /**
@@ -54,7 +55,7 @@ export function effortOptions(catalog, agent, model, keepLabel) {
 
 /** 카드 아래 한 줄: AI와 모델·강도. null은 Orca 기본값 @param {{ agent: string, model: string | null, effort: string | null }} bot */
 export function modelLine(bot) {
-  return `${bot.agent} · ${bot.model ?? 'Orca 기본값'} / ${bot.effort ?? '기본'}`
+  return `${bot.agent} · ${bot.model ?? tr`Orca 기본값`} / ${bot.effort ?? tr`기본`}`
 }
 
 // ── 0.5.0 봇 상세의 드롭다운 세 개 ──────────────────────────
@@ -71,8 +72,8 @@ function withCurrent(list, current, label) {
 
 /** @param {any} catalog @param {string | null} agent @param {string | null} current */
 export function modelChoices(catalog, agent, current) {
-  const list = ((agent && catalog?.agents?.[agent]?.models) || []).map((/** @type {any} */ m) => ({ value: m.id, label: `${m.label}${m.isDefault ? ' (기본)' : ''}` }))
-  return withCurrent([{ value: '', label: 'Orca 기본값' }, ...list], current ?? '', (v) => v)
+  const list = ((agent && catalog?.agents?.[agent]?.models) || []).map((/** @type {any} */ m) => ({ value: m.id, label: `${m.label}${m.isDefault ? tr` (기본)` : ''}` }))
+  return withCurrent([{ value: '', label: tr`Orca 기본값` }, ...list], current ?? '', (v) => v)
 }
 
 /**
@@ -86,23 +87,23 @@ export function effortChoices(catalog, agent, model, current, currentModel) {
   const picked = models.find((m) => m.id === model)
   /** @type {string[]} */
   const efforts = picked ? picked.efforts : [...new Set(models.flatMap((m) => m.efforts))]
-  const list = [{ value: '', label: '기본' }, ...efforts.map((e) => ({ value: e, label: e }))]
+  const list = [{ value: '', label: tr`기본` }, ...efforts.map((e) => ({ value: e, label: e }))]
   if ((model ?? '') !== (currentModel ?? '')) return list.map((o) => ({ ...o, current: false }))
   return withCurrent(list, current ?? '', (v) => v)
 }
 
 /** 옛 지침 구간(SOUL.md에서 읽기만 함)의 이름. 고를 수는 없고 지금 값일 때만 보임 */
 /** @type {Record<string, string>} */
-const OLD_GUIDES = { 비서실장: '총괄 팀장 지침(옛 문안)', 팀장: '팀장 지침(옛 문안)' }
+const OLD_GUIDES = { 비서실장: tr`총괄 팀장 지침(옛 문안)`, 팀장: tr`팀장 지침(옛 문안)` }
 
 /** @param {string | null} current */
 export function guideChoices(current) {
   const list = [
-    { value: '총괄 팀장', label: '총괄 팀장 지침' },
-    { value: '팀원', label: '팀원 지침' },
-    { value: 'none', label: '없음' }
+    { value: '총괄 팀장', label: tr`총괄 팀장 지침` },
+    { value: '팀원', label: tr`팀원 지침` },
+    { value: 'none', label: tr`없음` }
   ]
-  return withCurrent(list, current === null ? 'none' : current, (v) => OLD_GUIDES[v] ?? '표시 깨짐')
+  return withCurrent(list, current === null ? 'none' : current, (v) => OLD_GUIDES[v] ?? tr`표시 깨짐`)
 }
 
 // SOUL.md의 사무실 지침 구간 표시(src/office/soul.ts의 START·END·OLD_START·OLD_END와 같은 글). 표식 글은 바꾸지 않는다.
@@ -176,9 +177,9 @@ export function editOf(detail) {
 export function changedLabels(detail, edit) {
   const req = saveRequest(detail, edit)
   const out = []
-  if (req.model !== null) out.push('모델')
-  if (req.effort !== null && edit.effort !== (detail.effort ?? '')) out.push('추론 강도')
-  if (req.guide !== 'keep') out.push('지침')
+  if (req.model !== null) out.push(tr`모델`)
+  if (req.effort !== null && edit.effort !== (detail.effort ?? '')) out.push(tr`추론 강도`)
+  if (req.guide !== 'keep') out.push(tr`지침`)
   if (req.soul !== null) out.push('SOUL.md')
   if (req.forget.length > 0 || req.add.length > 0) out.push('MEMORY.md')
   return out
@@ -219,9 +220,9 @@ export function restoreDraft(detail, draft) {
   const fresh = editOf(detail)
   if (!draft || draft.bot !== detail.name || !draft.edit) return { edit: fresh, note: '' }
   const same = draft.soulHash === detail.soulHash && draft.memoryHash === detail.memoryHash
-  if (same) return { edit: { ...fresh, ...draft.edit }, note: '저장하지 않은 편집을 되살렸습니다.' }
+  if (same) return { edit: { ...fresh, ...draft.edit }, note: tr`저장하지 않은 편집을 되살렸습니다.` }
   if (draft.edit.soul !== undefined && draft.edit.soul !== detail.soul) fresh.lost = draft.edit.soul
-  return { edit: fresh, note: '저장하지 않은 편집이 있었지만 그 뒤 파일이 밖에서 바뀌어 새로 읽은 글을 띄웠습니다.' }
+  return { edit: fresh, note: tr`저장하지 않은 편집이 있었지만 그 뒤 파일이 밖에서 바뀌어 새로 읽은 글을 띄웠습니다.` }
 }
 
 /** 봇 목록 카드에도 저장 뒤 값을 바로 넣음 @param {any[]} bots @param {any} detail */
@@ -231,42 +232,42 @@ export function patchBots(bots, detail) {
 
 /** 프로젝트 둘째 줄: 경로 · 종류 · 마지막 사용 @param {any} row @param {number} now */
 export function projectMeta(row, now) {
-  const kind = row.kind === 'folder' ? '폴더' : 'git'
-  const used = row.lastUsedAt ? agoText(now - row.lastUsedAt) : '쓴 적 없음'
+  const kind = row.kind === 'folder' ? tr`폴더` : 'git'
+  const used = row.lastUsedAt ? agoText(now - row.lastUsedAt) : tr`쓴 적 없음`
   return `${row.home || row.path} · ${kind} · ${used}`
 }
 
 /** 프로젝트 첫 줄의 상태 표시 @param {any} row */
 export function projectTags(row) {
   const tags = []
-  if (row.hidden) tags.push('숨김')
-  if (row.candidate) tags.push(`${Math.floor(row.idleHours)}시간 안 씀`)
-  if (row.protections.length) tags.push('보호')
-  else if (row.unregisterBlocks.length) tags.push('삭제 불가')
+  if (row.hidden) tags.push(tr`숨김`)
+  if (row.candidate) tags.push(tr`${Math.floor(row.idleHours)}시간 안 씀`)
+  if (row.protections.length) tags.push(tr`보호`)
+  else if (row.unregisterBlocks.length) tags.push(tr`삭제 불가`)
   return tags
 }
 
 /** @param {number} ms */
 export function agoText(ms) {
   const m = Math.max(0, Math.floor(ms / 60_000))
-  if (m < 60) return `${m}분 전`
+  if (m < 60) return tr`${m}분 전`
   const h = Math.floor(m / 60)
-  if (h < 48) return `${h}시간 전`
-  return `${Math.floor(h / 24)}일 전`
+  if (h < 48) return tr`${h}시간 전`
+  return tr`${Math.floor(h / 24)}일 전`
 }
 
 /** @param {string} role */
-export const roleText = (role) => (role === '그 밖' ? '봇' : role === '팀장' ? '팀장(옛 지침)' : role)
+export const roleText = (role) => (role === '그 밖' ? tr`봇` : role === '팀장' ? tr`팀장(옛 지침)` : say(role))
 
 /** 프로젝트 줄의 상태 칸 @param {any} row */
 export function projectState(row) {
-  return `${row.hidden ? '숨김' : '보임'}${row.candidate ? ` · ${Math.floor(row.idleHours)}시간 안 씀` : ''}`
+  return `${row.hidden ? tr`숨김` : tr`보임`}${row.candidate ? tr` · ${Math.floor(row.idleHours)}시간 안 씀` : ''}`
 }
 
 /** 프로젝트 줄의 「못 하는 까닭」 @param {any} row */
 export function projectGuard(row) {
   if (row.protections.length > 0) return row.protections.join(', ')
-  if (row.unregisterBlocks.length > 0) return `삭제 불가: ${row.unregisterBlocks.join(', ')}`
+  if (row.unregisterBlocks.length > 0) return tr`삭제 불가: ${row.unregisterBlocks.join(', ')}`
   return ''
 }
 
@@ -279,7 +280,7 @@ export function resultLines(list) {
 /** 내보내기 미리보기 요약 @param {any} plan */
 export function exportSummary(plan) {
   const kb = Math.round(plan.bytes / 1024)
-  return `봇 ${plan.bots} · 자동화 ${plan.automations} · 프로젝트 ${plan.projects} · 플러그인 ${plan.plugins} · 도구 ${plan.tools} · 파일 ${plan.files}개(${kb}KB)`
+  return tr`봇 ${plan.bots} · 자동화 ${plan.automations} · 프로젝트 ${plan.projects} · 플러그인 ${plan.plugins} · 도구 ${plan.tools} · 파일 ${plan.files}개(${kb}KB)`
 }
 
 /** 체크 목록 토글 @param {string[]} list @param {string} key @param {boolean} on */
@@ -289,8 +290,8 @@ export function toggle(list, key, on) {
 
 /** 일하는 워커 계기판의 글과 넘침 여부. 기준 0은 제한 없음(0.8.6)이라 수만 적는다 @param {number} workers @param {number} limit */
 export function workerCount(workers, limit) {
-  if (!(limit > 0)) return { text: `${workers}개`, warn: false }
-  return { text: `${workers}개 / 기준 ${limit}개`, warn: workers > limit }
+  if (!(limit > 0)) return { text: tr`${workers}개`, warn: false }
+  return { text: tr`${workers}개 / 기준 ${limit}개`, warn: workers > limit }
 }
 
 // ── 조직 탭 봇 카드 정렬(0.9.2). 화면 순서만 바꾸고 봇의 이름·설정은 건드리지 않는다 ──
@@ -301,10 +302,10 @@ export function workerCount(workers, limit) {
  * 작업 상태 정렬일 때는 0.9.4처럼 카드에 「작업 중」·「답 대기」 같은 배지(botStates)도 보임
  */
 export const ORG_SORTS = [
-  { value: 'name-asc', label: '이름 ↑ 오름차순', short: '이름 ↑' },
-  { value: 'name-desc', label: '이름 ↓ 내림차순', short: '이름 ↓' },
-  { value: 'load-asc', label: '작업 상태 ↑ 바쁨부터', short: '작업 상태 ↑' },
-  { value: 'load-desc', label: '작업 상태 ↓ 한가함부터', short: '작업 상태 ↓' }
+  { value: 'name-asc', label: tr`이름 ↑ 오름차순`, short: tr`이름 ↑` },
+  { value: 'name-desc', label: tr`이름 ↓ 내림차순`, short: tr`이름 ↓` },
+  { value: 'load-asc', label: tr`작업 상태 ↑ 바쁨부터`, short: tr`작업 상태 ↑` },
+  { value: 'load-desc', label: tr`작업 상태 ↓ 한가함부터`, short: tr`작업 상태 ↓` }
 ]
 
 /** 0.9.4까지 저장된 값. 팀순·이름순·직책순은 이름 오름차순, 작업 상태순은 작업 상태 오름차순 */
@@ -316,13 +317,13 @@ export const orgSortOf = (value) => OLD_SORTS[value] ?? (ORG_SORTS.some((s) => s
 
 /** 작업 상태. 이 순서로 놓는다 */
 export const BOT_STATES = [
-  { value: 'working', label: '작업 중' },
-  { value: 'asking', label: '답 대기' },
-  { value: 'waiting', label: '선행 대기' },
-  { value: 'planned', label: '시작 전' },
-  { value: 'idle', label: '쉬는 중' },
-  { value: 'paused', label: '멈춤' },
-  { value: 'unknown', label: '상태 모름' }
+  { value: 'working', label: tr`작업 중` },
+  { value: 'asking', label: tr`답 대기` },
+  { value: 'waiting', label: tr`선행 대기` },
+  { value: 'planned', label: tr`시작 전` },
+  { value: 'idle', label: tr`쉬는 중` },
+  { value: 'paused', label: tr`멈춤` },
+  { value: 'unknown', label: tr`상태 모름` }
 ]
 
 /**
@@ -355,7 +356,7 @@ export function botStates(board, bots) {
   const unread = new Set(board.chatsUnread ?? [])
   for (const b of bots) {
     if (found.has(b.id)) states.set(b.id, found.get(b.id))
-    else if ((b.computer && offline.has(b.computer)) || unread.has(b.computer ?? '이 컴퓨터')) states.set(b.id, 'unknown')
+    else if ((b.computer && offline.has(b.computer)) || unread.has(b.computer ?? tr`이 컴퓨터`)) states.set(b.id, 'unknown')
     else states.set(b.id, b.paused ? 'paused' : 'idle')
   }
   return states
@@ -379,9 +380,9 @@ export function unfold(open) {
 
 /** 조직도 봇 카드 왼쪽 위 라벨(0.9.5) */
 export const BOT_LOADS = [
-  { value: 'busy', label: '바쁨' },
-  { value: 'normal', label: '보통' },
-  { value: 'idle', label: '한가함' }
+  { value: 'busy', label: tr`바쁨` },
+  { value: 'normal', label: tr`보통` },
+  { value: 'idle', label: tr`한가함` }
 ]
 
 /**

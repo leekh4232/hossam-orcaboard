@@ -11,15 +11,17 @@ import { compareVersions, STATE_KEY } from './update'
 export const OPTIONS_KEY = 'options'
 /** 이 버전부터 새 설치는 공유·받기가 꺼져 있다 */
 const SHARING_ASKED = '0.9.55'
+/** 이 버전부터 새 설치는 언어가 자동이다. 전부터 쓰던 설치는 운영체제 언어와 관계없이 한국어로 이어진다 */
+const LANGUAGE_ASKED = '0.9.56'
 /** 0.9.54까지 조직도에 고정되어 있던 팀 순서. 전부터 쓰던 설치에만 이어 준다 */
 const OLD_TEAMS = ['운영팀', '개발팀', '교무팀', '기획팀']
 
-export const NEW_OPTIONS: Options = { version: 1, shareUsage: false, weekStart: 'mon', watchDir: '', teamOrder: [], topTeam: '', guideExtras: [], bots: {} }
-export const KEPT_OPTIONS: Options = { ...NEW_OPTIONS, shareUsage: true, teamOrder: OLD_TEAMS, topTeam: OLD_TEAMS[0], guideExtras: GUIDE_EXTRAS.map(({ id }) => id) }
+export const NEW_OPTIONS: Options = { version: 1, language: 'auto', shareUsage: false, weekStart: 'mon', watchDir: '', teamOrder: [], topTeam: '', guideExtras: [], bots: {} }
+export const KEPT_OPTIONS: Options = { ...NEW_OPTIONS, language: 'ko', shareUsage: true, teamOrder: OLD_TEAMS, topTeam: OLD_TEAMS[0], guideExtras: GUIDE_EXTRAS.map(({ id }) => id) }
 
 const line = (value: unknown, max: number) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 
-/** 저장했거나 패널이 보낸 값을 검사해 읽는다. 틀린 칸은 새 설치의 값으로 둔다 */
+/** 저장했거나 패널이 보낸 값을 검사해 읽는다. 틀린 칸은 새 설치의 값으로 둔다. 언어가 없으면 0.9.55가 저장한 것이라 한국어다 */
 export function parseOptions(value: unknown): Options {
   const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
   const bots: Options['bots'] = {}
@@ -30,6 +32,7 @@ export function parseOptions(value: unknown): Options {
   }
   return {
     version: 1,
+    language: v.language === 'auto' || v.language === 'en' ? v.language : 'ko',
     shareUsage: v.shareUsage === true,
     weekStart: v.weekStart === 'sun' ? 'sun' : 'mon',
     watchDir: typeof v.watchDir === 'string' ? v.watchDir.trim() : '',
@@ -49,21 +52,21 @@ export type OptionsStore = {
 /** @param ready 옛 설치본에서 이어받기가 끝나는 때. 그 전에 보면 전부터 쓰던 설치를 새 설치로 본다 */
 export function createOptions(orca: Pick<OrcaWorkerApi, 'storage' | 'settings'>, ready: Promise<unknown>): OptionsStore {
   // 처음 켤 때 한 번 본 것을 기억한다. 조금 뒤 업데이트 확인이 update.ran을 이 버전으로 고쳐 쓴다
-  let kept: boolean | null = null
+  let first: Options | null = null
   let settling: Promise<Options> | null = null
   const settle = async (): Promise<Options> => {
     await ready
     const saved = await orca.storage.get(OPTIONS_KEY)
     if (saved !== null) return parseOptions(saved)
-    if (kept === null) {
+    if (first === null) {
       const ran = ((await orca.storage.get(STATE_KEY)) as { ran?: unknown } | null)?.ran
-      kept = typeof ran === 'string' && compareVersions(ran, SHARING_ASKED) < 0
+      const before = (version: string) => typeof ran === 'string' && compareVersions(ran, version) < 0
+      first = before(SHARING_ASKED) ? KEPT_OPTIONS : { ...NEW_OPTIONS, language: before(LANGUAGE_ASKED) ? 'ko' : 'auto' }
     }
-    if (!kept) {
+    if (!first.shareUsage) {
       await orca.settings.set('receiveGuides', false)
       await orca.settings.set('receiveOrg', false)
     }
-    const first = kept ? KEPT_OPTIONS : NEW_OPTIONS
     await orca.storage.set(OPTIONS_KEY, first)
     return first
   }

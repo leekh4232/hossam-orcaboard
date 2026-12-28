@@ -1,5 +1,7 @@
 // 화면에 쓸 글자를 만든다. DOM을 쓰지 않아 Node에서 시험할 수 있다.
 // @ts-check
+import { tr } from './i18n.js'
+
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').Board} Board */
 /** 흐름 보기의 카드. stateText는 항목 없는 일의 상태 글 @typedef {OpenTask & { stateText?: string }} FlowTask */
@@ -16,7 +18,7 @@ export function clock(at) {
 function dayClock(at, now) {
   const days = Math.round((startOfDay(at) - startOfDay(now)) / (24 * 60 * MINUTE))
   if (days === 0) return clock(at)
-  if (days === 1) return `내일 ${clock(at)}`
+  if (days === 1) return tr`내일 ${clock(at)}`
   const day = new Date(at)
   return `${day.getMonth() + 1}/${day.getDate()} ${clock(at)}`
 }
@@ -29,11 +31,11 @@ export function startOfDay(now) {
 /** @param {number} value */
 export function duration(value) {
   const minutes = Math.round(value)
-  if (minutes < 1) return '1분 미만'
+  if (minutes < 1) return tr`1분 미만`
   const hours = Math.floor(minutes / 60)
-  if (hours >= 24) return `${Math.floor(hours / 24)}일${hours % 24 ? ` ${hours % 24}시간` : ''}`
-  if (!hours) return `${minutes}분`
-  return `${hours}시간${minutes % 60 ? ` ${minutes % 60}분` : ''}`
+  if (hours >= 24) return tr`${Math.floor(hours / 24)}일${hours % 24 ? tr` ${hours % 24}시간` : ''}`
+  if (!hours) return tr`${minutes}분`
+  return tr`${hours}시간${minutes % 60 ? tr` ${minutes % 60}분` : ''}`
 }
 
 /** 5분 단위로 바깥쪽에 맞춘 시각 범위 @param {number} low @param {number} high @param {number} now */
@@ -50,20 +52,20 @@ export function etaText(task, now) {
   const { eta } = task
   // 언제 끝날지 모르면 적지 않는다(0.8.2)
   if (eta.kind === 'unknown') return null
-  if (eta.kind === 'finishing') return ['', '모든 단계 끝남, 마무리 중']
-  if (eta.kind === 'overdue') return ['예상 종료', `${dayClock(eta.at, now)} 지남`]
+  if (eta.kind === 'finishing') return ['', tr`모든 단계 끝남, 마무리 중`]
+  if (eta.kind === 'overdue') return [tr`예상 종료`, tr`${dayClock(eta.at, now)} 지남`]
   const about = duration((eta.low + eta.high) / 2)
-  if (task.status === 'needs_you' && !task.answered) return ['', `답하시면 약 ${about} 뒤 완료`]
-  if (task.status === 'planned') return ['', `시작하면 약 ${about}`]
-  return ['예상 종료', range(eta.low, eta.high, now)]
+  if (task.status === 'needs_you' && !task.answered) return ['', tr`답하시면 약 ${about} 뒤 완료`]
+  if (task.status === 'planned') return ['', tr`시작하면 약 ${about}`]
+  return [tr`예상 종료`, range(eta.low, eta.high, now)]
 }
 
 /** 여기서 열 수 없을 때 대신 보일 안내 @param {import('../src/protocol').AnswerAt | null} at */
 export function answerText(at) {
-  if (at?.kind === 'computer') return `${at.name}에서 확인하세요`
+  if (at?.kind === 'computer') return tr`${at.name}에서 확인하세요`
   // 0.9.2: 누르면 이 컴퓨터의 Orca에 그 항목을 연다. 연 것만으로 답이 가지는 않는다
-  if (at?.kind === 'remote') return `누르면 이 컴퓨터의 Orca에 항목을 엽니다. 답은 Orca의 답 단추로 합니다. 열리지 않으면 ${at.name}에서 확인하세요`
-  if (at?.kind === 'none') return '여기서 열 수 없습니다. 봇의 항목에서 확인하세요'
+  if (at?.kind === 'remote') return tr`누르면 이 컴퓨터의 Orca에 항목을 엽니다. 답은 Orca의 답 단추로 합니다. 열리지 않으면 ${at.name}에서 확인하세요`
+  if (at?.kind === 'none') return tr`여기서 열 수 없습니다. 봇의 항목에서 확인하세요`
   return null
 }
 
@@ -80,8 +82,8 @@ export const itemless = (id) => /^(chat|worker):/.test(id)
  * @param {{ number?: number, title?: string, worker?: { id: string } }} task
  */
 export function replyLead(task) {
-  if (typeof task.number === 'number') return `[항목 #${task.number}에 이어서]`
-  return task.worker ? `[워커 「${task.title}」(${task.worker.id})에 이어서]` : null
+  if (typeof task.number === 'number') return tr`[항목 #${task.number}에 이어서]`
+  return task.worker ? tr`[워커 「${task.title}」(${task.worker.id})에 이어서]` : null
 }
 
 /** 살아 있지만 일하지 않는 워커인지. 도는 표시를 붙이지 않는다 @param {import('../src/protocol').LooseWorker | undefined} worker */
@@ -92,8 +94,8 @@ export const isIdle = (worker) => Boolean(worker?.state && worker.state !== 'wor
  * @param {import('../src/protocol').LooseWorker} worker @param {number} now
  */
 export function looseWorkerText({ state, startedAt }, now) {
-  const label = state === 'blocked' || state === 'waiting' ? '확인 필요' : state === 'done' ? '쉬는 중' : '작업 중'
-  return startedAt === null ? label : `${label} · ${duration((now - startedAt) / MINUTE)}째`
+  const label = state === 'blocked' || state === 'waiting' ? tr`확인 필요` : state === 'done' ? tr`쉬는 중` : tr`작업 중`
+  return startedAt === null ? label : tr`${label} · ${duration((now - startedAt) / MINUTE)}째`
 }
 
 /**
@@ -101,19 +103,19 @@ export function looseWorkerText({ state, startedAt }, now) {
  * @param {import('../src/reply').ReplyResult} result
  */
 export function sentText({ queued, opened, note, computer }) {
-  const how = queued ? '보냈습니다. 대화가 하던 일을 마칠 때까지 차례를 기다립니다.' : '보냈습니다.'
-  if (computer) return `${how} 이 대화는 ${computer}의 Orca에서 열립니다`
-  return opened ? how : `${how} 대화는 열지 못했습니다. (${note})`
+  const how = queued ? tr`보냈습니다. 대화가 하던 일을 마칠 때까지 차례를 기다립니다.` : tr`보냈습니다.`
+  if (computer) return tr`${how} 이 대화는 ${computer}의 Orca에서 열립니다`
+  return opened ? how : tr`${how} 대화는 열지 못했습니다. (${note})`
 }
 
 /** 0.9.53 업무 보고 요청을 보낸 뒤 보일 글 @param {import('../src/protocol').WorkReportSent} sent @param {boolean} all */
 export function reportText({ bot, computer, queued }, all) {
-  const where = computer ? `${computer}의 ${bot}` : bot
-  return `${where} 봇의 Home 채팅에 ${all ? '전체 업무 보고' : '업무 보고'}를 요청했습니다.${queued ? ' 봇이 하던 차례가 끝나면 읽습니다.' : ''} 보고서가 완성되면 봇이 ${computer ? '그 채팅에 보입니다' : '브라우저로 띄웁니다'}.`
+  const where = computer ? tr`${computer}의 ${bot}` : bot
+  return tr`${where} 봇의 Home 채팅에 ${all ? tr`전체 업무 보고` : tr`업무 보고`}를 요청했습니다.${queued ? tr` 봇이 하던 차례가 끝나면 읽습니다.` : ''} 보고서가 완성되면 봇이 ${computer ? tr`그 채팅에 보입니다` : tr`브라우저로 띄웁니다`}.`
 }
 
 /** 0.9.11 종료 단추 이름. 둘이 한눈에 갈리게 「완료」·「취소」를 앞에 둔다 */
-export const STOP_LABELS = /** @type {const} */ ({ done: '완료로 종료', canceled: '취소로 종료' })
+export const STOP_LABELS = /** @type {const} */ ({ done: tr`완료로 종료`, canceled: tr`취소로 종료` })
 
 /**
  * 0.9.11 「완료로 종료」·「취소로 종료」를 둘 카드인지. 열린 항목 카드이고 봇을 알아 답글을 보낼 수 있어야 한다.
@@ -132,8 +134,8 @@ export function canStop(task) {
  * @param {{ stopped: number, queued: boolean }} result @param {boolean} [chat] 대화 작업 카드인지
  */
 export function stoppedText({ stopped, queued }, chat = false) {
-  const asked = `봇에게 종료 요청 보냄${queued ? '(대화가 하던 일을 마친 뒤 읽음)' : ''}${chat ? '' : '. 항목은 봇이 닫습니다'}`
-  return stopped ? `워커 ${stopped}개 멈춤, ${asked}` : asked
+  const asked = tr`봇에게 종료 요청 보냄${queued ? tr`(대화가 하던 일을 마친 뒤 읽음)` : ''}${chat ? '' : tr`. 항목은 봇이 닫습니다`}`
+  return stopped ? tr`워커 ${stopped}개 멈춤, ${asked}` : asked
 }
 
 /**
@@ -178,8 +180,8 @@ export function cardPress(button, at) {
 /** @param {import('../src/protocol').OfflineComputer} computer @param {number} now */
 export function offlineText({ name, doneReadAt }, now) {
   return doneReadAt === null
-    ? `${name}: 연결 안 됨. 읽지 못한 작업은 빠져 있습니다.`
-    : `${name}: 연결 안 됨. 끝낸 작업은 ${dayClock(doneReadAt, now)}에 읽은 것이고, 읽지 못한 남은 작업은 빠져 있습니다.`
+    ? tr`${name}: 연결 안 됨. 읽지 못한 작업은 빠져 있습니다.`
+    : tr`${name}: 연결 안 됨. 끝낸 작업은 ${dayClock(doneReadAt, now)}에 읽은 것이고, 읽지 못한 남은 작업은 빠져 있습니다.`
 }
 
 /** 답하고 이만큼 안에 다시 물으면 「방금」이라 적는다 */
@@ -192,10 +194,10 @@ const REASKED_SOON = 10 * MINUTE
  */
 export function askedText({ askedAt, answeredAt }, now) {
   if (askedAt === null) return null
-  const asked = `${dayClock(askedAt, now)}에 물음`
+  const asked = tr`${dayClock(askedAt, now)}에 물음`
   if (answeredAt === null) return { asked, again: null }
-  const soon = askedAt - answeredAt <= REASKED_SOON ? '방금 ' : ''
-  return { asked, again: `${soon}다시 물음 · 앞 답 ${dayClock(answeredAt, now)}` }
+  const soon = askedAt - answeredAt <= REASKED_SOON ? tr`방금 ` : ''
+  return { asked, again: tr`${soon}다시 물음 · 앞 답 ${dayClock(answeredAt, now)}` }
 }
 
 /**
@@ -205,10 +207,10 @@ export function askedText({ askedAt, answeredAt }, now) {
 export function staleText(readAt, now, every) {
   const age = now - readAt
   if (age <= Math.max(MINUTE, every * 1000 + 30_000)) return null
-  const ago = `${duration(age / MINUTE)} 전(${clock(readAt)})`
+  const ago = tr`${duration(age / MINUTE)} 전(${clock(readAt)})`
   return every
-    ? `갱신이 멈췄습니다. 화면은 ${ago}에 읽은 것입니다. 새로고침을 눌러 주세요.`
-    : `자동 새로고침이 꺼져 있어 화면은 ${ago}에 읽은 것입니다.`
+    ? tr`갱신이 멈췄습니다. 화면은 ${ago}에 읽은 것입니다. 새로고침을 눌러 주세요.`
+    : tr`자동 새로고침이 꺼져 있어 화면은 ${ago}에 읽은 것입니다.`
 }
 
 /**
@@ -314,10 +316,10 @@ export function flowLoose(board) {
   const cards = [
     ...board.waitingChats.map(({ id, title, labels, answerAt }) => {
       const ai = { computer: answerAt.kind === 'computer' ? answerAt.name : null, runners: [], unread: false }
-      return { ...blank, id, title: title ? `대화: ${title}` : '대화', labels, ai, chatAt: answerAt, status: 'needs_you', stateText: '대화에서 확인이 필요함' }
+      return { ...blank, id, title: title ? tr`대화: ${title}` : tr`대화`, labels, ai, chatAt: answerAt, status: 'needs_you', stateText: tr`대화에서 확인이 필요함` }
     }),
     ...board.workingChats.map(({ id, title, labels, answerAt, ai, worker, replyBlocked }) => {
-      const stateText = worker ? `워커 작업 · ${looseWorkerText(worker, board.readAt)}` : '대화 작업'
+      const stateText = worker ? tr`워커 작업 · ${looseWorkerText(worker, board.readAt)}` : tr`대화 작업`
       return { ...blank, id, title, labels, ai, chatAt: replyBlocked ? { kind: 'none' } : answerAt, status: isIdle(worker) ? 'waiting' : 'in_progress', stateText }
     })
   ]
@@ -358,9 +360,9 @@ export function flowLinked(links, id) {
  */
 export function nowText(steps) {
   const current = steps.filter((step) => step.state === 'now').map((step) => step.name)
-  if (current.length) return ['지금', current.join(', ')]
+  if (current.length) return [tr`지금`, current.join(', ')]
   const next = steps.find((step) => step.state === 'left')
-  return next ? ['다음', next.name] : null
+  return next ? [tr`다음`, next.name] : null
 }
 
 /**
@@ -375,8 +377,8 @@ export function stepPercent(steps) {
 
 /** 흐름 보기의 열 제목 @param {number} index @param {number} count 열 수 */
 export function columnTitle(index, count) {
-  if (index === 0) return '지금 풀 일'
-  return index === count - 1 ? '마지막' : '그다음'
+  if (index === 0) return tr`지금 풀 일`
+  return index === count - 1 ? tr`마지막` : tr`그다음`
 }
 
 /** @param {Board} board */
@@ -433,13 +435,13 @@ function listedOf(labels) {
 }
 /** 자동 새로고침 주기(초). 0은 끔 */
 export const PERIODS = [
-  { value: 5, label: '5초' },
-  { value: 10, label: '10초' },
-  { value: 15, label: '15초' },
-  { value: 30, label: '30초' },
-  { value: 60, label: '1분' },
-  { value: 300, label: '5분' },
-  { value: 0, label: '끔' }
+  { value: 5, label: tr`5초` },
+  { value: 10, label: tr`10초` },
+  { value: 15, label: tr`15초` },
+  { value: 30, label: tr`30초` },
+  { value: 60, label: tr`1분` },
+  { value: 300, label: tr`5분` },
+  { value: 0, label: tr`끔` }
 ]
 
 /**
@@ -450,7 +452,7 @@ export const PERIODS = [
 /** 0.9.54까지 화면에 다르게 적던 이름. 저장해 둔 필터와 고른 봇을 이어 쓴다 @type {Record<string, string>} */
 export const OLD_NAMES = { windows: '윈도우', mac: '맥' }
 const newBotName = (/** @type {string} */ bot) =>
-  Object.entries(OLD_NAMES).reduce((name, [now, old]) => (name.endsWith(`(${old})`) ? `${name.slice(0, -old.length - 2)}(${now})` : name), bot === '주인' ? '사용자' : bot)
+  Object.entries(OLD_NAMES).reduce((name, [now, old]) => (name.endsWith(`(${old})`) ? `${name.slice(0, -old.length - 2)}(${now})` : name), bot === '주인' ? tr`사용자` : bot)
 
 /** 저장된 값이 없거나 깨졌으면 그 값만 기본값으로 둔다 @param {unknown} stored @returns {View} */
 export function parseView(stored) {
@@ -494,18 +496,18 @@ export function choices(board, view) {
     ...[...board.waitingChats, ...board.workingChats, ...board.done].map((task) => task.labels)
   ]
   /** @param {string} name */
-  const nameOf = (name) => (name === OTHER_PROJECT ? '기타' : name || '프로젝트 없음')
+  const nameOf = (name) => (name === OTHER_PROJECT ? tr`기타` : name || tr`프로젝트 없음`)
   /** @param {string[]} found @param {string | null} picked */
   const list = (found, picked) => {
     // 「기타」와 「프로젝트 없음」은 이름 뒤에 이 차례로 둔다
     const last = [OTHER_PROJECT, NO_PROJECT]
     const names = [...new Set(found)].sort((a, b) => last.indexOf(a) - last.indexOf(b) || a.localeCompare(b, 'ko'))
     const all = [
-      { value: /** @type {string | null} */ (null), label: '전체' },
+      { value: /** @type {string | null} */ (null), label: tr`전체` },
       ...names.map((name) => ({ value: name, label: nameOf(name) }))
     ]
     if (picked !== null && !names.includes(picked)) {
-      all.push({ value: picked, label: `${nameOf(picked)} (작업 없음)` })
+      all.push({ value: picked, label: tr`${nameOf(picked)} (작업 없음)` })
     }
     return all
   }
@@ -564,10 +566,10 @@ export function mailMark(email, system = false) {
 
 /** 워커 상태의 이름과 색 이름(CSS의 .run·.ok·.bad·.off) */
 export const WORKER_STATES = /** @type {const} */ ({
-  running: { label: '작업 중', tone: 'run' },
-  succeeded: { label: '끝남', tone: 'ok' },
-  failed: { label: '실패', tone: 'bad' },
-  stopped: { label: '멈춤', tone: 'off' }
+  running: { label: tr`작업 중`, tone: 'run' },
+  succeeded: { label: tr`끝남`, tone: 'ok' },
+  failed: { label: tr`실패`, tone: 'bad' },
+  stopped: { label: tr`멈춤`, tone: 'off' }
 })
 
 /**
@@ -593,14 +595,14 @@ export function memberSummary(members) {
   const open = members.filter((member) => member.closedAt === null).map((member) => member.task)
   const workers = members.flatMap((member) => member.task.workers)
   const rows = [
-    { label: '답 대기', tone: 'bad', count: open.filter((task) => task.status === 'needs_you' && !task.answered).length },
-    { label: '실패 워커', tone: 'bad', count: workers.filter((worker) => worker.outcome === 'failed').length },
-    { label: '늦음', tone: 'bad', count: open.filter((task) => task.lateMinutes).length },
-    { label: '기다림', tone: 'off', count: open.filter((task) => task.status === 'waiting').length },
-    { label: '진행 중', tone: 'run', count: open.filter((task) => task.status === 'in_progress' || task.answered).length },
-    { label: '시작 전', tone: 'off', count: open.filter((task) => task.status === 'planned').length },
-    { label: '멈춘 워커', tone: 'off', count: workers.filter((worker) => worker.outcome === 'stopped').length },
-    { label: '끝남', tone: 'ok', count: members.length - open.length }
+    { label: tr`답 대기`, tone: 'bad', count: open.filter((task) => task.status === 'needs_you' && !task.answered).length },
+    { label: tr`실패 워커`, tone: 'bad', count: workers.filter((worker) => worker.outcome === 'failed').length },
+    { label: tr`늦음`, tone: 'bad', count: open.filter((task) => task.lateMinutes).length },
+    { label: tr`기다림`, tone: 'off', count: open.filter((task) => task.status === 'waiting').length },
+    { label: tr`진행 중`, tone: 'run', count: open.filter((task) => task.status === 'in_progress' || task.answered).length },
+    { label: tr`시작 전`, tone: 'off', count: open.filter((task) => task.status === 'planned').length },
+    { label: tr`멈춘 워커`, tone: 'off', count: workers.filter((worker) => worker.outcome === 'stopped').length },
+    { label: tr`끝남`, tone: 'ok', count: members.length - open.length }
   ]
   return { total: members.length, states: rows.filter((row) => row.count) }
 }
@@ -618,7 +620,7 @@ export function workerLines(worker, now, aiName) {
       ? ''
       : endedAt === null
         ? worker.outcome === 'running'
-          ? `${duration((now - startedAt) / MINUTE)}째`
+          ? tr`${duration((now - startedAt) / MINUTE)}째`
           : ''
         : duration((endedAt - startedAt) / MINUTE)
   const meta = [worker.agent && aiName(worker.agent), worker.model, worker.workspace].filter(Boolean).join(' · ')

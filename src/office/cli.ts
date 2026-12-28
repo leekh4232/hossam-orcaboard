@@ -3,6 +3,7 @@
 // 봇 도구 빼기(bot tools rm)는 봇 상세에서 주인이 고른 도구에만 연다(0.8.0, 아래 TOOL_WRITES).
 import { orcaCommand, runWith } from '../cli'
 import { isOwnKey } from '../pluginkey'
+import { tr, words } from '../../panel/i18n.js'
 
 /** 읽기만 하는 명령 */
 export const READ_COMMANDS = [
@@ -77,7 +78,7 @@ export function allowOwnLogs(key: string | null): void {
   ownPluginKey = key
 }
 
-const PURPOSE_LABEL: Record<string, string> = {
+const PURPOSE_LABEL: Record<string, string> = words({
   'project setup-delete': '등록 해제',
   'repo add': '새 폴더 등록·등록 해제 되돌리기',
   'bot set': '봇 모델·강도 적용',
@@ -93,7 +94,7 @@ const PURPOSE_LABEL: Record<string, string> = {
   'terminal create': 'AI 사용량 탭의 로그인',
   'terminal wait': 'AI 사용량 탭의 로그인',
   'terminal close': 'AI 사용량 탭의 로그인'
-}
+})
 
 /** 봇 상세의 도구 더하기·빼기(bot tools add|rm). 읽기 명령 bot tools 뒤에 붙는 하위 명령이라 따로 본다 */
 const TOOL_WRITES = new Set(['add', 'rm'])
@@ -109,42 +110,42 @@ export type Run = (args: string[], context?: RunContext) => Promise<unknown>
 export function refusal(args: readonly string[], context: RunContext = {}): string | null {
   const command = args.slice(0, 2).join(' ')
   const bad = args.find((arg) => FORBIDDEN_ARGS.has(arg))
-  if (bad) return `허용하지 않는 인자입니다: ${bad}`
+  if (bad) return tr`허용하지 않는 인자입니다: ${bad}`
   if (command === 'bot tools' && args[2] !== undefined && TOOL_WRITES.has(args[2])) {
-    if (context.purpose !== 'tools') return `봇 상세의 도구 더하기·빼기에서만 부를 수 있습니다: orca bot tools ${args[2]}`
+    if (context.purpose !== 'tools') return tr`봇 상세의 도구 더하기·빼기에서만 부를 수 있습니다: orca bot tools ${args[2]}`
     const flag = args.slice(3).find((arg) => arg.startsWith('--') && !['--bot', '--name'].includes(arg))
-    return flag ? `이 동작에서 받지 않는 인자입니다: ${flag}` : null
+    return flag ? tr`이 동작에서 받지 않는 인자입니다: ${flag}` : null
   }
   const guarded = GUARDED_COMMANDS[command]
   if (guarded) {
     if (!context.purpose || !guarded.purposes.includes(context.purpose)) {
-      return `${PURPOSE_LABEL[command]} 동작에서만 부를 수 있습니다: orca ${command}`
+      return tr`${PURPOSE_LABEL[command]} 동작에서만 부를 수 있습니다: orca ${command}`
     }
     const flag = args.slice(2).find((arg) => arg.startsWith('--') && !guarded.flags.includes(arg))
-    if (flag) return `이 동작에서 받지 않는 인자입니다: ${flag}`
+    if (flag) return tr`이 동작에서 받지 않는 인자입니다: ${flag}`
     if (command === 'automations create' && (!args.includes('--disabled') || !args.includes('--bot'))) {
-      return '복원은 봇 자동화를 꺼진 상태(--disabled)로만 만듭니다.'
+      return tr`복원은 봇 자동화를 꺼진 상태(--disabled)로만 만듭니다.`
     }
-    if (command === 'bot chats' && args[2] !== undefined && args[2] !== 'open' && !args[2].startsWith('--')) return '허용 목록에 없는 명령입니다: orca bot chats ' + args[2]
-    if (command === 'bot chats' && context.purpose === 'org-caller' && (args.length !== 4 || args[2] !== '--bot')) return '요청자 확인은 봇의 대화 목록만 읽습니다.'
+    if (command === 'bot chats' && args[2] !== undefined && args[2] !== 'open' && !args[2].startsWith('--')) return tr`허용 목록에 없는 명령입니다: orca bot chats ` + args[2]
+    if (command === 'bot chats' && context.purpose === 'org-caller' && (args.length !== 4 || args[2] !== '--bot')) return tr`요청자 확인은 봇의 대화 목록만 읽습니다.`
     // 0.9.55 다른 컴퓨터에는 이 플러그인이 다른 방법으로 설치되어 key의 앞부분이 다를 수 있다
-    if (command === 'plugin logs' && (ownPluginKey === null || (args[2] !== ownPluginKey && !(args[3] === '--environment' && isOwnKey(args[2]))))) return '이 플러그인 자신의 기록만 읽을 수 있습니다: orca plugin logs ' + (args[2] ?? '')
-    if (command === 'plugin logs' && !(args.length === 3 || (args.length === 5 && args[3] === '--environment'))) return '원격 봇 그림·사용량·지침 요청 읽기는 --environment 하나만 받습니다.'
-    if (command === 'terminal create' && !LOGIN_COMMAND.test(args[args.indexOf('--command') + 1] ?? '')) return '터미널에는 정해 둔 로그인 명령만 넣을 수 있습니다.'
-    if (command === 'bot memory' && args[2] !== 'forget') return '허용 목록에 없는 명령입니다: orca bot memory ' + (args[2] ?? '')
+    if (command === 'plugin logs' && (ownPluginKey === null || (args[2] !== ownPluginKey && !(args[3] === '--environment' && isOwnKey(args[2]))))) return tr`이 플러그인 자신의 기록만 읽을 수 있습니다: orca plugin logs ` + (args[2] ?? '')
+    if (command === 'plugin logs' && !(args.length === 3 || (args.length === 5 && args[3] === '--environment'))) return tr`원격 봇 그림·사용량·지침 요청 읽기는 --environment 하나만 받습니다.`
+    if (command === 'terminal create' && !LOGIN_COMMAND.test(args[args.indexOf('--command') + 1] ?? '')) return tr`터미널에는 정해 둔 로그인 명령만 넣을 수 있습니다.`
+    if (command === 'bot memory' && args[2] !== 'forget') return tr`허용 목록에 없는 명령입니다: orca bot memory ` + (args[2] ?? '')
     if (command === 'project setup-delete' && context.verified !== true) {
-      return '0단계 검증 통과 표시가 없어 등록 해제를 할 수 없습니다.'
+      return tr`0단계 검증 통과 표시가 없어 등록 해제를 할 수 없습니다.`
     }
     return null
   }
   if ((READ_COMMANDS as readonly string[]).includes(command)) {
     if (READ_ONLY_EXACT.has(command) && args[2] !== undefined && !args[2].startsWith('--')) {
-      return `허용 목록에 없는 명령입니다: orca ${command} ${args[2]}`
+      return tr`허용 목록에 없는 명령입니다: orca ${command} ${args[2]}`
     }
     return null
   }
   if ((WRITE_COMMANDS as readonly string[]).includes(command)) return null
-  return `허용 목록에 없는 명령입니다: orca ${command}`
+  return tr`허용 목록에 없는 명령입니다: orca ${command}`
 }
 
 export function createRun(exec: Exec): Run {

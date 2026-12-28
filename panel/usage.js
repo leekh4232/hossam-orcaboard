@@ -2,6 +2,7 @@
 // 「남은 %」는 잔여율이고, 「사용량 많음·중간·적음」은 소진율(쓴 비율)로 매긴다. 둘을 글자로 구분해 적는다.
 // @ts-check
 import { clock, duration, hash, mailMark, startOfDay } from './format.js'
+import { limitName, locale, say, tr } from './i18n.js'
 /** @typedef {import('../src/protocol').Usage} Usage */
 /** @typedef {import('../src/protocol').UsageWindow} UsageWindow */
 /** @typedef {import('../src/protocol').UsageLimit} UsageLimit */
@@ -16,15 +17,15 @@ import { clock, duration, hash, mailMark, startOfDay } from './format.js'
 const MINUTE = 60_000
 /** Orca도 5분까지를 새 값으로 본다 */
 const FRESH = 5 * MINUTE
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
+const WEEKDAYS = [tr`일`, tr`월`, tr`화`, tr`수`, tr`목`, tr`금`, tr`토`]
 
 /** @param {number} at @param {number} now */
 function resetClock(at, now) {
   if (startOfDay(at) === startOfDay(now)) return clock(at)
   const date = new Date(at)
   // 7일이 넘게 남으면 요일만으로는 다음 주로 읽힌다
-  if (at - now > 7 * 24 * 60 * MINUTE) return `${date.getMonth() + 1}월 ${date.getDate()}일 ${clock(at)}`
-  return `${WEEKDAYS[date.getDay()]}요일 ${clock(at)}`
+  if (at - now > 7 * 24 * 60 * MINUTE) return tr`${date.getMonth() + 1}월 ${date.getDate()}일 ${clock(at)}`
+  return tr`${WEEKDAYS[date.getDay()]}요일 ${clock(at)}`
 }
 
 /** @param {string} name @param {string} detail @returns {Meter} */
@@ -49,7 +50,7 @@ function known(name, used, detail) {
   const left = Math.max(0, 100 - used)
   const percent = Math.floor(left)
   const level = emphasisOf(percent)
-  const word = { '': '', low: '적게 남음', critical: '거의 없음' }[level]
+  const word = { '': '', low: tr`적게 남음`, critical: tr`거의 없음` }[level]
   return { name, percent, value: left > 0 && left < 1 ? '<1%' : `${percent}%`, word, detail, level }
 }
 
@@ -64,23 +65,24 @@ export function grade(used) {
 
 /** 「사용량 많음(95% 사용)」 @param {number} used */
 function usedText(used) {
-  return `사용량 ${grade(used)}(${Math.round(used)}% 사용)`
+  return tr`사용량 ${say(grade(used))}(${Math.round(used)}% 사용)`
 }
 
 /** 계정 공용 수치인지, 그 모델만의 수치인지 @param {UsageLimit} limit */
 function scopeText({ kind, name }) {
-  return kind === 'model' ? `${name.replace(/ 주간$/, '')} 모델만` : '계정 기준'
+  return kind === 'model' ? tr`${name.replace(/ 주간$/, '')} 모델만` : tr`계정 기준`
 }
 
 /** @param {UsageLimit} limit @param {number} now @returns {Meter} */
 function limitMeter(limit, now) {
-  const { name, window } = limit
+  const { window } = limit
+  const name = limitName(limit.name)
   const scope = scopeText(limit)
   if (!window) return unknown(name, scope)
   const { used, resetsAt } = window
-  const reset = resetsAt === null ? '' : `${resetClock(resetsAt, now)}에 풀림`
-  if (resetsAt !== null && resetsAt <= now) return unknown(name, `${reset}, 새 값 기다리는 중`)
-  const detail = [used < 100 ? '' : '사용 한도 도달', reset, scope].filter(Boolean).join(', ')
+  const reset = resetsAt === null ? '' : tr`${resetClock(resetsAt, now)}에 풀림`
+  if (resetsAt !== null && resetsAt <= now) return unknown(name, tr`${reset}, 새 값 기다리는 중`)
+  const detail = [used < 100 ? '' : tr`사용 한도 도달`, reset, scope].filter(Boolean).join(', ')
   return { ...known(name, used, detail), word: usedText(used) }
 }
 
@@ -94,7 +96,7 @@ function summaryText(limits, now) {
     const { name, percent, value } = limitMeter(limit, now)
     if (!limit.window || percent === null) return []
     const { used, resetsAt } = limit.window
-    return [`${name} ${value} 남음${used >= 100 && resetsAt !== null ? `(${resetClock(resetsAt, now)}에 풀림)` : ''}`]
+    return [tr`${name} ${value} 남음${used >= 100 && resetsAt !== null ? tr`(${resetClock(resetsAt, now)}에 풀림)` : ''}`]
   }).join(' · ')
 }
 
@@ -116,7 +118,7 @@ function isSpent(limits, now) {
 
 /** @param {number} value @param {string} currency */
 function money(value, currency) {
-  return new Intl.NumberFormat('ko-KR', {
+  return new Intl.NumberFormat(locale(), {
     style: 'currency',
     currency,
     currencyDisplay: 'narrowSymbol',
@@ -126,13 +128,13 @@ function money(value, currency) {
 
 /** @param {NonNullable<Usage['extra']>} extra @returns {Meter} */
 function extraMeter({ spent, limit, currency }) {
-  const name = '추가 사용'
-  const used = spent === null ? '' : `${money(spent, currency)} 씀`
-  if (limit === null) return unknown(name, used || '켜짐')
-  if (spent === null) return unknown(name, `한도 ${money(limit, currency)}`)
+  const name = tr`추가 사용`
+  const used = spent === null ? '' : tr`${money(spent, currency)} 씀`
+  if (limit === null) return unknown(name, used || tr`켜짐`)
+  if (spent === null) return unknown(name, tr`한도 ${money(limit, currency)}`)
   const share = limit > 0 ? (spent / limit) * 100 : 100
-  const meter = known(name, share, `${money(limit, currency)} 중 ${used}`)
-  return share < 100 ? meter : { ...meter, word: '한도 도달' }
+  const meter = known(name, share, tr`${money(limit, currency)} 중 ${used}`)
+  return share < 100 ? meter : { ...meter, word: tr`한도 도달` }
 }
 
 /**
@@ -172,7 +174,7 @@ export function usageGroups(report, now) {
 }
 
 const EFFORTS = /** @type {Record<string, string>} */ ({
-  low: '낮음', medium: '중간', high: '높음', xhigh: '매우 높음', max: '최대'
+  low: tr`낮음`, medium: tr`중간`, high: tr`높음`, xhigh: tr`매우 높음`, max: tr`최대`
 })
 
 /**
@@ -190,7 +192,7 @@ export function aiLines({ computer, runners }, report, now, remotes) {
     const parts = [agent ? `[${aiName(agent)}]` : '', [model, effort ? (EFFORTS[effort] ?? effort) : null].filter(Boolean).join(' / ')].filter(Boolean)
     if (!parts.length) return []
     const usage = usageLine(agent, source, now)
-    return [`${parts.join(' ')}${configured ? ' (설정값)' : ''}`, ...(usage ? [usage] : [])]
+    return [`${parts.join(' ')}${configured ? tr` (설정값)` : ''}`, ...(usage ? [usage] : [])]
   })
 }
 
@@ -202,15 +204,15 @@ function usageLine(agent, report, now) {
   const meter = limitMeter(session, now)
   if (meter.percent === null) return null
   const age = ageText(usage, now)
-  return `${session.name} 남은 ${meter.value} · ${meter.word} · 계정 기준${age ? ` · ${age}` : ''}`
+  return tr`${limitName(session.name)} 남은 ${meter.value} · ${meter.word} · 계정 기준${age ? ` · ${age}` : ''}`
 }
 
 /** 지금 값이 아니면 언제 값인지 @param {Pick<Usage, 'updatedAt' | 'failed'>} usage @param {number} now */
 export function ageText({ updatedAt, failed }, now) {
-  if (updatedAt === null) return failed ? '읽지 못함' : ''
+  if (updatedAt === null) return failed ? tr`읽지 못함` : ''
   if (!failed && now - updatedAt <= FRESH) return ''
-  const age = `${duration((now - updatedAt) / MINUTE)} 전 값`
-  return failed ? `새로 읽지 못함 · ${age}` : age
+  const age = tr`${duration((now - updatedAt) / MINUTE)} 전 값`
+  return failed ? tr`새로 읽지 못함 · ${age}` : age
 }
 
 // ── 0.9.3 AI 종류와 계정별로 합친 사용량 칸 ──
@@ -379,26 +381,26 @@ function machinesOf(group, remotes, read, now) {
   /** @param {string} computer @param {boolean} here @param {Seen[]} list @param {RemoteUsage | null} remote @returns {Machine} */
   const machine = (computer, here, list, remote) => {
     const reachable = remote !== null && remote.state !== 'offline'
-    if (here && !read) return { computer, here, state: 'unknown', account: null, note: '아직 읽지 않음', old: true, reachable: false }
+    if (here && !read) return { computer, here, state: 'unknown', account: null, note: tr`아직 읽지 않음`, old: true, reachable: false }
     if (remote && !remote.report) return { computer, here, state: 'unknown', account: null, note: remoteNote(remote, now), old: true, reachable: false }
     const old = remote !== null && remote.state !== 'ok'
     const when = old && remote ? remoteNote(remote, now) : ''
     const pick = pickOf(list)
     // 0.9.14 이하는 계정 목록을 보내지 않아 지금 쓰는 계정만 안다
     if (!pick && remote?.report && !remote.report.accounts) {
-      return { computer, here, state: 'unknown', account: null, note: ['등록된 계정을 모름(옛 판)', when].filter(Boolean).join(' · '), old, reachable }
+      return { computer, here, state: 'unknown', account: null, note: [tr`등록된 계정을 모름(옛 판)`, when].filter(Boolean).join(' · '), old, reachable }
     }
     if (!pick) {
-      const why = here ? '등록되지 않음 · 「계정 추가」로 로그인한 뒤 바꿀 수 있음' : '등록되지 않음'
+      const why = here ? tr`등록되지 않음 · 「계정 추가」로 로그인한 뒤 바꿀 수 있음` : tr`등록되지 않음`
       return { computer, here, state: 'absent', account: null, note: [why, when].filter(Boolean).join(' · '), old, reachable }
     }
     const { account } = pick
-    const why = !account.active && account.needsSignIn ? '다시 로그인해야 씀' : ''
+    const why = !account.active && account.needsSignIn ? tr`다시 로그인해야 씀` : ''
     const recalled = account.recalledAt ? recalledText(account.recalledAt, now) : ''
     return { computer, here, state: account.active ? 'using' : 'idle', account, note: [why, recalled, when].filter(Boolean).join(' · '), old, reachable }
   }
   return [
-    machine('이 컴퓨터', true, group.filter(({ from }) => from === null), null),
+    machine(tr`이 컴퓨터`, true, group.filter(({ from }) => from === null), null),
     ...[...remotes]
       .sort((a, b) => a.computer.localeCompare(b.computer))
       .map((remote) => machine(remote.computer, false, group.filter(({ from }) => from === remote.computer), remote))
@@ -414,7 +416,7 @@ function machinesOf(group, remotes, read, now) {
 function unreadText(usage, list, reason, stale, note) {
   if (reason) return reason.split(' · ')[0]
   // 한도 없는 추가 사용은 percent가 없어도 읽은 값이라, 기간이 있을 때만 본다
-  if (usage?.limits.some(({ window }) => window) && list.every(({ percent }) => percent === null)) return '새 값 기다리는 중'
+  if (usage?.limits.some(({ window }) => window) && list.every(({ percent }) => percent === null)) return tr`새 값 기다리는 중`
   return stale || usage?.failed ? note : ''
 }
 
@@ -442,18 +444,18 @@ function cardOf(group, remotes, read, now) {
   const reason = list.length
     ? ''
     : pick?.account.needsSignIn
-      ? `다시 로그인해야 씀 · ${managed ? '「다시 로그인」을 마친 뒤 바꿀 수 있음' : '시스템 기본 로그인은 그 AI의 CLI에서 로그인'}`
+      ? tr`다시 로그인해야 씀 · ${managed ? tr`「다시 로그인」을 마친 뒤 바꿀 수 있음` : tr`시스템 기본 로그인은 그 AI의 CLI에서 로그인`}`
       : usage
-        ? '값 없음 · 풀리는 시각이 지나 새 값을 기다리는 중'
+        ? tr`값 없음 · 풀리는 시각이 지나 새 값을 기다리는 중`
         : first.agent === 'claude'
-          ? '값 없음 · 이 계정이 등록된 컴퓨터의 Orca 상태 표시줄에서 Claude 계정 메뉴를 열면 새로 읽음'
-          : '값 없음 · Orca가 이 계정의 사용량을 아직 받지 못함'
+          ? tr`값 없음 · 이 계정이 등록된 컴퓨터의 Orca 상태 표시줄에서 Claude 계정 메뉴를 열면 새로 읽음`
+          : tr`값 없음 · Orca가 이 계정의 사용량을 아직 받지 못함`
   return {
     key: `${first.agent}\u0000${email ?? group[0].from ?? ''}\u0000${first.org ?? first.provider ?? first.workspace ?? ''}`,
     agent: first.agent,
     name: aiName(first.agent),
     email,
-    from: email || first.org || first.provider || first.workspace || first.system ? null : group[0].from ?? '이 컴퓨터',
+    from: email || first.org || first.provider || first.workspace || first.system ? null : group[0].from ?? tr`이 컴퓨터`,
     plan,
     system: group.some(({ account }) => account.system),
     account: (group.find(({ account }) => account.email) ?? group[0]).account,
@@ -521,18 +523,18 @@ export function switchWarning({ usage, note }, warn, now) {
   if (!over.length) return null
   const worst = over.reduce((a, b) => (/** @type {UsageWindow} */ (b.window).used > /** @type {UsageWindow} */ (a.window).used ? b : a))
   const used = Math.round(/** @type {UsageWindow} */ (worst.window).used)
-  return `⚠ ${worst.name} ${used}% 사용${note ? `(${note})` : ''}으로 경고 기준(${warn}%) 이상입니다. 계정 자동 전환이 켜져 있으면 곧 다른 계정으로 다시 바뀔 수 있습니다.`
+  return tr`⚠ ${limitName(worst.name)} ${used}% 사용${note ? `(${note})` : ''}으로 경고 기준(${warn}%) 이상입니다. 계정 자동 전환이 켜져 있으면 곧 다른 계정으로 다시 바뀔 수 있습니다.`
 }
 
 /** 확인 줄에 적을 계정 이름. 0.9.29 메일 앞에 이모지(시스템 기본 계정은 열쇠) @param {Pick<AccountCard, 'email' | 'system'>} card */
 export function accountLabel({ email, system }) {
-  const name = email ? `${mailMark(email, system)} ${email}` : '이메일 모름'
-  return system ? `${name}(시스템 기본)` : name
+  const name = email ? `${mailMark(email, system)} ${email}` : tr`이메일 모름`
+  return system ? tr`${name}(시스템 기본)` : name
 }
 
 /** 0.9.20 다른 컴퓨터가 전에 보낸 시스템 기본 계정 메일로 채운 값의 표시 @param {number} at @param {number} now */
 export function recalledText(at, now) {
-  return `전에 받은 값 · ${duration((now - at) / MINUTE)} 전`
+  return tr`전에 받은 값 · ${duration((now - at) / MINUTE)} 전`
 }
 
 /**
@@ -540,9 +542,9 @@ export function recalledText(at, now) {
  * @param {RemoteUsage} remote @param {number} now @returns {string}
  */
 export function remoteNote({ state, at }, now) {
-  const got = at === null ? '' : `${duration((now - at) / MINUTE)} 전 값`
+  const got = at === null ? '' : tr`${duration((now - at) / MINUTE)} 전 값`
   if (state === 'ok') return got
-  if (state === 'stale') return `${got} · 지금 값 모름`
-  if (state === 'offline') return at === null ? '연결 안 됨' : `연결 안 됨 · ${got}`
-  return '받은 사용량 없음'
+  if (state === 'stale') return tr`${got} · 지금 값 모름`
+  if (state === 'offline') return at === null ? tr`연결 안 됨` : tr`연결 안 됨 · ${got}`
+  return tr`받은 사용량 없음`
 }

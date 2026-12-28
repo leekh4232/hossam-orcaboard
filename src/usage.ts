@@ -7,6 +7,7 @@
 import type { RunOrca } from './cli'
 import type { AiAccount, Usage, UsageLimit, UsageReport, UsageWindow } from './protocol'
 import type { UsageMemory } from './usagememory'
+import { tr } from '../panel/i18n.js'
 
 type Fields = Record<string, unknown>
 

@@ -14,6 +14,7 @@ import type { Busy } from './busy'
 import { orcaCommand, type RunOrca } from './cli'
 import { DATA_DIR_NAME } from './office/datadir'
 import { findSelf, type ListedPlugin } from './tab'
+import { tr, words } from '../panel/i18n.js'
 
 export const REPOSITORY = 'leekh4232/hossam-orcaboard'
 const RELEASES_URL = `https://github.com/${REPOSITORY}/releases`
@@ -79,7 +80,7 @@ export function installedKey(root: string): string | null {
  * 승인은 주인이 터미널에서 Orca가 보여 준 권한 목록을 보고 직접 한다
  */
 export function updateArgs(pluginKey: string): string[] {
-  if (!/^[A-Za-z0-9][\w.-]*$/.test(pluginKey)) throw new Error(`플러그인 key가 올바르지 않습니다: ${pluginKey}`)
+  if (!/^[A-Za-z0-9][\w.-]*$/.test(pluginKey)) throw new Error(tr`플러그인 key가 올바르지 않습니다: ${pluginKey}`)
   return ['plugin', 'update', pluginKey, '--json']
 }
 
@@ -101,16 +102,16 @@ export function parseRun(run: UpdateRun, current: string): RunOutcome {
   }
   const code = answer?.error?.code ?? ''
   if (run.code === 3 || code === 'approval_required' || code === 'approval_stale') {
-    return { kind: 'approval', message: '새 권한이 필요한 버전이라 설치하지 않았습니다.' }
+    return { kind: 'approval', message: tr`새 권한이 필요한 버전이라 설치하지 않았습니다.` }
   }
   if (run.code === 0 && answer?.ok !== false) {
     const version = answer?.result?.version ?? answer?.result?.manifest?.version ?? null
     if (version && compareVersions(version, current) <= 0) {
-      return { kind: 'failed', message: `Orca가 새 버전을 찾지 못했습니다(받은 버전 ${version}).` }
+      return { kind: 'failed', message: tr`Orca가 새 버전을 찾지 못했습니다(받은 버전 ${version}).` }
     }
     return { kind: 'installed', version }
   }
-  const reason = answer?.error?.message ?? (run.text.trim().slice(0, 300) || (run.code === null ? '설치 명령을 실행하지 못했습니다.' : `종료 코드 ${run.code}`))
+  const reason = answer?.error?.message ?? (run.text.trim().slice(0, 300) || (run.code === null ? tr`설치 명령을 실행하지 못했습니다.` : tr`종료 코드 ${run.code}`))
   return { kind: 'failed', message: reason }
 }
 
@@ -163,7 +164,7 @@ export type AppInfo = {
   duplicate: string | null
 }
 
-const LABEL: Record<Status, string> = {
+const LABEL: Record<Status, string> = words({
   checking: '확인 중',
   latest: '최신',
   available: '새 버전 있음',
@@ -175,7 +176,7 @@ const LABEL: Record<Status, string> = {
   manual: '수동 설치',
   dev: '개발판',
   offline: '확인 실패'
-}
+})
 
 /** 폴더 설치를 GitHub 설치로 바꾸는 명령. 옛 것을 끄고, 새로 설치하고(승인은 주인이), 잘 돌면 옛 것을 지운다 */
 export function folderGuide(pluginKey: string | null): string[] {
@@ -183,58 +184,58 @@ export function folderGuide(pluginKey: string | null): string[] {
   return [
     `orca plugin disable ${key}`,
     `orca plugin install ${REPOSITORY}`,
-    `orca plugin install ${REPOSITORY} --approve <Orca가 보여 준 지문>`,
+    tr`orca plugin install ${REPOSITORY} --approve <Orca가 보여 준 지문>`,
     `orca plugin uninstall ${key}`
   ]
 }
 
 export function appInfo(manifest: { name: string; version: string }, state: UpdateState, auto: boolean, duplicate: string | null = null): AppInfo {
   const v = (x: string | null) => (x ? `v${x.replace(/^v/i, '')}` : '')
-  const key = state.pluginKey ?? '<플러그인 key>'
+  const key = state.pluginKey ?? tr`<플러그인 key>`
   const latestNewer = state.latest !== null && compareVersions(state.latest, manifest.version) > 0
   let detail = state.message
   switch (state.status) {
     case 'latest':
-      detail = state.latest === null && state.checkedAt ? '공개된 릴리스를 찾지 못했습니다. 지금 버전을 그대로 씁니다.' : '최신 버전입니다.'
+      detail = state.latest === null && state.checkedAt ? tr`공개된 릴리스를 찾지 못했습니다. 지금 버전을 그대로 씁니다.` : tr`최신 버전입니다.`
       break
     case 'available':
       detail =
         state.install === 'folder'
-          ? `새 버전 ${v(state.latest)}이 있습니다. 폴더로 설치해 자동으로 받을 수 없습니다. 아래 명령으로 GitHub 설치로 바꾸면 「업데이트 확인」으로 올릴 수 있습니다.`
+          ? tr`새 버전 ${v(state.latest)}이 있습니다. 폴더로 설치해 자동으로 받을 수 없습니다. 아래 명령으로 GitHub 설치로 바꾸면 「업데이트 확인」으로 올릴 수 있습니다.`
           : !auto
-            ? `새 버전 ${v(state.latest)}이 있습니다. 자동 업데이트가 꺼져 있어(기본) 설치하지 않았습니다. 오른쪽 위 「업데이트 확인」을 누르거나 터미널에서 orca plugin update ${key}로 올릴 수 있습니다.`
-            : `새 버전 ${v(state.latest)}이 있습니다. ${state.message}`
+            ? tr`새 버전 ${v(state.latest)}이 있습니다. 자동 업데이트가 꺼져 있어(기본) 설치하지 않았습니다. 오른쪽 위 「업데이트 확인」을 누르거나 터미널에서 orca plugin update ${key}로 올릴 수 있습니다.`
+            : tr`새 버전 ${v(state.latest)}이 있습니다. ${state.message}`
       break
     case 'manual':
-      detail = '폴더로 설치해 자동으로 받을 수 없습니다. 아래 명령으로 GitHub 설치로 바꾸면 「업데이트 확인」으로 올릴 수 있습니다.'
+      detail = tr`폴더로 설치해 자동으로 받을 수 없습니다. 아래 명령으로 GitHub 설치로 바꾸면 「업데이트 확인」으로 올릴 수 있습니다.`
       break
     case 'dev':
-      detail = `개발판(dev load)은 자동 업데이트하지 않습니다.${latestNewer ? ` 최신 릴리스는 ${v(state.latest)}입니다.` : ''}`
+      detail = tr`개발판(dev load)은 자동 업데이트하지 않습니다.${latestNewer ? tr` 최신 릴리스는 ${v(state.latest)}입니다.` : ''}`
       break
     case 'approval':
-      detail = `${v(state.latest)}은 새 권한이 필요해 설치하지 않았습니다. 지금 버전을 그대로 씁니다. 터미널에서 orca plugin update ${key}를 실행해 늘어나는 권한을 보고 직접 승인해 주세요.`
+      detail = tr`${v(state.latest)}은 새 권한이 필요해 설치하지 않았습니다. 지금 버전을 그대로 씁니다. 터미널에서 orca plugin update ${key}를 실행해 늘어나는 권한을 보고 직접 승인해 주세요.`
       break
     case 'failed': {
       const f = state.latest ? state.failures[state.latest] : undefined
       const next = f ? new Date(f.at + retryAfter(f.count)) : null
-      const when = next ? `${next.getMonth() + 1}월 ${next.getDate()}일 ${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}` : ''
-      detail = `${v(state.latest)} 설치에 실패해 지금 버전을 그대로 씁니다. ${state.message}${when && auto ? ` ${when} 뒤에 다시 시도합니다.` : ''} 「업데이트 확인」을 누르면 지금 다시 시도합니다.`
+      const when = next ? tr`${next.getMonth() + 1}월 ${next.getDate()}일 ${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}` : ''
+      detail = tr`${v(state.latest)} 설치에 실패해 지금 버전을 그대로 씁니다. ${state.message}${when && auto ? tr` ${when} 뒤에 다시 시도합니다.` : ''} 「업데이트 확인」을 누르면 지금 다시 시도합니다.`
       break
     }
     case 'waiting':
-      detail = `백업·복원 같은 작업이 끝나면 ${v(state.latest)}을 설치합니다.`
+      detail = tr`백업·복원 같은 작업이 끝나면 ${v(state.latest)}을 설치합니다.`
       break
     case 'installing':
-      detail = `${v(state.latest)}을 설치하는 중입니다.`
+      detail = tr`${v(state.latest)}을 설치하는 중입니다.`
       break
     case 'installed':
-      detail = `${v(state.latest)}을 설치했습니다. Orca가 새 버전으로 다시 켭니다.${state.message ? ` ${state.message}` : ''}`
+      detail = tr`${v(state.latest)}을 설치했습니다. Orca가 새 버전으로 다시 켭니다.${state.message ? ` ${state.message}` : ''}`
       break
     case 'offline':
-      detail = `최신 릴리스를 확인하지 못했습니다. ${state.message || 'GitHub에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.'}`
+      detail = tr`최신 릴리스를 확인하지 못했습니다. ${state.message || tr`GitHub에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.`}`
       break
     case 'checking':
-      detail = '최신 릴리스를 확인하는 중입니다.'
+      detail = tr`최신 릴리스를 확인하는 중입니다.`
       break
   }
   return {
@@ -320,7 +321,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
       }
       if (deps.now() >= until) {
         state.status = 'available'
-        state.message = '백업·복원 같은 작업이 끝나지 않아 설치하지 않았습니다. 작업이 끝난 뒤 「업데이트 확인」을 누르면 설치합니다.'
+        state.message = tr`백업·복원 같은 작업이 끝나지 않아 설치하지 않았습니다. 작업이 끝난 뒤 「업데이트 확인」을 누르면 설치합니다.`
         await save(state)
         return
       }
@@ -336,7 +337,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
       run = await Promise.race([
         deps.spawnUpdate(key),
         new Promise<UpdateRun>((resolve) => {
-          cancelLimit = later(() => resolve({ code: null, text: `설치 명령이 ${INSTALL_LIMIT_MS / 60_000}분 안에 끝나지 않았습니다.` }), INSTALL_LIMIT_MS)
+          cancelLimit = later(() => resolve({ code: null, text: tr`설치 명령이 ${INSTALL_LIMIT_MS / 60_000}분 안에 끝나지 않았습니다.` }), INSTALL_LIMIT_MS)
         })
       ])
     } catch (error) {
@@ -361,8 +362,8 @@ export function createUpdater(deps: UpdaterDeps): Updater {
       await notifyOnce(
         state,
         `approval:${latest}`,
-        `Hossam OrcaBoard v${latest}: 승인 필요`,
-        `새 권한이 필요해 설치하지 않았습니다. 지금 버전(v${manifest.version})을 그대로 씁니다. 터미널에서 orca plugin update ${key}를 실행해 권한을 보고 직접 승인해 주세요.`
+        tr`Hossam OrcaBoard v${latest}: 승인 필요`,
+        tr`새 권한이 필요해 설치하지 않았습니다. 지금 버전(v${manifest.version})을 그대로 씁니다. 터미널에서 orca plugin update ${key}를 실행해 권한을 보고 직접 승인해 주세요.`
       )
     } else {
       const before = state.failures[latest]?.count ?? 0
@@ -408,28 +409,28 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     }
     const target = state.latest as string
     const tell = (why: string) =>
-      notifyOnce(state, `available:${target}`, `Hossam OrcaBoard v${target}이 나왔습니다`, `지금 v${manifest.version}. ${why}`)
+      notifyOnce(state, `available:${target}`, tr`Hossam OrcaBoard v${target}이 나왔습니다`, tr`지금 v${manifest.version}. ${why}`)
     if (found.kind === 'dev') {
       state.status = 'dev'
     } else if (found.kind === 'folder') {
       state.status = 'available'
-      await tell('폴더로 설치해 자동으로 받을 수 없습니다. Hossam OrcaBoard 패널 위의 버전을 누르면 바꾸는 방법이 나옵니다.')
+      await tell(tr`폴더로 설치해 자동으로 받을 수 없습니다. Hossam OrcaBoard 패널 위의 버전을 누르면 바꾸는 방법이 나옵니다.`)
     } else if (found.kind === 'unknown' || !found.pluginKey) {
       state.status = 'available'
-      state.message = '설치 출처를 알 수 없어 자동으로 설치하지 않았습니다.'
+      state.message = tr`설치 출처를 알 수 없어 자동으로 설치하지 않았습니다.`
       await tell(state.message)
     } else if (!manual && state.pending?.to === target && deps.now() - state.pending.at < PENDING_STALE_MS) {
       // 설치를 시작했는데 아직 새 버전으로 켜지지 않았다(다시 켜지는 중). 켤 때의 확인이 설치를 되풀이하지 않게 한다
       state.status = 'installed'
-      state.message = '아직 새 버전으로 다시 켜지지 않아 설치를 되풀이하지 않았습니다.'
+      state.message = tr`아직 새 버전으로 다시 켜지지 않아 설치를 되풀이하지 않았습니다.`
     } else if (!auto && !manual) {
       // 0.9.2: 자동 업데이트를 꺼 두어도 「업데이트 확인」을 누르면 설치한다
       state.status = 'available'
-      await tell(`자동 업데이트가 꺼져 있습니다. 「업데이트 확인」을 누르거나 터미널에서 orca plugin update ${found.pluginKey}로 올릴 수 있습니다.`)
+      await tell(tr`자동 업데이트가 꺼져 있습니다. 「업데이트 확인」을 누르거나 터미널에서 orca plugin update ${found.pluginKey}로 올릴 수 있습니다.`)
     } else if (!manual && deps.instance && !deps.instance.active()) {
       // 다른 설치가 자동 작업을 맡고 있으면 이쪽은 스스로 설치하지 않는다(직접 누르면 설치함)
       state.status = 'available'
-      state.message = '같은 컴퓨터의 다른 설치가 자동 업데이트를 맡고 있어 이 설치는 스스로 설치하지 않았습니다.'
+      state.message = tr`같은 컴퓨터의 다른 설치가 자동 업데이트를 맡고 있어 이 설치는 스스로 설치하지 않았습니다.`
     } else if (!manual && state.approval === target) {
       state.status = 'approval'
     } else if (!manual && state.failures[target] && deps.now() - state.failures[target].at < retryAfter(state.failures[target].count)) {
@@ -458,8 +459,8 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     const state = await load()
     const before = state.ran
     if (before && before !== manifest.version) {
-      const text = `Hossam OrcaBoard를 v${before}에서 v${manifest.version}으로 업데이트했습니다.`
-      await notifyOnce(state, `updated:${manifest.version}`, 'Hossam OrcaBoard 업데이트', text)
+      const text = tr`Hossam OrcaBoard를 v${before}에서 v${manifest.version}으로 업데이트했습니다.`
+      await notifyOnce(state, `updated:${manifest.version}`, tr`Hossam OrcaBoard 업데이트`, text)
       state.failures = {}
       state.approval = null
     }
@@ -470,7 +471,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
         const count = (state.failures[to]?.count ?? 0) + 1
         state.failures = { ...state.failures, [to]: { count, at: deps.now() } }
         state.status = 'failed'
-        state.message = '설치를 시작했지만 새 버전으로 켜지지 않았습니다.'
+        state.message = tr`설치를 시작했지만 새 버전으로 켜지지 않았습니다.`
         state.pending = null
       }
     }
@@ -529,11 +530,11 @@ export class GitHubRefused extends Error {
   constructor(status: number) {
     const why =
       status === 403 || status === 429
-        ? 'GitHub가 요청 횟수를 잠시 제한했습니다'
+        ? tr`GitHub가 요청 횟수를 잠시 제한했습니다`
         : status < 400
-          ? '릴리스 주소가 아닌 답을 받았습니다. 로그인해야 쓰는 인터넷이면 먼저 로그인해 주세요'
-          : 'GitHub가 오류로 답했습니다'
-    super(`${why}(${status}). 잠시 뒤 다시 눌러 주세요.`)
+          ? tr`릴리스 주소가 아닌 답을 받았습니다. 로그인해야 쓰는 인터넷이면 먼저 로그인해 주세요`
+          : tr`GitHub가 오류로 답했습니다`
+    super(tr`${why}(${status}). 잠시 뒤 다시 눌러 주세요.`)
   }
 }
 

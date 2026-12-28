@@ -4,6 +4,7 @@
 /**
  * 추천 대상. 이름이 똑같은 봇만. 없으면 고르지 않는다(null). 추천일 뿐 주인이 확인해야 실행한다
  */
+import { tr, words } from '../../panel/i18n.js'
 export function recommendTarget(source: string, localNames: string[]): string | null {
   return localNames.includes(source) ? source : null
 }
@@ -13,12 +14,12 @@ export type BotMode = 'append' | 'overwrite' | 'new' | 'skip'
 /** 백업의 봇 하나를 어떻게 복구할지 */
 export type BotChoice = { source: string; mode: BotMode; target: string | null; newName: string | null }
 
-export const MODE_LABEL: Record<BotMode, string> = {
+export const MODE_LABEL: Record<BotMode, string> = words({
   append: '이어쓰기',
   overwrite: '덮어쓰기',
   new: '새 봇 만들기',
   skip: '복구하지 않음'
-}
+})
 
 /** 추천으로 미리 고른 값. 추천 대상이 있으면 이어쓰기, 없으면 복구하지 않음 */
 export function defaultChoices(sources: string[], localNames: string[]): BotChoice[] {
@@ -42,23 +43,23 @@ export function choiceProblems(choices: BotChoice[], sources: string[], localNam
   for (const source of sources) {
     const c = bySource.get(source)
     if (!c) {
-      problems.push(`「${source}」을 어떻게 복구할지 골라 주세요.`)
+      problems.push(tr`「${source}」을 어떻게 복구할지 골라 주세요.`)
       continue
     }
     if (c.mode === 'append' || c.mode === 'overwrite') {
-      if (!c.target) problems.push(`「${source}」의 ${MODE_LABEL[c.mode]} 대상 봇을 골라 주세요.`)
-      else if (!localNames.includes(c.target)) problems.push(`「${c.target}」은 이 컴퓨터의 봇이 아닙니다.`)
-      else if (taken.has(c.target)) problems.push(`「${taken.get(c.target)}」과 「${source}」이 같은 봇 「${c.target}」을 대상으로 골랐습니다. 하나만 고를 수 있습니다.`)
+      if (!c.target) problems.push(tr`「${source}」의 ${MODE_LABEL[c.mode]} 대상 봇을 골라 주세요.`)
+      else if (!localNames.includes(c.target)) problems.push(tr`「${c.target}」은 이 컴퓨터의 봇이 아닙니다.`)
+      else if (taken.has(c.target)) problems.push(tr`「${taken.get(c.target)}」과 「${source}」이 같은 봇 「${c.target}」을 대상으로 골랐습니다. 하나만 고를 수 있습니다.`)
       else taken.set(c.target, source)
     } else if (c.mode === 'new') {
       const name = (c.newName ?? '').trim()
-      if (!name) problems.push(`「${source}」으로 만들 새 봇의 이름을 적어 주세요.`)
-      else if (known.has(name.toLowerCase())) problems.push(`「${name}」은 이 컴퓨터나 연결된 컴퓨터에 이미 있는 이름입니다. 다른 이름을 적어 주세요.`)
-      else if (newNames.has(name.toLowerCase())) problems.push(`새 봇 이름 「${name}」을 두 번 골랐습니다.`)
+      if (!name) problems.push(tr`「${source}」으로 만들 새 봇의 이름을 적어 주세요.`)
+      else if (known.has(name.toLowerCase())) problems.push(tr`「${name}」은 이 컴퓨터나 연결된 컴퓨터에 이미 있는 이름입니다. 다른 이름을 적어 주세요.`)
+      else if (newNames.has(name.toLowerCase())) problems.push(tr`새 봇 이름 「${name}」을 두 번 골랐습니다.`)
       else newNames.set(name.toLowerCase(), source)
     }
   }
-  for (const c of choices) if (!sources.includes(c.source)) problems.push(`백업에 없는 봇입니다: ${c.source}`)
+  for (const c of choices) if (!sources.includes(c.source)) problems.push(tr`백업에 없는 봇입니다: ${c.source}`)
   return problems
 }
 

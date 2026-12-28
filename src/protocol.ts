@@ -373,6 +373,8 @@ export type Spending = {
 /** 0.9.55 이 플러그인만의 설정(src/options.ts) */
 export type Options = {
   version: 1
+  /** 0.9.56 화면과 봇에게 보내는 글의 언어(src/language.ts) */
+  language: 'auto' | 'ko' | 'en'
   /** 이 컴퓨터의 AI 계정과 사용량을 연결된 컴퓨터가 읽게 남기는지 */
   shareUsage: boolean
   /** 한 주를 시작하는 요일 */
@@ -402,6 +404,8 @@ declare module 'orca' {
     'board.read': { input: null; output: Board }
     /** 0.9.55 맨 위 「설정」 */
     'options.read': { input: null; output: OptionsView }
+    /** 0.9.56 패널이 Orca의 언어를 알리고 쓸 언어를 받는다 */
+    'lang.read': { input: { locale: string }; output: import('../panel/i18n.js').Lang }
     'options.write': { input: Options; output: Options }
     /** 0.9.6 답 대기 카드에 「답했음」 표시를 달거나(on) 푼다. 이 컴퓨터의 플러그인 저장소에만 적고 항목은 바꾸지 않는다 */
     'answered.set': { input: { id: string; on: boolean }; output: null }

@@ -2,6 +2,7 @@
 // 항목 카드는 글 앞에 항목 번호 머리말을 붙여 봇이 새 항목을 만들지 않고 그 항목에 이어서 하게 한다(사무실 지침 예시와 짝).
 // 글은 셸을 거치지 않고 orca CLI의 인자 하나로 넘긴다(runOrca가 execFile로 실행).
 import { OrcaTimeout, type RunOrca } from './cli'
+import { tr } from '../panel/i18n.js'
 
 /** 답글을 보낼 카드. 값은 모두 Orca가 준 그대로다 */
 export type ReplyTarget = {
@@ -39,18 +40,18 @@ export type ReplyResult = {
 /** 답을 받지 못해 갔는지 모름. 이미 갔을 수 있어 그대로 다시 보내면 두 번 간다 */
 export class SentUnknown extends Error {
   constructor() {
-    super('보냈는지 확인하지 못했습니다. 이미 갔을 수 있으니 봇의 대화를 확인한 뒤 다시 보내 주세요.')
+    super(tr`보냈는지 확인하지 못했습니다. 이미 갔을 수 있으니 봇의 대화를 확인한 뒤 다시 보내 주세요.`)
   }
 }
 
 /** 머리말. 사무실 지침 예시의 「[항목 #N에 이어서]」와 같아야 한다 */
 export function replyHead(number: number): string {
-  return `[항목 #${number}에 이어서] `
+  return tr`[항목 #${number}에 이어서] `
 }
 
 /** 머리말의 뜻(0.9.55). 지침이 없는 봇도 새 항목을 만들지 않게 글 끝에 한 줄로 붙인다. 앞에 두면 대화 제목이 이 줄로 보인다 */
 export const replyNote = (number: number) =>
-  `(항목 #${number}은 이미 있는 Orca 작업 항목입니다. 새 항목을 만들지 말고 그 항목의 후속 지시로 다뤄 주세요.)`
+  tr`(항목 #${number}은 이미 있는 Orca 작업 항목입니다. 새 항목을 만들지 말고 그 항목의 후속 지시로 다뤄 주세요.)`
 
 /** 봇에게 가는 글. 항목이 없으면 쓴 글 그대로이고, 앞뒤 빈칸만 지운다 */
 export function replyText(number: number | null, text: string): string {
@@ -59,7 +60,7 @@ export function replyText(number: number | null, text: string): string {
 
 /** 워커 카드의 머리말. 한 대화가 워커를 여럿 맡겼어도 어느 일인지 알게 한다. 패널의 replyLead(panel/format.js)와 같아야 한다 */
 export function workerHead({ id, title }: { id: string; title: string }): string {
-  return `[워커 「${title}」(${id})에 이어서] `
+  return tr`[워커 「${title}」(${id})에 이어서] `
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -76,11 +77,11 @@ export async function sendReply(
   open: (botId: string, chatId: string) => Promise<void>
 ): Promise<ReplyResult> {
   const target = typeof id === 'string' ? replying.get(id) : undefined
-  if (!target) throw new Error('지금 남은 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
-  if (typeof text !== 'string' || !text.trim()) throw new Error('보낼 글을 써 주세요.')
+  if (!target) throw new Error(tr`지금 남은 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.`)
+  if (typeof text !== 'string' || !text.trim()) throw new Error(tr`보낼 글을 써 주세요.`)
   const { number, botId, computer, worker } = target
   const body = `${worker ? workerHead(worker) : ''}${replyText(number, text)}`
-  if (!botId) throw new Error(computer ? `${computer}의 Orca에서 답하세요.` : '이 작업의 봇을 몰라 보낼 수 없습니다.')
+  if (!botId) throw new Error(computer ? tr`${computer}의 Orca에서 답하세요.` : tr`이 작업의 봇을 몰라 보낼 수 없습니다.`)
   const on = target.on ? ['--environment', target.on] : []
 
   // 항목을 만든 대화를 모르면 그 봇의 홈 대화로 보낸다.
@@ -90,9 +91,9 @@ export async function sendReply(
       const { chats } = (await runOrca(['bot', 'chats', '--bot', botId, ...on])) as { chats: { id: string; home?: boolean }[] }
       chatId = chats.find((chat) => chat.home)?.id ?? null
     } catch (error) {
-      throw new Error(`이 봇의 대화를 찾지 못해 보내지 않았습니다. (${message(error)})`)
+      throw new Error(tr`이 봇의 대화를 찾지 못해 보내지 않았습니다. (${message(error)})`)
     }
-    if (!chatId) throw new Error('이 봇의 홈 대화를 찾지 못해 보내지 않았습니다.')
+    if (!chatId) throw new Error(tr`이 봇의 홈 대화를 찾지 못해 보내지 않았습니다.`)
   }
 
   // 닫힌 대화는 agent list에 없다. 먼저 열어야 글을 받는다.
@@ -101,7 +102,7 @@ export async function sendReply(
     try {
       await runOrca(['bot', 'chats', 'open', chatId, '--bot', botId, ...on])
     } catch (error) {
-      throw new Error(`대화를 열지 못해 보내지 않았습니다. (${message(error)})`)
+      throw new Error(tr`대화를 열지 못해 보내지 않았습니다. (${message(error)})`)
     }
   }
 
@@ -124,7 +125,7 @@ export async function sendReply(
     delivery = typeof value === 'string' ? value : ''
   } catch (error) {
     if (error instanceof OrcaTimeout) throw new SentUnknown()
-    throw new Error(`보내지 못했습니다. (${message(error)})`)
+    throw new Error(tr`보내지 못했습니다. (${message(error)})`)
   }
   const queued = delivery.includes('queued')
   if (computer) return { queued, opened: false, note: null, computer }

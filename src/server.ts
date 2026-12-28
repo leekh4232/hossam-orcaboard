@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
+import { langNow, tr } from '../panel/i18n.js'
 
 export type Api = Record<string, (input: unknown, signal: AbortSignal) => Promise<unknown>>
 
@@ -22,6 +23,8 @@ const FILES: Record<string, string> = {
   'timeline/org.css': 'text/css; charset=utf-8',
   // 조직도가 봇별 작업을 패널 조직 탭과 같이 센다(unfold)
   'panel/office/view.js': 'text/javascript; charset=utf-8',
+  'panel/i18n.js': 'text/javascript; charset=utf-8',
+  'panel/en.js': 'text/javascript; charset=utf-8',
   'panel/format.js': 'text/javascript; charset=utf-8',
   // 흐름 보기의 워커 줄이 패널과 같은 AI 이름(aiName)을 쓴다
   'panel/usage.js': 'text/javascript; charset=utf-8',
@@ -120,7 +123,9 @@ export async function startDashboard({
     const name = rest.join('/')
     if (req.method === 'GET' && name === 'events') return listen(res)
     if (req.method === 'GET' && FILES[name]) {
-      return send(res, 200, FILES[name], await readFile(join(root, ...name.split('/'))))
+      const file = await readFile(join(root, ...name.split('/')))
+      // 페이지의 i18n.js가 문서의 lang을 보고 언어를 정한다
+      return send(res, 200, FILES[name], name.endsWith('.html') ? file.toString().replace('<html lang="ko">', `<html lang="${langNow()}">`) : file)
     }
     if (req.method === 'POST' && rest[0] === 'api' && rest.length === 2 && Object.hasOwn(api, rest[1])) {
       return call(req, res, api[rest[1]])
@@ -172,7 +177,7 @@ export async function startDashboard({
     server.listen(0, '127.0.0.1', () => resolve())
   })
   const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('대시보드 서버의 포트를 알 수 없습니다')
+  if (!address || typeof address === 'string') throw new Error(tr`대시보드 서버의 포트를 알 수 없습니다`)
   origin = `http://127.0.0.1:${address.port}`
 
   const pinger = setInterval(() => {

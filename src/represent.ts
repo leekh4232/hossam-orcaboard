@@ -9,6 +9,7 @@
 import type { RunOrca } from './cli'
 import type { DoneTask, Eta, Extra, Member, OpenTask } from './protocol'
 import type { ItemEvent } from './steps'
+import { tr } from '../panel/i18n.js'
 
 const MESSAGE = /msg_[0-9a-f]{12}/g
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
@@ -177,7 +178,7 @@ export function representCard(rep: OpenTask, closed: boolean, members: Member[],
   else if (has('in_progress')) status = 'in_progress'
   else if (asked.some((task) => task.status === 'needs_you')) {
     status = 'waiting'
-    waitsOn = '내 답(「내 답을 기다리는 일」에 있음)'
+    waitsOn = tr`내 답(「내 답을 기다리는 일」에 있음)`
   } else if (waiting) {
     status = 'waiting'
     waitsOn = waiting.waitsOn

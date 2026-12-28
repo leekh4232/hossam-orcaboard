@@ -25,7 +25,7 @@ test('0.9.54 이하를 쓰던 설치: 공유·팀 순서·기본 지침을 이�
 })
 
 test('새 설치이거나 알 수 없으면 공유와 받기를 끄고, 팀 이름을 정해 두지 않는다', async () => {
-  for (const stored of [{}, { update: { version: 1, ran: '0.9.55' } }, { update: { version: 1 } }, { journal: { version: 1 } }]) {
+  for (const stored of [{}, { update: { version: 1, ran: '0.9.56' } }, { update: { version: 1 } }, { journal: { version: 1 } }]) {
     const { orca, storage, settings } = fake(stored)
     const options = createOptions(orca, Promise.resolve())
     assert.deepEqual(await options.read(), NEW_OPTIONS)
@@ -47,7 +47,7 @@ test('옛 설치본에서 이어받기가 끝난 뒤에 판정한다', async () 
 })
 
 test('설정 값 검사: 틀린 칸은 새 설치의 값으로 두고, 빈 봇 칸은 지운다', async () => {
-  assert.deepEqual(parseOptions({ shareUsage: 'yes', weekStart: 'fri', teamOrder: 'x', guideExtras: ['없음'], bots: null }), NEW_OPTIONS)
+  assert.deepEqual(parseOptions({ shareUsage: 'yes', weekStart: 'fri', teamOrder: 'x', guideExtras: ['없음'], bots: null }), { ...NEW_OPTIONS, language: 'ko' })
   const { orca } = fake({ [OPTIONS_KEY]: NEW_OPTIONS })
   const saved = await createOptions(orca, Promise.resolve()).write({ ...NEW_OPTIONS, weekStart: 'sun', teamOrder: [' 나 ', '가', '나', ''], bots: { a: { team: ' 가 ', intro: '' }, b: { team: '', intro: ' ' } } })
   assert.deepEqual([saved.weekStart, saved.teamOrder, saved.bots], ['sun', ['나', '가'], { a: { team: '가' } }])

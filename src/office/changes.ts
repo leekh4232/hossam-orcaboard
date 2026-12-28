@@ -5,6 +5,7 @@ import { baseEntry } from './journal'
 import type { RawAutomation, RawBot, BotRecords } from './org'
 import { automationLock, setupEffort, setupModel } from './org'
 import type { ChangeRow, FolderCandidate, JournalEntry, ModelCatalog, ModelChoice } from './protocol'
+import { tr } from '../../panel/i18n.js'
 
 /** 모델이나 강도를 Orca 기본값으로 되돌리는 값(`orca bot set --model default`). null은 그대로 둠 */
 export const RESET = 'default'
@@ -12,9 +13,9 @@ const orNull = (value: string | null) => (value === RESET ? null : value)
 
 type Opts = { source: JournalEntry['source']; now: number; id: string; undoOf?: string | null }
 
-const show = (v: string | null | undefined) => v ?? '기본값'
+const show = (v: string | null | undefined) => v ?? tr`기본값`
 const choiceText = (agent: string | null, model: string | null, effort: string | null) =>
-  `${agent ?? '봇의 AI'} / ${show(model)} / ${show(effort)}`
+  `${agent ?? tr`봇의 AI`} / ${show(model)} / ${show(effort)}`
 
 /** `agent models --json` 결과를 필요한 것만 남겨 저장 */
 export function parseModels(raw: unknown): ModelCatalog['agents'][string] {
@@ -36,13 +37,13 @@ export function choiceProblem(catalog: ModelCatalog, agent: string, model: strin
   model = orNull(model)
   effort = orNull(effort)
   if (!model && !effort) return null
-  if (!list || list.models.length === 0) return `${agent} 모델 목록이 없습니다. 1분 뒤 조직 탭을 다시 열면 새로 받습니다.`
+  if (!list || list.models.length === 0) return tr`${agent} 모델 목록이 없습니다. 1분 뒤 조직 탭을 다시 열면 새로 받습니다.`
   if (model) {
     const found = list.models.find((m) => m.id === model)
-    if (!found) return `${agent} 목록에 없는 모델입니다: ${model}`
-    if (effort && !found.efforts.includes(effort)) return `${model}이 받지 않는 강도입니다: ${effort}`
+    if (!found) return tr`${agent} 목록에 없는 모델입니다: ${model}`
+    if (effort && !found.efforts.includes(effort)) return tr`${model}이 받지 않는 강도입니다: ${effort}`
   } else if (effort && !list.models.some((m) => m.efforts.includes(effort))) {
-    return `${agent} 모델이 받지 않는 강도입니다: ${effort}`
+    return tr`${agent} 모델이 받지 않는 강도입니다: ${effort}`
   }
   return null
 }
@@ -57,11 +58,11 @@ export function botRow(
   catalog: ModelCatalog
 ): ChangeRow {
   const record = records?.bots[name] ?? null
-  const before = record ? `${show(record.model)} / ${show(record.effort)}` : '알 수 없음(이 플러그인의 기록 없음)'
+  const before = record ? `${show(record.model)} / ${show(record.effort)}` : tr`알 수 없음(이 플러그인의 기록 없음)`
   const after = `${show(want.model ?? record?.model)} / ${show(want.effort ?? record?.effort)}`
-  const base = { key: name, name, before, after, undo: record ? '이전 기록값으로' : '되돌릴 값 없음' }
-  if (!bot) return { ...base, ok: false, reason: '지금 없는 봇' }
-  if (!want.model && !want.effort) return { ...base, ok: false, reason: '모델이나 강도를 골라 주세요' }
+  const base = { key: name, name, before, after, undo: record ? tr`이전 기록값으로` : tr`되돌릴 값 없음` }
+  if (!bot) return { ...base, ok: false, reason: tr`지금 없는 봇` }
+  if (!want.model && !want.effort) return { ...base, ok: false, reason: tr`모델이나 강도를 골라 주세요` }
   const problem = choiceProblem(catalog, bot.agent, want.model, want.effort)
   if (problem) return { ...base, ok: false, reason: problem }
   return { ...base, ok: true, reason: '' }
@@ -96,7 +97,7 @@ export async function performBotSet(
   try {
     await run(botSetArgs(ref, want), { purpose: 'bot' })
     entry.ok = true
-    entry.message = `모델·강도를 ${show(after.model)} / ${show(after.effort)}(으)로 바꿨습니다.`
+    entry.message = tr`모델·강도를 ${show(after.model)} / ${show(after.effort)}(으)로 바꿨습니다.`
   } catch (error) {
     entry.message = errorText(error)
   }
@@ -114,19 +115,19 @@ export function automationChoice(raw: RawAutomation): { agent: string | null; mo
 }
 
 export function automationRow(raw: RawAutomation | undefined, id: string, want: AutomationTarget, catalog: ModelCatalog): ChangeRow {
-  if (!raw) return { key: id, name: id, before: '-', after: '-', ok: false, reason: '지금 없는 자동화', undo: '-' }
+  if (!raw) return { key: id, name: id, before: '-', after: '-', ok: false, reason: tr`지금 없는 자동화`, undo: '-' }
   const now = automationChoice(raw)
   const base = {
     key: raw.id,
     name: raw.name,
     before: choiceText(now.agent ?? raw.agentId ?? null, now.model, now.effort),
     after: choiceText(want.agent, want.model, want.effort),
-    undo: '바꾸기 전 사본으로'
+    undo: tr`바꾸기 전 사본으로`
   }
   const lock = automationLock(raw)
   if (lock) return { ...base, ok: false, reason: lock }
   if (now.agent === want.agent && now.model === want.model && now.effort === want.effort) {
-    return { ...base, ok: false, reason: '이미 같은 값' }
+    return { ...base, ok: false, reason: tr`이미 같은 값` }
   }
   if (want.model || want.effort) {
     const problem = choiceProblem(catalog, want.agent, want.model, want.effort)
@@ -179,7 +180,7 @@ export async function performAutomationEdit(run: Run, id: string, want: Automati
       throw error
     }
     entry.ok = true
-    entry.message = `AI·모델·강도를 ${choiceText(want.agent, want.model, want.effort)}(으)로 바꿨습니다.`
+    entry.message = tr`AI·모델·강도를 ${choiceText(want.agent, want.model, want.effort)}(으)로 바꿨습니다.`
   } catch (error) {
     entry.message = errorText(error)
   }
@@ -190,15 +191,15 @@ export async function performAutomationEdit(run: Run, id: string, want: Automati
 // ── 새 폴더 등록 ─────────────────────────────────────────────
 
 export function registerRow(candidate: FolderCandidate | undefined, path: string): ChangeRow {
-  if (!candidate) return { key: path, name: path, before: '-', after: '-', ok: false, reason: '지금 후보가 아님(이미 등록했거나 폴더가 없음)', undo: '-' }
+  if (!candidate) return { key: path, name: path, before: '-', after: '-', ok: false, reason: tr`지금 후보가 아님(이미 등록했거나 폴더가 없음)`, undo: '-' }
   return {
     key: candidate.path,
     name: candidate.name,
-    before: '등록 안 됨',
-    after: `등록(${candidate.kind === 'git' ? 'git' : '폴더'})`,
+    before: tr`등록 안 됨`,
+    after: tr`등록(${candidate.kind === 'git' ? 'git' : tr`폴더`})`,
     ok: true,
     reason: '',
-    undo: '숨김으로(등록 해제는 하지 않음)'
+    undo: tr`숨김으로(등록 해제는 하지 않음)`
   }
 }
 
@@ -216,7 +217,7 @@ export async function performRegister(run: Run, candidate: FolderCandidate, know
     entry.after = { hidden: false, registered: true }
     entry.change = { kind: 'register', reused }
     entry.ok = true
-    entry.message = reused ? '이미 등록된 기록을 그대로 썼습니다.' : `등록했습니다(${candidate.kind === 'git' ? 'git' : '폴더'}).`
+    entry.message = reused ? tr`이미 등록된 기록을 그대로 썼습니다.` : tr`등록했습니다(${candidate.kind === 'git' ? 'git' : tr`폴더`}).`
   } catch (error) {
     entry.message = errorText(error)
   }

@@ -2,6 +2,7 @@
 import { readsSystem } from '../accounts'
 import { accountOf, sessionName } from '../usage'
 import type { Meter, Usage } from './protocol'
+import { limitName, tr } from '../../panel/i18n.js'
 
 type Window = { usedPercent?: number | null; resetsAt?: number | null } | null | undefined
 type Limits = Record<string, { session?: Window; weekly?: Window; monthly?: Window; status?: string } | null | undefined>
@@ -33,9 +34,9 @@ export function buildUsage(account: RawAccount, workers: number, settings: Usage
     const entry = limits[key]
     const name = NAMES[key] ?? key
     const found = [
-      meter(name, 'session', sessionName(entry?.session), entry?.session, settings.warn5h, now),
-      meter(name, 'weekly', '주간', entry?.weekly, settings.warnWeekly, now),
-      meter(name, 'monthly', '월간', entry?.monthly, settings.warnWeekly, now)
+      meter(name, 'session', limitName(sessionName(entry?.session)), entry?.session, settings.warn5h, now),
+      meter(name, 'weekly', tr`주간`, entry?.weekly, settings.warnWeekly, now),
+      meter(name, 'monthly', tr`월간`, entry?.monthly, settings.warnWeekly, now)
     ].filter((m): m is Meter => m !== null)
     if (found.length > 0) meters.push(...found)
     else if (EXPECTED.includes(key)) missing.push(name)
@@ -43,9 +44,9 @@ export function buildUsage(account: RawAccount, workers: number, settings: Usage
   for (const key of EXPECTED) if (!(key in limits)) missing.push(NAMES[key])
   const warnings = meters
     .filter((m) => m.warn)
-    .map((m) => `${m.agent} ${m.window} ${m.usedPercent}% (기준 ${m.limit}%)`)
+    .map((m) => tr`${m.agent} ${m.window} ${m.usedPercent}% (기준 ${m.limit}%)`)
   // 기준 0은 제한 없음(0.8.6): 워커 수 경고를 내지 않는다
-  if (settings.workerLimit > 0 && workers > settings.workerLimit) warnings.push(`일하는 워커 ${workers}개 (기준 ${settings.workerLimit}개)`)
+  if (settings.workerLimit > 0 && workers > settings.workerLimit) warnings.push(tr`일하는 워커 ${workers}개 (기준 ${settings.workerLimit}개)`)
   // 0.9.0 사용량을 읽은 계정의 이메일(화면에만. org.json에는 쓰지 않음)
   const accounts = Object.keys(limits).flatMap((key) => {
     const email = meters.some((m) => m.agent === (NAMES[key] ?? key)) ? accountOf(account, key) : null
@@ -61,16 +62,16 @@ export function statusText(
   folders = 0
 ): { text: string; tone: 'neutral' | 'warning'; tooltip: string } {
   const parts: string[] = []
-  if (usage && usage.warnings.length > 0) parts.push(`경고 ${usage.warnings.length}`)
-  if (candidates > 0) parts.push(`미사용 ${candidates}`)
-  if (folders > 0) parts.push(`새 폴더 ${folders}`)
-  const text = parts.length > 0 ? `봇 관리 ${parts.join(' · ')}` : '봇 관리'
+  if (usage && usage.warnings.length > 0) parts.push(tr`경고 ${usage.warnings.length}`)
+  if (candidates > 0) parts.push(tr`미사용 ${candidates}`)
+  if (folders > 0) parts.push(tr`새 폴더 ${folders}`)
+  const text = parts.length > 0 ? tr`봇 관리 ${parts.join(' · ')}` : tr`봇 관리`
   const lines = [
-    ...(usage?.meters.map((m) => `${m.agent} ${m.window} ${m.usedPercent}%`) ?? ['사용량 확인 불가']),
-    usage ? `일하는 워커 ${usage.workers}개` : '',
-    candidates > 0 ? `미사용 프로젝트 후보 ${candidates}개` : '',
-    folders > 0 ? `새 폴더 후보 ${folders}개` : '',
-    ...(usage?.warnings.map((w) => `경고: ${w}`) ?? [])
+    ...(usage?.meters.map((m) => `${m.agent} ${m.window} ${m.usedPercent}%`) ?? [tr`사용량 확인 불가`]),
+    usage ? tr`일하는 워커 ${usage.workers}개` : '',
+    candidates > 0 ? tr`미사용 프로젝트 후보 ${candidates}개` : '',
+    folders > 0 ? tr`새 폴더 후보 ${folders}개` : '',
+    ...(usage?.warnings.map((w) => tr`경고: ${w}`) ?? [])
   ].filter(Boolean)
   return { text, tone: usage && usage.warnings.length > 0 ? 'warning' : 'neutral', tooltip: lines.join('\n') }
 }
@@ -90,11 +91,11 @@ export function newAlerts(usage: Usage, sent: Record<string, number>): { keys: R
     const key = `${m.agent}:${ALERT_NAME[m.kind]}`
     const mark = m.resetsAt ?? 0
     keys[key] = mark
-    if (sent[key] === undefined || Math.abs(sent[key] - mark) > SAME_WINDOW_MS) messages.push(`${m.agent} ${m.window} 사용량 ${m.usedPercent}% (기준 ${m.limit}%)`)
+    if (sent[key] === undefined || Math.abs(sent[key] - mark) > SAME_WINDOW_MS) messages.push(tr`${m.agent} ${m.window} 사용량 ${m.usedPercent}% (기준 ${m.limit}%)`)
   }
   if (usage.workerLimit > 0 && usage.workers > usage.workerLimit) {
     keys.workers = 1
-    if (sent.workers !== 1) messages.push(`일하는 워커 ${usage.workers}개 (기준 ${usage.workerLimit}개)`)
+    if (sent.workers !== 1) messages.push(tr`일하는 워커 ${usage.workers}개 (기준 ${usage.workerLimit}개)`)
   }
   return { keys, messages }
 }

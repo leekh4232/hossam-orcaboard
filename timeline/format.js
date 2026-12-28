@@ -1,6 +1,7 @@
 // 타임라인 화면에 쓸 글자와 위치를 계산한다. DOM을 쓰지 않아 Node에서 시험할 수 있다.
 // @ts-check
 import { clock, duration } from '../panel/format.js'
+import { langNow, locale, tr } from '../panel/i18n.js'
 /** @typedef {import('../src/protocol').TaskDetail} TaskDetail */
 /** @typedef {import('../src/protocol').Entry} Entry */
 /** @typedef {import('../src/protocol').Spending} Spending */
@@ -8,7 +9,7 @@ import { clock, duration } from '../panel/format.js'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
-const OUTCOME = { succeeded: '완료', failed: '실패', stopped: '중단', running: '진행 중' }
+const OUTCOME = { succeeded: tr`완료`, failed: tr`실패`, stopped: tr`중단`, running: tr`진행 중` }
 
 /** @param {import('../src/protocol').Outcome} outcome */
 export const outcomeText = (outcome) => OUTCOME[outcome]
@@ -106,7 +107,7 @@ export function timeScale(detail, end) {
  * @param {ReturnType<typeof timeScale>} scale @param {number} now @param {number} most 눈금 글자가 들어갈 수
  * @param {string} [name] now에 적을 글
  */
-export function ticks({ start, end, x, open, folds }, now, most, name = '지금') {
+export function ticks({ start, end, x, open, folds }, now, most, name = tr`지금`) {
   const gap = 70 / most
   const future = end > now
   /** @type {{ at: number, label: string, now: boolean }[]} */
@@ -175,24 +176,24 @@ export function entryText(entry) {
   const { title } = entry
   switch (entry.kind) {
     case 'made':
-      return ['항목 생성', title]
+      return [tr`항목 생성`, title]
     case 'status':
-      return ['상태', title]
+      return [tr`상태`, title]
     case 'comment':
-      return [`${entry.by} 댓글`, title]
+      return [tr`${entry.by} 댓글`, title]
     case 'question':
-      return [entry.open ? '답을 기다리는 질문' : '사용자에게 질문', title]
+      return [entry.open ? tr`답을 기다리는 질문` : tr`사용자에게 질문`, title]
     case 'answer':
-      return [`${entry.by}의 답`, title]
+      return [tr`${entry.by}의 답`, title]
     case 'step_start':
-      return ['단계 시작', entry.estimate ? `${title} (예상 ${duration(entry.estimate)})` : title]
+      return [tr`단계 시작`, entry.estimate ? tr`${title} (예상 ${duration(entry.estimate)})` : title]
     case 'step_done':
-      return ['단계 끝남', entry.minutes === null ? title : `${title} (${duration(entry.minutes)})`]
+      return [tr`단계 끝남`, entry.minutes === null ? title : `${title} (${duration(entry.minutes)})`]
     case 'worker_start':
-      return ['워커 시작', title]
+      return [tr`워커 시작`, title]
     case 'worker_end': {
       const took = entry.minutes === null ? '' : ` (${duration(entry.minutes)})`
-      return [`워커 ${OUTCOME[entry.outcome]}`, `${entry.result ?? title}${took}`]
+      return [tr`워커 ${OUTCOME[entry.outcome]}`, `${entry.result ?? title}${took}`]
     }
   }
 }
@@ -205,12 +206,12 @@ export function verdict({ issues, workersUnread }) {
   /** @param {(issue: TaskDetail['issues'][number]) => boolean} test */
   const count = (test) => issues.filter(test).length
   const parts = [
-    [count((issue) => issue.kind === 'question' && issue.open), '답할 질문', '개'],
-    [count((issue) => issue.kind === 'worker_failed'), '실패한 워커', '개'],
-    [count((issue) => issue.kind === 'step_late'), '예상 넘긴 단계', '개']
+    [count((issue) => issue.kind === 'question' && issue.open), tr`답할 질문`, tr`개`],
+    [count((issue) => issue.kind === 'worker_failed'), tr`실패한 워커`, tr`개`],
+    [count((issue) => issue.kind === 'step_late'), tr`예상 넘긴 단계`, tr`개`]
   ].filter(([number]) => number)
   if (parts.length) return { ok: false, text: parts.map(([number, name, unit]) => `${name} ${number}${unit}`).join(', ') }
-  return workersUnread ? { ok: false, text: '워커 기록을 읽지 못함' } : { ok: true, text: '실패·지연 없음' }
+  return workersUnread ? { ok: false, text: tr`워커 기록을 읽지 못함` } : { ok: true, text: tr`실패·지연 없음` }
 }
 
 /** 「claude-opus-5-5」를 「Claude Opus 5.5」로. 모르는 모양이면 그대로 둔다 @param {string} name */
@@ -223,12 +224,14 @@ export function modelText(name) {
 /** @param {number} value */
 export function dollars(value) {
   if (!value) return '$0'
-  return value < 0.01 ? '$0.01 미만' : `$${value.toFixed(2)}`
+  return value < 0.01 ? tr`$0.01 미만` : `$${value.toFixed(2)}`
 }
 
 /** @param {number} value */
 export function tokenText(value) {
-  return value < 10_000 ? value.toLocaleString('ko') : `${Math.round(value / 10_000).toLocaleString('ko')}만`
+  if (value < 10_000) return value.toLocaleString(locale())
+  // 만 단위는 영어에 없어 12K, 3.4M으로 줄인다
+  return langNow() === 'en' ? new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(value) : `${Math.round(value / 10_000).toLocaleString('ko-KR')}만`
 }
 
 /**
@@ -244,10 +247,10 @@ export function costParts({ models }) {
     return { name, cost }
   }
   const parts = [
-    part('캐시 쓰기', ['write5m', 'write1h']),
-    part('캐시 읽기', ['read']),
-    part('출력', ['output']),
-    part('입력', ['input'])
+    part(tr`캐시 쓰기`, ['write5m', 'write1h']),
+    part(tr`캐시 읽기`, ['read']),
+    part(tr`출력`, ['output']),
+    part(tr`입력`, ['input'])
   ]
   return {
     total: priced.length ? parts.reduce((sum, { cost }) => sum + cost, 0) : null,
@@ -267,23 +270,23 @@ export function spendingNotes({ workers, missing, partial, unread, shared, model
   const unpriced = models.filter(({ cost }) => !cost).map(({ name }) => modelText(name))
   return [
     missing.length
-      ? `워커 ${workers}개 중 ${missing.length}개는 사용량을 알 수 없어 합계에서 빠졌습니다. (${[...reasons].map(([reason, number]) => `${reason} ${number}개`).join(', ')})`
+      ? tr`워커 ${workers}개 중 ${missing.length}개는 사용량을 알 수 없어 합계에서 빠졌습니다. (${[...reasons].map(([reason, number]) => tr`${reason} ${number}개`).join(', ')})`
       : '',
-    unpriced.length ? `${unpriced.join(', ')}의 요금은 알 수 없어 합계에서 빠졌습니다.` : '',
-    partial ? `워커 ${partial}개는 하위 에이전트 일부를 연결하지 못해 실제보다 적게 셌습니다.` : '',
-    unread ? `대화 기록 ${unread}곳을 읽지 못해 실제보다 적을 수 있습니다.` : '',
-    shared ? `워커 ${shared}개는 다른 작업에도 연결돼 있어 두 작업에 모두 나옵니다.` : ''
+    unpriced.length ? tr`${unpriced.join(', ')}의 요금은 알 수 없어 합계에서 빠졌습니다.` : '',
+    partial ? tr`워커 ${partial}개는 하위 에이전트 일부를 연결하지 못해 실제보다 적게 셌습니다.` : '',
+    unread ? tr`대화 기록 ${unread}곳을 읽지 못해 실제보다 적을 수 있습니다.` : '',
+    shared ? tr`워커 ${shared}개는 다른 작업에도 연결돼 있어 두 작업에 모두 나옵니다.` : ''
   ].filter(Boolean)
 }
 
 /** 작업의 상태 색과 낱말. 색만으로 뜻을 전하지 않게 낱말을 늘 함께 보인다 @param {import('../src/protocol').OpenTask} task */
 export function stateOf(task) {
-  if (task.status === 'needs_you' && !task.answered) return { tone: 'bad', word: '결정 필요' }
-  if (task.status === 'waiting') return { tone: 'idle', word: '외부 대기' }
-  if (task.status === 'planned') return { tone: 'idle', word: '시작 전' }
-  if ((task.lateMinutes ?? 0) > 0) return { tone: 'warn', word: '늦어짐' }
-  return { tone: 'ok', word: '진행 중' }
+  if (task.status === 'needs_you' && !task.answered) return { tone: 'bad', word: tr`결정 필요` }
+  if (task.status === 'waiting') return { tone: 'idle', word: tr`외부 대기` }
+  if (task.status === 'planned') return { tone: 'idle', word: tr`시작 전` }
+  if ((task.lateMinutes ?? 0) > 0) return { tone: 'warn', word: tr`늦어짐` }
+  return { tone: 'ok', word: tr`진행 중` }
 }
 
 /** 실제로 진행 중인 작업 수. 시작 전·외부 대기·결정 필요는 세지 않는다 @param {import('../src/protocol').OpenTask[]} tasks */
-export const workingCount = (tasks) => tasks.filter((task) => ['진행 중', '늦어짐'].includes(stateOf(task).word)).length
+export const workingCount = (tasks) => tasks.filter((task) => [tr`진행 중`, tr`늦어짐`].includes(stateOf(task).word)).length

@@ -2,13 +2,14 @@
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { tr } from '../panel/i18n.js'
 
 /**
  * 제한 시간을 넘겨 끊은 명령. 쓰기 명령이면 이미 적용됐을 수 있으므로 실패로 단정하지 않는다
  */
 export class OrcaTimeout extends Error {
   constructor() {
-    super('Orca가 제시간에 답하지 않아 끝났는지 확인하지 못했습니다.')
+    super(tr`Orca가 제시간에 답하지 않아 끝났는지 확인하지 못했습니다.`)
   }
 }
 
@@ -78,7 +79,7 @@ type Failure = Error & { code?: number | string | null; killed?: boolean }
 /** 종료 코드로 끝난 명령의 error.message에는 명령과 인자(보낸 글) 전체가 들어 있어 쓰지 않는다 */
 function failureOf(error: Failure | null): string {
   if (error && typeof error.code !== 'number') return error.message
-  return `Orca 명령이 답 없이 끝났습니다(종료 코드 ${error?.code ?? 0}).`
+  return tr`Orca 명령이 답 없이 끝났습니다(종료 코드 ${error?.code ?? 0}).`
 }
 
 export const runOrca: RunOrca = (args, signal) => runWith(orcaCommand(), args, signal)
@@ -90,7 +91,7 @@ const WINDOWS_LINE = 32_767
 export function tooLong(words: string[], platform: string): string | null {
   if (platform !== 'win32') return null
   const length = words.reduce((sum, word) => sum + word.length + (word.match(/["\\]/g)?.length ?? 0) + 3, 0)
-  return length < WINDOWS_LINE ? null : '글이 너무 길어 Orca에 넘기지 않았습니다. 윈도우는 한 번에 약 3만 자까지 넘길 수 있으니 글을 나누거나 줄여 주세요.'
+  return length < WINDOWS_LINE ? null : tr`글이 너무 길어 Orca에 넘기지 않았습니다. 윈도우는 한 번에 약 3만 자까지 넘길 수 있으니 글을 나누거나 줄여 주세요.`
 }
 
 /** 실행 파일과 앞 인자를 정해 CLI를 실행한다. 인자는 셸을 거치지 않고 그대로 넘어간다(시험은 가짜 CLI로 이것을 확인) */
@@ -154,8 +155,8 @@ export async function openUrl(url: string): Promise<void> {
 function openDetached(file: string, args: string[], env: Record<string, string | undefined>): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, { env, detached: true, stdio: 'ignore' })
-    child.on('error', (error) => reject(missing(error) ? new Error('xdg-open이 없어 브라우저를 열지 못했습니다. xdg-utils를 설치해 주세요.') : error))
-    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`브라우저를 열지 못했습니다(xdg-open, ${code}).`))))
+    child.on('error', (error) => reject(missing(error) ? new Error(tr`xdg-open이 없어 브라우저를 열지 못했습니다. xdg-utils를 설치해 주세요.`) : error))
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(tr`브라우저를 열지 못했습니다(xdg-open, ${code}).`))))
     setTimeout(resolve, 3_000)
     child.unref()
   })

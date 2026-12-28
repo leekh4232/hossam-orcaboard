@@ -6,6 +6,7 @@ import { createWorkerReader, type DispatchLink, type Owners, type WorkerRun } fr
 import { applyGroups, createHandoffReader, mentionedMessages, planGroups, type LinkItem, type Plan } from './represent'
 import { estimate, firstLine, minutesIn, parseSteps, WORKING, type ItemEvent } from './steps'
 import { workerPages } from './workers'
+import { tr } from '../panel/i18n.js'
 
 type Bot = { id: string; name: string; server?: { name: string; on: string } }
 type Repo = { id: string; displayName: string }
@@ -134,7 +135,7 @@ export function askedText(asked: string): string {
 /** 일하는 대화의 제목. 마지막 요청의 첫 줄을 줄이고, 없으면 대화 제목을 쓴다 */
 export function chatWorkTitle({ title, lastAsked }: Chat): string {
   const asked = firstLine(askedText(lastAsked ?? ''))
-  if (!asked) return title || '제목 없음'
+  if (!asked) return title || tr`제목 없음`
   return asked.length > 60 ? `${asked.slice(0, 59)}…` : asked
 }
 
@@ -304,12 +305,12 @@ function replyTarget(item: Item, computer: string | null, on: string | null) {
 /** 답글 글 칸을 열 수 없는 까닭. 열 수 있으면 null */
 function replyBlockedOf(item: Item, computer: string | null): string | null {
   if (safeItem(item.owner.botId, item.number)) return null
-  return computer ? `${computer}의 Orca에서 답하세요` : '이 작업의 봇을 몰라 답글을 보낼 수 없습니다'
+  return computer ? tr`${computer}의 Orca에서 답하세요` : tr`이 작업의 봇을 몰라 답글을 보낼 수 없습니다`
 }
 
 /** 다른 컴퓨터 봇의 항목을 여는 주소. 봇 id와 항목 번호만 넣는다 */
 export function remoteItemUrl(botId: string, number: number): string {
-  if (!safeItem(botId, number)) throw new Error('항목 주소를 만들 수 없습니다.')
+  if (!safeItem(botId, number)) throw new Error(tr`항목 주소를 만들 수 없습니다.`)
   return `orca://bot/${botId}?botItem=${number}`
 }
 
@@ -422,12 +423,12 @@ export async function openChat(runOrca: RunOrca, talking: Talking, id: unknown, 
   if (!chatId) {
     const { chats } = (await runOrca(['bot', 'chats', '--bot', botId])) as { chats: Chat[] }
     chatId = chats.find((chat) => chat.home)?.id ?? null
-    if (!chatId) throw new Error('이 봇의 홈 대화를 찾지 못했습니다.')
+    if (!chatId) throw new Error(tr`이 봇의 홈 대화를 찾지 못했습니다.`)
   }
   const { focused } = (await runOrca(['bot', 'chats', 'open', chatId, '--bot', botId, '--focus'])) as {
     focused?: boolean
   }
-  if (!focused) throw new Error('대화를 열었지만 화면 앞으로 가져오지 못했습니다. 봇의 탭에서 확인하세요.')
+  if (!focused) throw new Error(tr`대화를 열었지만 화면 앞으로 가져오지 못했습니다. 봇의 탭에서 확인하세요.`)
 }
 
 /**
@@ -738,13 +739,13 @@ export function createBoardReader(
 
     /** registered는 그 컴퓨터에 등록된 프로젝트 이름. 읽지 못했으면 null */
     function labelsOf(item: Item, computer: string | null, registered: Set<string> | null): Labels {
-      const name = item.assignee?.kind === 'owner' ? '사용자' : item.assignee?.name
+      const name = item.assignee?.kind === 'owner' ? tr`사용자` : item.assignee?.name
       const botId = item.assignee?.kind === 'bot' ? item.assignee.botId : item.owner.botId
       const written = writtenProjects(item.description)
       const worked = dispatches(item).flatMap((ref) => projectOf.get(ref) ?? [])
       const projects = written.length ? written : [...new Set(worked)]
       return {
-        bot: botLabel(name ?? item.owner.name ?? '봇', computer),
+        bot: botLabel(name ?? item.owner.name ?? tr`봇`, computer),
         // 0.9.2 다른 컴퓨터의 봇도 id를 넘겨 그 컴퓨터가 남긴 그림을 찾는다(그림을 찾는 데만 씀)
         botId: (item.assignee?.kind !== 'owner' && botId) || null,
         projects,
@@ -802,7 +803,7 @@ export function createBoardReader(
             id: `worker:${run.id}`,
             title: run.title,
             labels: {
-              bot: botLabel(bot?.name ?? '봇 모름', computer),
+              bot: botLabel(bot?.name ?? tr`봇 모름`, computer),
               botId: bot?.id ?? null,
               projects: project ? [project] : [],
               listed: project && repos.some(({ displayName }) => displayName === project) ? [project] : []
@@ -815,7 +816,7 @@ export function createBoardReader(
               state: (run.sessionId && states.get(run.sessionId)) || null,
               chatBusy: chatId !== null && states.get(chatId) === 'working'
             },
-            replyBlocked: bot ? null : '이 워커를 맡긴 봇을 Orca가 알려 주지 않아 여기서 답글을 보내거나 종료할 수 없습니다'
+            replyBlocked: bot ? null : tr`이 워커를 맡긴 봇을 Orca가 알려 주지 않아 여기서 답글을 보내거나 종료할 수 없습니다`
           }
           return { card, from: bot && chatId ? { botId: bot.id, chatId } : null }
         })
@@ -960,7 +961,7 @@ export function createBoardReader(
       })
     )
     for (const { computer, found, complete, cards } of seen) {
-      if (!cards) workersUnread.push(computer ?? '이 컴퓨터')
+      if (!cards) workersUnread.push(computer ?? tr`이 컴퓨터`)
       // 워커 카드가 있는 대화는 같은 일을 대화 작업으로 한 번 더 세지 않는다. 대화도 일하는 중이면 워커 카드에 적는다
       const shownChats = new Set<string>()
       for (const { card, from } of cards ?? []) {
@@ -973,7 +974,7 @@ export function createBoardReader(
         replyable.set(card.id, { number: null, ...from, computer, on, chatWork: true, worker: { id: card.worker!.id, title: card.title } })
       }
       if (!complete && !(computer && offline.has(computer))) {
-        chatsUnread.push(computer ?? '이 컴퓨터')
+        chatsUnread.push(computer ?? tr`이 컴퓨터`)
       }
       for (const { bot, chat, working, agent } of found) {
         // 항목으로 보이는 일을 대화로 한 번 더 세지 않는다.
@@ -1011,7 +1012,7 @@ export function createBoardReader(
         // 일부는 이번에 읽었을 수 있다. 새로 읽은 것이 먼저다.
         if (task.closedAt >= since && !open.has(task.id) && !done.has(task.id)) {
           // 끊긴 컴퓨터에는 보낼 수 없어 글 칸을 열지 않는다
-          done.set(task.id, { ...task, replyBlocked: `${computer}의 Orca에서 답하세요` })
+          done.set(task.id, { ...task, replyBlocked: tr`${computer}의 Orca에서 답하세요` })
           known.away.set(task.id, computer)
         }
       }
@@ -1041,12 +1042,12 @@ type Host = { call(method: string, params: Record<string, unknown>): Promise<unk
  */
 export async function openWorker(host: Host, opening: Opening, task: unknown, worker: unknown): Promise<void> {
   const target = typeof task === 'string' && typeof worker === 'string' ? opening.get(openingKey(task, worker)) : undefined
-  if (!target) throw new Error('이 컴퓨터에서 열 수 있는 워커가 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+  if (!target) throw new Error(tr`이 컴퓨터에서 열 수 있는 워커가 아닙니다. 새로고침한 뒤 다시 눌러 주세요.`)
   if (target.terminal) {
     const shown = (await host.call('terminal.focus', { terminalId: target.terminal }).catch(() => null)) as { focused?: boolean } | null
     if (shown?.focused) return
     // 터미널을 찾지 못했으면 작업 공간이라도 연다.
   }
-  if (!target.workspace) throw new Error('워커의 터미널을 앞으로 가져오지 못했습니다.')
+  if (!target.workspace) throw new Error(tr`워커의 터미널을 앞으로 가져오지 못했습니다.`)
   await host.call('workspace.open', { workspaceId: target.workspace })
 }

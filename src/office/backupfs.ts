@@ -7,6 +7,7 @@ import { BACKUP_PREFIX, FORMAT, FORMAT_VERSION, isSecretFile, OLD_BACKUP_PREFIX,
 import { createFile, replaceFile } from './safewrite'
 import { cleanText } from './secrets'
 import { makeZip, unzip, zipEntries, zipRead, type ZipSource } from './zip'
+import { tr } from '../../panel/i18n.js'
 
 export type Entry = { name: string; kind: 'file' | 'dir' | 'link' }
 
@@ -79,11 +80,11 @@ async function walk(fs: Fs, dir: string, rel: string, out: { rel: string; path: 
     const r = rel ? `${rel}/${e.name}` : e.name
     if (e.name === '.DS_Store' || e.name === 'Thumbs.db') continue
     if (e.kind === 'link') {
-      skipped.push(`${r} (심볼릭 링크)`)
+      skipped.push(tr`${r} (심볼릭 링크)`)
       continue
     }
     if (isSecretFile(e.name)) {
-      skipped.push(`${r} (이름이 키·로그인 파일 같음)`)
+      skipped.push(tr`${r} (이름이 키·로그인 파일 같음)`)
       continue
     }
     if (e.kind === 'dir') await walk(fs, path, r, out, skipped)
@@ -101,7 +102,7 @@ export async function collectBot(fs: Fs, home: string, raw = false): Promise<Col
   const skipped: string[] = []
   const links = new Set((await fs.list(home)).filter((e) => e.kind === 'link').map((e) => e.name))
   for (const name of ['SOUL.md', 'MEMORY.md', 'avatar.png', 'memory', 'skills']) {
-    if (links.has(name)) skipped.push(`${name} (심볼릭 링크)`)
+    if (links.has(name)) skipped.push(tr`${name} (심볼릭 링크)`)
     else if (name.includes('.')) picked.push({ rel: name, path: join(home, name) })
   }
   const notes: { rel: string; path: string }[] = []
@@ -115,14 +116,14 @@ export async function collectBot(fs: Fs, home: string, raw = false): Promise<Col
     const data = await fs.read(path)
     if (!data) continue
     if (data.length > MAX_FILE) {
-      skipped.push(`${rel} (${Math.round(data.length / 1024 / 1024)}MB, 너무 큼)`)
+      skipped.push(tr`${rel} (${Math.round(data.length / 1024 / 1024)}MB, 너무 큼)`)
       continue
     }
     if (rel.startsWith('skills/') && (await fs.executable(path))) executable.push(rel)
     const text = raw || rel === 'avatar.png' ? null : utf8Text(data)
     if (text === null) {
       if (raw || rel === 'avatar.png' || !hasForeignSecret(data)) files.set(rel, data)
-      else skipped.push(`${rel} (비밀값처럼 보이는 줄이 있으나 UTF-8이 아니라 뺄 수 없음)`)
+      else skipped.push(tr`${rel} (비밀값처럼 보이는 줄이 있으나 UTF-8이 아니라 뺄 수 없음)`)
       continue
     }
     const clean = cleanText(text, breaksWithoutLines(rel))
@@ -174,9 +175,9 @@ export async function writeBundle(fs: Fs, parent: string, bundle: Bundle): Promi
       if (!String(error).includes('EEXIST')) throw error
     }
   }
-  if (!dir) throw new Error('백업 폴더 이름을 정하지 못했습니다.')
+  if (!dir) throw new Error(tr`백업 폴더 이름을 정하지 못했습니다.`)
   for (const [rel, data] of bundle.files) {
-    if (rel.split('/').some((p) => p === '..' || p === '')) throw new Error(`잘못된 파일 경로: ${rel}`)
+    if (rel.split('/').some((p) => p === '..' || p === '')) throw new Error(tr`잘못된 파일 경로: ${rel}`)
     await fs.write(join(dir, ...rel.split('/')), data)
   }
   await fs.write(join(dir, 'manifest.json'), manifestBytes(bundle))
@@ -190,7 +191,7 @@ const manifestBytes = (bundle: Bundle) => toBytes(JSON.stringify(bundle.manifest
  * 같은 이름이 있으면 -2, -3…을 붙이고 덮어쓰지 않음. 만든 파일 경로를 돌려줌
  */
 export async function writeZip(fs: Fs, parent: string, bundle: Bundle): Promise<string> {
-  for (const rel of bundle.files.keys()) if (rel.split('/').some((p) => p === '..' || p === '')) throw new Error(`잘못된 파일 경로: ${rel}`)
+  for (const rel of bundle.files.keys()) if (rel.split('/').some((p) => p === '..' || p === '')) throw new Error(tr`잘못된 파일 경로: ${rel}`)
   const data = makeZip([['manifest.json', manifestBytes(bundle)], ...bundle.files], bundle.manifest.createdAtMs, new Set(bundle.manifest.executable))
   for (let n = 1; n < 100; n++) {
     const candidate = join(parent, `${n === 1 ? bundle.folder : `${bundle.folder}-${n}`}.zip`)
@@ -201,14 +202,14 @@ export async function writeZip(fs: Fs, parent: string, bundle: Bundle): Promise<
       if (!String(error).includes('EEXIST')) throw error
     }
   }
-  throw new Error('백업 파일 이름을 정하지 못했습니다.')
+  throw new Error(tr`백업 파일 이름을 정하지 못했습니다.`)
 }
 
 function parseJson(data: Uint8Array, name: string): unknown {
   try {
     return JSON.parse(toText(data))
   } catch {
-    throw new Error(`백업의 ${name}이 깨져 읽지 못했습니다. 다른 백업을 골라 주세요.`)
+    throw new Error(tr`백업의 ${name}이 깨져 읽지 못했습니다. 다른 백업을 골라 주세요.`)
   }
 }
 
@@ -229,7 +230,7 @@ async function listAll(fs: Fs, dir: string, rel: string, out: string[]): Promise
 
 async function zipSource(fs: Fs, path: string): Promise<Source> {
   const data = await fs.read(path)
-  if (!data) throw new Error(`백업 zip 파일이 없습니다: ${path}`)
+  if (!data) throw new Error(tr`백업 zip 파일이 없습니다: ${path}`)
   const files = await unzip(data)
   return { read: async (rel) => files.get(rel) ?? null, all: async () => [...files.keys()] }
 }
@@ -252,25 +253,25 @@ function folderSource(fs: Fs, dir: string): Source {
 export async function readBundle(fs: Fs, dir: string): Promise<ReadBundle> {
   const src = isZipPath(dir) ? await zipSource(fs, dir) : folderSource(fs, dir)
   const raw = await src.read('manifest.json')
-  if (!raw) throw new Error('manifest.json이 없습니다. OrcaBoard 백업(zip 파일이나 옛 백업 폴더)을 골라 주세요.')
+  if (!raw) throw new Error(tr`manifest.json이 없습니다. OrcaBoard 백업(zip 파일이나 옛 백업 폴더)을 골라 주세요.`)
   const manifest = parseJson(raw, 'manifest.json') as Manifest | null
-  if (manifest?.format !== FORMAT || !manifest.files || typeof manifest.files !== 'object') throw new Error('OrcaBoard 백업이 아닙니다(manifest.json 형식이 다름).')
+  if (manifest?.format !== FORMAT || !manifest.files || typeof manifest.files !== 'object') throw new Error(tr`OrcaBoard 백업이 아닙니다(manifest.json 형식이 다름).`)
   const files = new Map<string, Uint8Array>()
   const problems: string[] = []
   for (const [rel, hash] of Object.entries(manifest.files)) {
     if (rel.split('/').some((p) => p === '..' || p === '')) {
-      problems.push(`잘못된 경로: ${rel}`)
+      problems.push(tr`잘못된 경로: ${rel}`)
       continue
     }
     const data = await src.read(rel)
-    if (!data) problems.push(`없음: ${rel}`)
-    else if (hashBytes(data) !== hash) problems.push(`해시 다름: ${rel}`)
+    if (!data) problems.push(tr`없음: ${rel}`)
+    else if (hashBytes(data) !== hash) problems.push(tr`해시 다름: ${rel}`)
     else files.set(rel, data)
   }
   const all = await src.all()
   const extra = all.filter((rel) => rel !== 'manifest.json' && !(rel in manifest.files) && !rel.endsWith('.DS_Store'))
   const officeBytes = files.get('office.json')
-  if (!officeBytes) throw new Error(`office.json을 읽지 못했습니다. ${problems.join(', ')}`)
+  if (!officeBytes) throw new Error(tr`office.json을 읽지 못했습니다. ${problems.join(', ')}`)
   const office = parseJson(officeBytes, 'office.json') as Office
   return { folder: dir, dir, manifest, office, files, problems, extra }
 }
@@ -322,27 +323,27 @@ export function allowedBotFile(rel: string): boolean {
 export async function botFileRefusal(fs: Fs, path: string, botsDir: string, botIds: Set<string>): Promise<string | null> {
   const p = slash(path)
   const base = slash(botsDir) + '/'
-  if (!p.startsWith(base)) return '봇 홈 안의 파일만 쓸 수 있습니다.'
+  if (!p.startsWith(base)) return tr`봇 홈 안의 파일만 쓸 수 있습니다.`
   const [folder, ...rest] = p.slice(base.length).split('/')
   const rel = rest.join('/')
-  if (!folder || folder === '.' || folder === '..' || !allowedBotFile(rel)) return `복원이 쓰지 않는 파일입니다: ${rel || folder}`
+  if (!folder || folder === '.' || folder === '..' || !allowedBotFile(rel)) return tr`복원이 쓰지 않는 파일입니다: ${rel || folder}`
   const home = join(botsDir, folder)
   try {
     const json = JSON.parse(toText((await fs.read(join(home, 'bot.json'))) ?? toBytes('{}'))) as { id?: string }
-    if (!json.id || !botIds.has(json.id)) return 'Orca 봇 목록에 없는 봇 폴더입니다.'
+    if (!json.id || !botIds.has(json.id)) return tr`Orca 봇 목록에 없는 봇 폴더입니다.`
     const realBots = await fs.real(botsDir)
     const realHome = await fs.real(home)
-    if (!realBots || !realHome || slash(realHome) !== slash(join(realBots, folder))) return '심볼릭 링크로 연결된 봇 폴더에는 쓰지 않습니다.'
+    if (!realBots || !realHome || slash(realHome) !== slash(join(realBots, folder))) return tr`심볼릭 링크로 연결된 봇 폴더에는 쓰지 않습니다.`
     // 이미 있는 상위 폴더·파일의 실제 경로가 봇 홈 안에 있어야 함
     let cur = home
     for (const part of rel.split('/')) {
       cur = join(cur, part)
       const real = await fs.real(cur)
       if (real === null) break
-      if (slash(real) !== slash(join(realHome, slash(cur).slice(slash(home).length + 1)))) return '심볼릭 링크로 연결된 경로에는 쓰지 않습니다.'
+      if (slash(real) !== slash(join(realHome, slash(cur).slice(slash(home).length + 1)))) return tr`심볼릭 링크로 연결된 경로에는 쓰지 않습니다.`
     }
   } catch (error) {
-    return `봇 폴더를 확인하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`
+    return tr`봇 폴더를 확인하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`
   }
   return null
 }

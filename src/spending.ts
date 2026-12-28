@@ -2,6 +2,7 @@
 // 기록에서 꺼내는 것은 사용량 숫자, 모델 이름, 연결에 필요한 id뿐이다. 대화 본문은 남기거나 보내지 않는다.
 import type { WorkerRun } from './detail'
 import type { ModelUsage, Tokens, Spending } from './protocol'
+import { tr } from '../panel/i18n.js'
 
 export type Files = {
   list(dir: string): Promise<{ name: string; folder: boolean }[]>
@@ -161,11 +162,11 @@ export async function countSpending(
   const wanted = new Map<string, WorkerRun>()
   for (const worker of workers) {
     const reason = !worker.here
-      ? '다른 컴퓨터의 워커'
+      ? tr`다른 컴퓨터의 워커`
       : worker.startedAt === null
-        ? '워커 기록을 읽지 못함'
+        ? tr`워커 기록을 읽지 못함`
         : worker.agent !== 'claude'
-          ? '요금을 계산하지 않는 AI의 워커'
+          ? tr`요금을 계산하지 않는 AI의 워커`
           : null
     if (reason) missing.push({ title: worker.title, reason })
     else wanted.set(worker.id, worker)
@@ -242,7 +243,7 @@ export async function countSpending(
     }
   }
   for (const [id, { title }] of wanted) {
-    if (!matched.has(id)) missing.push({ title, reason: '대화 기록을 찾지 못함' })
+    if (!matched.has(id)) missing.push({ title, reason: tr`대화 기록을 찾지 못함` })
   }
 
   const models = new Map<string, ModelUsage>()

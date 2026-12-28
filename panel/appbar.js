@@ -1,5 +1,6 @@
 // @ts-check
 import { failText, holdFocus, limited } from './screen.js'
+import { tr } from './i18n.js'
 // 오른쪽 위 이름·버전과 자동 업데이트 상태(0.9.0). 작업 현황 패널(사무실 관리 탭 포함)과 대시보드가 함께 쓴다.
 // 0.9.2: 상태 옆 「업데이트 확인」 단추. 누르면 새 버전을 묻고, 있으면 다시 묻지 않고 바로 설치한다(이 컴퓨터의 플러그인만).
 // 상태를 누르면 설명만 펼치고 닫는다.
@@ -36,9 +37,9 @@ const BUSY = ['checking', 'waiting', 'installing']
  * @returns {{ text: string, disabled: boolean }}
  */
 export function checkButton(info, checking) {
-  if (BUSY.includes(info.status) && info.status !== 'checking') return { text: '업데이트 확인', disabled: true }
-  if (checking || info.status === 'checking') return { text: '확인 중', disabled: true }
-  return { text: '업데이트 확인', disabled: false }
+  if (BUSY.includes(info.status) && info.status !== 'checking') return { text: tr`업데이트 확인`, disabled: true }
+  if (checking || info.status === 'checking') return { text: tr`확인 중`, disabled: true }
+  return { text: tr`업데이트 확인`, disabled: false }
 }
 
 /**
@@ -73,7 +74,7 @@ export function drawAppBar(box, info, on) {
   const look = checkButton(info, on.checking)
   const check = /** @type {HTMLButtonElement} */ (make('button', 'app-check', look.text))
   check.type = 'button'
-  check.title = '새 버전을 확인하고, 있으면 바로 설치합니다(이 컴퓨터의 플러그인만)'
+  check.title = tr`새 버전을 확인하고, 있으면 바로 설치합니다(이 컴퓨터의 플러그인만)`
   // disabled는 키보드 초점을 잃게 하므로 aria-disabled로 막는다
   if (look.disabled) check.setAttribute('aria-disabled', 'true')
   check.addEventListener('click', () => {
@@ -88,7 +89,7 @@ export function drawAppBar(box, info, on) {
     detail.setAttribute('role', 'status')
     detail.append(make('p', '', info.detail))
     if (info.guide) {
-      detail.append(make('p', '', 'GitHub 설치로 바꾸는 명령(터미널). 승인은 Orca가 보여 주는 권한 목록을 보고 직접 합니다. 자료 폴더와 설정은 새 설치가 처음 켜질 때 이어받습니다.'))
+      detail.append(make('p', '', tr`GitHub 설치로 바꾸는 명령(터미널). 승인은 Orca가 보여 주는 권한 목록을 보고 직접 합니다. 자료 폴더와 설정은 새 설치가 처음 켜질 때 이어받습니다.`))
       const list = make('ol', '', '')
       for (const line of info.guide) {
         const item = make('li', '', '')
@@ -97,7 +98,7 @@ export function drawAppBar(box, info, on) {
       }
       detail.append(list)
     }
-    const close = /** @type {HTMLButtonElement} */ (make('button', 'app-close', '닫기'))
+    const close = /** @type {HTMLButtonElement} */ (make('button', 'app-close', tr`닫기`))
     close.type = 'button'
     close.addEventListener('click', on.onClose)
     detail.append(close)
@@ -142,14 +143,14 @@ export function startAppBar(box, ask) {
       // 지금 보이는 값은 그대로 둔다
       // 설치가 길어져 요청이 먼저 끊긴 것이면 진행 상태가 update로 계속 온다
       const long = /** @type {{ code?: string }} */ (error)?.code === 'timeout' && info && BUSY.includes(info.status)
-      problem = long ? '' : failText('업데이트를 확인하지 못했습니다.', error)
+      problem = long ? '' : failText(tr`업데이트를 확인하지 못했습니다.`, error)
     }
     checking = false
     draw()
   }
   limited(ask('app.info'))
     .then((value) => (info = value))
-    .catch((error) => (problem = failText('이름과 버전을 읽지 못했습니다.', error)))
+    .catch((error) => (problem = failText(tr`이름과 버전을 읽지 못했습니다.`, error)))
     .finally(draw)
   return {
     /** worker가 상태가 바뀌었다고 알림 @param {AppInfo} value */

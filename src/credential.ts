@@ -3,6 +3,8 @@
 // Orca 1.4.317부터 worker가 Bun으로 돈다. 그 전처럼 Electron의 Node로 돌면 이 함수가 없어 모든 호출이 실패하고,
 // 부른 쪽(feedback.ts)은 켜 둔 동안만 기억한다. 파일에는 쓰지 않는다
 
+import { tr } from '../panel/i18n.js'
+
 export type SecretStore = {
   /** 없으면 null. 저장소를 쓸 수 없거나 접근을 거부하면 던진다 */
   load(): Promise<string | null>
@@ -24,7 +26,7 @@ export function createSecretStore(name: string): SecretStore {
   const item = { service: SERVICE, name }
   const secrets = () => {
     const found = (globalThis as { Bun?: { secrets?: BunSecrets } }).Bun?.secrets
-    if (!found) throw new Error('자격 증명 저장소를 쓸 수 없습니다.')
+    if (!found) throw new Error(tr`자격 증명 저장소를 쓸 수 없습니다.`)
     return found
   }
   return {

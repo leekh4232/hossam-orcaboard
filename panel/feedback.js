@@ -2,6 +2,7 @@
 // 맨 위 「불편한 점 보내기」 단추와 입력창. 로그인과 보내기는 worker(src/feedback.ts)가 하고 여기서는 상태를 그리기만 한다.
 import { accountText, statusParts, whereText } from './feedback-text.js'
 import { limited, UNSURE } from './screen.js'
+import { tr } from './i18n.js'
 /** @typedef {import('../src/feedback').FeedbackState} FeedbackState */
 
 const SAVE_MS = 400
@@ -9,7 +10,7 @@ const SAVE_MS = 400
 /** @template {HTMLElement} T @param {string} name @param {new () => T} type @returns {T} */
 function get(name, type) {
   const node = document.getElementById(name)
-  if (!(node instanceof type)) throw new Error(`#${name}가 없음`)
+  if (!(node instanceof type)) throw new Error(tr`#${name}가 없음`)
   return node
 }
 const openButton = get('feedback-open', HTMLButtonElement)
@@ -57,10 +58,10 @@ function draw() {
     })
   )
   who.textContent = accountText(state)
-  who.title = state.saved ? '' : '이 컴퓨터의 자격 증명 저장소를 쓸 수 없어 로그인 정보를 저장하지 않았습니다.'
+  who.title = state.saved ? '' : tr`이 컴퓨터의 자격 증명 저장소를 쓸 수 없어 로그인 정보를 저장하지 않았습니다.`
   signOutButton.hidden = !state.signedIn
   signOutButton.disabled = busy()
-  closeButton.textContent = phase === 'checking' || phase === 'login' ? '취소' : '닫기'
+  closeButton.textContent = phase === 'checking' || phase === 'login' ? tr`취소` : tr`닫기`
   // 보내기 시작한 뒤에는 취소하거나 닫을 수 없다
   closeButton.disabled = phase === 'posting'
   drawSend()

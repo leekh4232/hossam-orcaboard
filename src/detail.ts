@@ -2,6 +2,7 @@
 import type { RunOrca } from './cli'
 import type { Entry, Issue, OpenTask, Outcome, TaskDetail } from './protocol'
 import { firstLine, lastSteps, minutesIn, parseSteps, stepSpans, stepTimes, WORKING, type ItemEvent } from './steps'
+import { tr, words } from '../panel/i18n.js'
 
 /** 워커에게 맡긴 일 하나. 같은 워커에게 이어서 맡긴 일은 따로 센다 */
 export type WorkerRun = {
@@ -32,21 +33,21 @@ export type DispatchLink = { kind: string; ref: string; latest?: string | null; 
 export type Owners = Map<string, Set<string>>
 
 const MINUTE = 60_000
-const STATUS: Record<string, string> = {
+const STATUS: Record<string, string> = words({
   planned: '시작 전',
   in_progress: '진행 중',
   waiting: '기다리는 중',
   needs_you: '답을 기다림',
   done: '끝남',
   canceled: '취소'
-}
+}, '상태')
 
 type Ask = { context?: string; questions?: { prompt?: string }[] }
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
 
 /** 한 줄이면 제목만, 더 있으면 전문도 함께 */
 function folded(full: string): { title: string; text: string | null } {
-  const title = firstLine(full) || '내용 없음'
+  const title = firstLine(full) || tr`내용 없음`
   return { title, text: full.trim() === title ? null : full.trim() || null }
 }
 
@@ -126,7 +127,7 @@ export function buildDetail(
         minutes: minutesIn(events, ['needs_you'], at, reply?.at ?? next?.at ?? now)
       })
     } else if (kind === 'commented') {
-      const by = actor?.kind === 'owner' ? '사용자' : '봇'
+      const by = actor?.kind === 'owner' ? tr`사용자` : tr`봇`
       const answer = data.answers ? 'answer' : 'comment'
       timeline.push({ kind: answer, at, ...folded(text(data.text)), by })
     } else if (kind === 'status') {
@@ -303,7 +304,7 @@ export function createWorkerReader(runOrca: RunOrca) {
       const endedAt = utc(dispatch?.completedAt ?? null)
       return {
         id,
-        title: task?.task_title || link.title || '제목을 모르는 일',
+        title: task?.task_title || link.title || tr`제목을 모르는 일`,
         model: worker?.startOptions?.runtime?.model ?? null,
         agent: worker?.startOptions?.launch?.effective?.agent ?? null,
         sessionId: /^structured:(.+)$/.exec(dispatch?.processIncarnation ?? '')?.[1] ?? null,

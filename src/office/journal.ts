@@ -2,6 +2,7 @@
 // 0.9.2 변경 기록 탭과 되돌리기를 없앰. 결과는 화면의 결과 줄에만 쓰고 저장하지 않는다(이미 저장된 기록 파일은 그대로 둠).
 import type { Run } from './cli'
 import type { JournalAction, JournalEntry } from './protocol'
+import { tr } from '../../panel/i18n.js'
 
 export type Target = JournalEntry['target'] & { hidden: boolean }
 
@@ -54,15 +55,15 @@ export async function perform(
     if (action === 'hide' || action === 'unhide') {
       await run(['repo', action, '--repo', `id:${target.repoId}`])
       entry.after = { hidden: action === 'hide', registered: true }
-      entry.message = action === 'hide' ? '숨겼습니다.' : '다시 보이게 했습니다.'
+      entry.message = action === 'hide' ? tr`숨겼습니다.` : tr`다시 보이게 했습니다.`
     } else if (action === 'unregister') {
       const { setups } = (await run(['project', 'setups'])) as { setups: Setup[] }
       const setup = setups.find((s) => s.repoId === target.repoId && (s.hostId ?? 'local') === 'local')
-      if (!setup) throw new Error('이 프로젝트의 등록 정보(setup)를 찾지 못했습니다.')
+      if (!setup) throw new Error(tr`이 프로젝트의 등록 정보(setup)를 찾지 못했습니다.`)
       // 열린 터미널이 없을 때만 여기 온다(보호 규칙). 저장된 워크스페이스 정보 때문에 --force가 필요함(0단계 확인)
       await run(['project', 'setup-delete', '--setup', setup.id, '--force'], { purpose: 'unregister', verified: options.verified })
       entry.after = { hidden: false, registered: false }
-      entry.message = '등록을 해제했습니다. 파일은 그대로입니다.'
+      entry.message = tr`등록을 해제했습니다. 파일은 그대로입니다.`
     }
     entry.ok = true
   } catch (error) {

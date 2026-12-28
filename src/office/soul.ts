@@ -7,6 +7,7 @@ import type { DiffLine, GuideRole, SoulRole } from './protocol'
 import type { GuideSection } from './profile'
 import { utf8Text } from './backupfs'
 import { replaceFile } from './safewrite'
+import { say, tr } from '../../panel/i18n.js'
 
 /** 구간 표시(0.8.9~). 쓸 때는 늘 이것 */
 export const START = '<!-- 사무실 지침 시작 -->'
@@ -36,14 +37,14 @@ export const refreshNotice = (text: string): string =>
  */
 export function renameMarkers(text: string): { next: string } | { skip: string } {
   const oldCount = count(text, OLD_START) + count(text, OLD_END)
-  if (oldCount === 0) return { skip: '옛 표시가 없습니다.' }
+  if (oldCount === 0) return { skip: tr`옛 표시가 없습니다.` }
   let found: SoulBlock
   try {
     found = findBlock(text)
   } catch (error) {
     return { skip: error instanceof Error ? error.message : String(error) }
   }
-  if (!found) return { skip: '옛 표시가 없습니다.' }
+  if (!found) return { skip: tr`옛 표시가 없습니다.` }
   return { next: text.split(OLD_START).join(START).split(OLD_END).join(END) }
 }
 
@@ -55,12 +56,12 @@ export function findBlock(text: string): SoulBlock {
   const starts = STARTS.reduce((n, m) => n + count(text, m), 0)
   const ends = ENDS.reduce((n, m) => n + count(text, m), 0)
   if (starts === 0 && ends === 0) return null
-  if (starts !== 1 || ends !== 1) throw new Error(`봇 지침 구간 표시가 깨졌습니다(시작 ${starts}개, 끝 ${ends}개). SOUL.md에서 직접 정리해 주세요.`)
+  if (starts !== 1 || ends !== 1) throw new Error(tr`봇 지침 구간 표시가 깨졌습니다(시작 ${starts}개, 끝 ${ends}개). SOUL.md에서 직접 정리해 주세요.`)
   const startMark = STARTS.find((m) => text.includes(m))!
   const endMark = ENDS.find((m) => text.includes(m))!
   const start = text.indexOf(startMark)
   const endAt = text.indexOf(endMark)
-  if (endAt < start) throw new Error('봇 지침 구간의 끝 표시가 시작 표시보다 앞에 있습니다. SOUL.md에서 직접 정리해 주세요.')
+  if (endAt < start) throw new Error(tr`봇 지침 구간의 끝 표시가 시작 표시보다 앞에 있습니다. SOUL.md에서 직접 정리해 주세요.`)
   return { start, end: endAt + endMark.length }
 }
 
@@ -166,19 +167,19 @@ export async function soulRefusal(path: string, botsDir: string, botIds: Set<str
   const slash = (p: string) => p.replace(/\\/g, '/')
   const prefix = slash(botsDir).replace(/\/+$/, '') + '/'
   const target = slash(path)
-  if (!target.startsWith(prefix) || !target.endsWith('/SOUL.md')) return '봇 홈의 SOUL.md만 쓸 수 있습니다.'
+  if (!target.startsWith(prefix) || !target.endsWith('/SOUL.md')) return tr`봇 홈의 SOUL.md만 쓸 수 있습니다.`
   const folder = target.slice(prefix.length, -'/SOUL.md'.length)
-  if (!folder || folder.includes('/') || folder.includes('\\') || folder === '.' || folder === '..') return '봇 홈의 SOUL.md만 쓸 수 있습니다.'
+  if (!folder || folder.includes('/') || folder.includes('\\') || folder === '.' || folder === '..') return tr`봇 홈의 SOUL.md만 쓸 수 있습니다.`
   try {
     const realDir = await realpath(prefix + folder)
     const realBots = await realpath(botsDir)
-    if (realDir !== join(realBots, folder)) return '심볼릭 링크로 연결된 봇 폴더에는 쓰지 않습니다.'
+    if (realDir !== join(realBots, folder)) return tr`심볼릭 링크로 연결된 봇 폴더에는 쓰지 않습니다.`
     const real = await realpath(path).catch(() => path)
-    if (real !== join(realBots, folder, 'SOUL.md')) return '심볼릭 링크로 연결된 SOUL.md에는 쓰지 않습니다.'
+    if (real !== join(realBots, folder, 'SOUL.md')) return tr`심볼릭 링크로 연결된 SOUL.md에는 쓰지 않습니다.`
     const json = JSON.parse(await readFile(join(prefix + folder, 'bot.json'), 'utf8')) as { id?: string }
-    if (!json.id || !botIds.has(json.id)) return 'Orca 봇 목록에 없는 봇 폴더입니다.'
+    if (!json.id || !botIds.has(json.id)) return tr`Orca 봇 목록에 없는 봇 폴더입니다.`
   } catch (error) {
-    return `봇 폴더를 확인하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`
+    return tr`봇 폴더를 확인하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`
   }
   return null
 }
@@ -191,10 +192,10 @@ export async function readSoul(path: string): Promise<string> {
   } catch (error) {
     const { code } = error as { code?: string }
     if (code === 'ENOENT') return ''
-    throw new Error(`SOUL.md를 읽지 못했습니다(${code ?? '까닭 모름'}). 파일 권한이나 다른 앱이 열고 있는지 봐 주세요.`)
+    throw new Error(tr`SOUL.md를 읽지 못했습니다(${code ?? tr`까닭 모름`}). 파일 권한이나 다른 앱이 열고 있는지 봐 주세요.`)
   }
   const text = utf8Text(data)
-  if (text === null) throw new Error('SOUL.md가 UTF-8 글이 아니라 읽지 않았습니다. 편집기에서 UTF-8로 다시 저장해 주세요.')
+  if (text === null) throw new Error(tr`SOUL.md가 UTF-8 글이 아니라 읽지 않았습니다. 편집기에서 UTF-8로 다시 저장해 주세요.`)
   return text
 }
 
@@ -278,7 +279,9 @@ const lines = (list: string[], n: GuideNumbers) =>
   list.filter((l) => n.workerLimit > 0 || !l.includes('{workerLimit}')).map((l) => fill(l, n))
 
 export function sections(n: GuideNumbers): Section[] {
-  const example = () => [...EXAMPLE_SECTIONS, ...GUIDE_EXTRAS.filter(({ id }) => n.extras?.includes(id)).map(({ section }) => section)]
+  // 예시 문안만 언어를 따른다. guides.json의 문안은 적힌 그대로 쓴다
+  const example = () =>
+    [...EXAMPLE_SECTIONS, ...GUIDE_EXTRAS.filter(({ id }) => n.extras?.includes(id)).map(({ section }) => section)].map(({ title, chief, member }) => ({ title: say(title), chief: chief.map((line) => say(line)), member: member.map((line) => say(line)) }))
   return (n.sections ?? example()).map((s) => ({ title: s.title, chief: lines(s.chief, n), member: lines(s.member, n) }))
 }
 
@@ -287,7 +290,7 @@ export const GUIDE_ROLES: readonly GuideRole[] = ['총괄 팀장', '팀원']
 
 /** 역할에 맞는 지침 본문(마크다운). 구간 표시는 붙이지 않음. 패널이 보낸 값이 옛 역할이면 거절 */
 export function guideText(role: GuideRole, n: GuideNumbers): string {
-  if (!GUIDE_ROLES.includes(role)) throw new Error(`「${role}」 지침은 새로 지정할 수 없습니다. 총괄 팀장 또는 팀원을 골라 주세요.`)
+  if (!GUIDE_ROLES.includes(role)) throw new Error(tr`「${say(role)}」 지침은 새로 지정할 수 없습니다. 총괄 팀장 또는 팀원을 골라 주세요.`)
   const pick = (s: Section) => (role === '총괄 팀장' ? s.chief : s.member)
   const parts = [`## 사무실 지침(${role})`]
   for (const s of sections(n)) {
@@ -365,10 +368,10 @@ export function reapplyBlock(text: string, n: GuideNumbers): { role: GuideRole; 
   } catch (error) {
     return { role: null, skip: error instanceof Error ? error.message : String(error) }
   }
-  if (!found) return { role: null, skip: '봇 지침 구간 표시가 없습니다.' }
+  if (!found) return { role: null, skip: tr`봇 지침 구간 표시가 없습니다.` }
   const role = guideRoleOf(text) as SoulRole | null
-  if (role === null) return { role, skip: '봇 지침 구간에 역할이 적혀 있지 않습니다.' }
-  if (role !== '총괄 팀장' && role !== '팀원') return { role, skip: `옛 역할(${role}) 구간이라 다시 적용하지 않습니다. 「봇 지침」 드롭다운에서 역할을 골라 저장해 주세요.` }
+  if (role === null) return { role, skip: tr`봇 지침 구간에 역할이 적혀 있지 않습니다.` }
+  if (role !== '총괄 팀장' && role !== '팀원') return { role, skip: tr`옛 역할(${say(role)}) 구간이라 다시 적용하지 않습니다. 「봇 지침」 드롭다운에서 역할을 골라 저장해 주세요.` }
   const { next, mode } = applyBlock(text, soulBlock(role, n))
   return { role, next: mode === 'same' ? null : next }
 }

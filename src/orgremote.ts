@@ -7,6 +7,7 @@
 import type { Outcome, SoulRole } from './office/protocol'
 import { hashText } from './office/soul'
 import { body, clip, CONTROL, HASH, ID, int, isObject, newestState, SELF, stateLines, text, time } from './remotereapply'
+import { locale, tr } from '../panel/i18n.js'
 
 export const ORG_STATE_TAG = 'orcaboard-org/1 '
 export const ORG_ASK_TAG = 'orcaboard-org-ask/1 '
@@ -45,13 +46,13 @@ const soulOk = (value: unknown): value is string => typeof value === 'string' &&
 
 /** 바꿀 값의 형식. 틀리면 까닭을 던진다. 명령과 다른 컴퓨터에서 온 값이 함께 쓴다 */
 export function orgSetOf(value: unknown): OrgSet {
-  if (!isObject(value)) throw new Error('바꿀 값을 알 수 없습니다.')
+  if (!isObject(value)) throw new Error(tr`바꿀 값을 알 수 없습니다.`)
   const { role = null, purpose = null, soul = null, model = null, effort = null } = value
-  if (role !== null && role !== '팀원' && role !== 'none') throw new Error('역할은 「팀원」이나 「없음」(지침 빼기)만 고를 수 있습니다. 총괄 팀장은 사용자가 그 컴퓨터의 조직 탭에서 정합니다.')
-  if (purpose !== null && (!text(purpose, PURPOSE_MAX) || /<!--|-->/.test(purpose) || /^\s*(#|$)/.test(purpose))) throw new Error(`하는 일은 제목 표시(#)나 주석이 없는 한 문단 ${PURPOSE_MAX}자까지입니다.`)
-  if (soul !== null && !soulOk(soul)) throw new Error(`SOUL.md 글은 제어 문자 없이 ${SOUL_MAX.toLocaleString('ko-KR')}자까지입니다.`)
-  if (!modelOk(model) || !modelOk(effort)) throw new Error('모델이나 강도의 형식이 올바르지 않습니다.')
-  if ([role, purpose, soul, model, effort].every((one) => one === null)) throw new Error('바꿀 값이 없습니다.')
+  if (role !== null && role !== '팀원' && role !== 'none') throw new Error(tr`역할은 「팀원」이나 「없음」(지침 빼기)만 고를 수 있습니다. 총괄 팀장은 사용자가 그 컴퓨터의 조직 탭에서 정합니다.`)
+  if (purpose !== null && (!text(purpose, PURPOSE_MAX) || /<!--|-->/.test(purpose) || /^\s*(#|$)/.test(purpose))) throw new Error(tr`하는 일은 제목 표시(#)나 주석이 없는 한 문단 ${PURPOSE_MAX}자까지입니다.`)
+  if (soul !== null && !soulOk(soul)) throw new Error(tr`SOUL.md 글은 제어 문자 없이 ${SOUL_MAX.toLocaleString(locale())}자까지입니다.`)
+  if (!modelOk(model) || !modelOk(effort)) throw new Error(tr`모델이나 강도의 형식이 올바르지 않습니다.`)
+  if ([role, purpose, soul, model, effort].every((one) => one === null)) throw new Error(tr`바꿀 값이 없습니다.`)
   return { role, purpose, soul, model, effort }
 }
 

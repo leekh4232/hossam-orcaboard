@@ -25,6 +25,7 @@ import { cleanJson, cleanText, HIDDEN_LINE, isSameButRemoved, keepSecrets, mayBe
 import { compactDiff, diffLines } from './soul'
 import { renameSelf, type BotChoice } from './pairing'
 import { join } from 'node:path'
+import { say, tr } from '../../panel/i18n.js'
 
 export type FileWrite = { rel: string; data: Uint8Array; beforeHash: string | null; executable?: boolean }
 
@@ -62,8 +63,8 @@ export type LocalState = {
   guidesPath: string
 }
 
-const show = (v: unknown) => (v === null || v === undefined || v === '' ? '없음' : String(v))
-const choice = (m: string | null, e: string | null) => `${m ?? '기본값'} / ${e ?? '기본값'}`
+const show = (v: unknown) => (v === null || v === undefined || v === '' ? tr`없음` : String(v))
+const choice = (m: string | null, e: string | null) => `${m ?? tr`기본값`} / ${e ?? tr`기본값`}`
 const hashOf = (data: Uint8Array | null) => (data ? hashBytes(data) : null)
 
 /** 백업을 만들 때 그 자리(파일 경로나 이름)에서 비밀값처럼 보여 뺀 수 */
@@ -73,9 +74,9 @@ const removedIn = (bundle: ReadBundle, label: string) => bundle.manifest.filtere
 function removedNote(removed: number, kept = 0): string {
   if (removed === 0) return ''
   return [
-    ` 백업을 만들 때 비밀값처럼 보이는 줄 ${removed}곳을 뺐습니다.`,
-    kept > 0 ? `이 컴퓨터에 있는 그런 줄 ${kept}개는 그대로 둡니다.` : '',
-    kept < removed ? '빠진 값은 적용한 뒤 직접 넣어야 합니다.' : ''
+    tr` 백업을 만들 때 비밀값처럼 보이는 줄 ${removed}곳을 뺐습니다.`,
+    kept > 0 ? tr`이 컴퓨터에 있는 그런 줄 ${kept}개는 그대로 둡니다.` : '',
+    kept < removed ? tr`빠진 값은 적용한 뒤 직접 넣어야 합니다.` : ''
   ].filter(Boolean).join(' ')
 }
 
@@ -110,11 +111,11 @@ function planSettings(incoming: BackupSettings, local: LocalState): Planned[] {
           key: 'setting:protectedPaths',
           group: '설정',
           name: label,
-          what: '보호 목록',
+          what: tr`보호 목록`,
           status: add.length > 0 ? 'changed' : 'same',
-          before: `${local.settings.protectedPaths.length}개`,
-          after: add.length > 0 ? `${next.length}개(더함: ${add.join(', ')})` : `${local.settings.protectedPaths.length}개`,
-          note: add.length > 0 ? '없는 경로만 더하고 지우지 않습니다.' : ''
+          before: tr`${local.settings.protectedPaths.length}개`,
+          after: add.length > 0 ? tr`${next.length}개(더함: ${add.join(', ')})` : tr`${local.settings.protectedPaths.length}개`,
+          note: add.length > 0 ? tr`없는 경로만 더하고 지우지 않습니다.` : ''
         }),
         action: add.length > 0 ? { type: 'setting', key, value: next.join('\n'), before: local.settings.protectedPaths.join('\n') } : null
       })
@@ -124,7 +125,7 @@ function planSettings(incoming: BackupSettings, local: LocalState): Planned[] {
     const after = incoming[key]
     const same = before === after
     out.push({
-      item: item({ key: `setting:${key}`, group: '설정', name: label, what: '설정', status: same ? 'same' : 'changed', before: show(before), after: show(after) }),
+      item: item({ key: `setting:${key}`, group: '설정', name: label, what: tr`설정`, status: same ? 'same' : 'changed', before: show(before), after: show(after) }),
       action: same ? null : { type: 'setting', key, value: after as SettingValue, before: before as SettingValue }
     })
   }
@@ -150,7 +151,7 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
   const prefix = `bots/${bot.folder}/`
   const key = (s: string) => `bot:${source}:${s}`
   if (pick.mode === 'skip') {
-    return [{ item: item({ key: key('skip'), group: '봇', name: source, what: '복구하지 않음', status: 'same', before: '', after: '그대로', note: '이 봇은 복구하지 않습니다.' }), action: null }]
+    return [{ item: item({ key: key('skip'), group: '봇', name: source, what: tr`복구하지 않음`, status: 'same', before: '', after: tr`그대로`, note: tr`이 봇은 복구하지 않습니다.` }), action: null }]
   }
   if (pick.mode === 'new') {
     const name = (pick.newName ?? '').trim()
@@ -160,11 +161,11 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
           key: key('new'),
           group: '봇',
           name: source,
-          what: '새 봇 만들기',
+          what: tr`새 봇 만들기`,
           status: 'manual',
-          before: '이 컴퓨터에 없음',
+          before: tr`이 컴퓨터에 없음`,
           after: `「${name}」(${bot.agent})`,
-          note: `플러그인은 봇을 만들 수 없습니다(Orca에서 사용자가 「Create bot」을 눌러야 만들어짐). Orca에서 「${name}」 봇을 ${bot.agent}로 만든 뒤 이 백업을 다시 열어 「${source}」을 덮어쓰기로, 대상을 「${name}」으로 고르면 설정·SOUL.md·기억·스킬이 이어집니다.`
+          note: tr`플러그인은 봇을 만들 수 없습니다(Orca에서 사용자가 「Create bot」을 눌러야 만들어짐). Orca에서 「${name}」 봇을 ${bot.agent}로 만든 뒤 이 백업을 다시 열어 「${source}」을 덮어쓰기로, 대상을 「${name}」으로 고르면 설정·SOUL.md·기억·스킬이 이어집니다.`
         }),
         action: null
       }
@@ -174,7 +175,7 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
   const mode = pick.mode
   const here = local.bots.find((b) => b.name === name)
   if (!here) {
-    return [{ item: item({ key: key('missing'), group: '봇', name: source, what: '대상 봇', status: 'manual', note: `대상 봇 「${name}」이 이 컴퓨터에 없습니다.` }), action: null }]
+    return [{ item: item({ key: key('missing'), group: '봇', name: source, what: tr`대상 봇`, status: 'manual', note: tr`대상 봇 「${name}」이 이 컴퓨터에 없습니다.` }), action: null }]
   }
   const label = source === name ? name : `${source} → ${name}`
   const rename = (text: string) => renameSelf(text, source, name)
@@ -186,11 +187,11 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
         key: key('agent'),
         group: '봇',
         name: label,
-        what: 'AI 종류',
+        what: tr`AI 종류`,
         status: 'manual',
         before: here.agent,
         after: bot.agent,
-        note: 'AI 종류를 바꾸는 명령이 없어 경고만 합니다. 모델·강도도 맞추지 않습니다.'
+        note: tr`AI 종류를 바꾸는 명령이 없어 경고만 합니다. 모델·강도도 맞추지 않습니다.`
       }),
       action: null
     })
@@ -204,18 +205,18 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
         key: key('model'),
         group: '봇',
         name: label,
-        what: '모델·강도',
+        what: tr`모델·강도`,
         status: keep ? 'same' : agentDiffers ? 'manual' : same ? 'same' : 'changed',
-        before: rec ? choice(rec.model, rec.effort) : '알 수 없음(이 플러그인의 기록 없음)',
-        after: keep ? '지금 값 유지(이어쓰기)' : choice(bot.model, bot.effort),
-        note: keep ? '' : agentDiffers ? 'AI 종류가 달라 맞추지 않습니다.' : rec ? '' : 'Orca에는 지금 값을 읽는 명령이 없어 「전」은 이 플러그인이 기록해 둔 값입니다.'
+        before: rec ? choice(rec.model, rec.effort) : tr`알 수 없음(이 플러그인의 기록 없음)`,
+        after: keep ? tr`지금 값 유지(이어쓰기)` : choice(bot.model, bot.effort),
+        note: keep ? '' : agentDiffers ? tr`AI 종류가 달라 맞추지 않습니다.` : rec ? '' : tr`Orca에는 지금 값을 읽는 명령이 없어 「전」은 이 플러그인이 기록해 둔 값입니다.`
       }),
       action: keep || agentDiffers || same ? null : { type: 'bot-model', bot: name, model: bot.model, effort: bot.effort }
     })
   }
   const home = local.botHomes.get(here.id) ?? null
   if (!home) {
-    out.push({ item: item({ key: key('home'), group: '봇', name: label, what: '봇 파일', status: 'manual', note: '봇 홈 폴더를 찾지 못해 파일을 맞추지 않습니다.' }), action: null })
+    out.push({ item: item({ key: key('home'), group: '봇', name: label, what: tr`봇 파일`, status: 'manual', note: tr`봇 홈 폴더를 찾지 못해 파일을 맞추지 않습니다.` }), action: null })
     return out
   }
   const incoming = (rel: string) => bundle.files.get(prefix + rel) ?? null
@@ -236,7 +237,7 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
     const same = nowText !== null && (normalizeEol(nowText) === normalizeEol(toText(data)) || (removed > 0 && isSameButRemoved(nowText, renamed.replace(/^\uFEFF/, ''), removed)))
     return { data, same, removed, note: removedNote(removed, kept) }
   }
-  const lineCount = (data: Uint8Array) => `${normalizeEol(toText(data)).split('\n').length}줄`
+  const lineCount = (data: Uint8Array) => tr`${normalizeEol(toText(data)).split('\n').length}줄`
 
   // SOUL.md: 덮어쓰기만 바꿈(이어쓰기는 지금 것 유지)
   if (incoming('SOUL.md')) {
@@ -250,10 +251,10 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
         name: label,
         what: 'SOUL.md',
         status: keep ? 'same' : now === null ? 'new' : 'changed',
-        before: now ? lineCount(now) : '없음',
-        after: mode === 'append' && now !== null ? '지금 것 유지(이어쓰기)' : lineCount(next.data),
+        before: now ? lineCount(now) : tr`없음`,
+        after: mode === 'append' && now !== null ? tr`지금 것 유지(이어쓰기)` : lineCount(next.data),
         diff: keep ? [] : textDiff(now ? toText(now) : '', toText(next.data)),
-        note: keep ? '' : `백업 내용으로 통째로 바꿉니다${source !== name ? `(글 안의 「${source}」은 「${name}」으로)` : ''}. 바꾸기 전 원본은 복구 지점에 남습니다.${next.note}`
+        note: keep ? '' : tr`백업 내용으로 통째로 바꿉니다${source !== name ? tr`(글 안의 「${source}」은 「${name}」으로)` : ''}. 바꾸기 전 원본은 복구 지점에 남습니다.${next.note}`
       }),
       action: keep ? null : { type: 'files', bot: name, home, files: [{ rel: 'SOUL.md', data: next.data, beforeHash: hashOf(now) }] }
     })
@@ -272,7 +273,7 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
     const nothing = add.length === 0 && remove.length === 0
     if (!now) {
       out.push({
-        item: item({ key: key('MEMORY.md'), group: '봇', name: label, what: 'MEMORY.md', status: 'new', before: '없음', after: lineCount(next.data), note: `새 파일로 더합니다.${next.note}` }),
+        item: item({ key: key('MEMORY.md'), group: '봇', name: label, what: 'MEMORY.md', status: 'new', before: tr`없음`, after: lineCount(next.data), note: tr`새 파일로 더합니다.${next.note}` }),
         action: { type: 'files', bot: name, home, files: [{ rel: 'MEMORY.md', data: next.data, beforeHash: null }] }
       })
     } else {
@@ -283,14 +284,14 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
           name: label,
           what: 'MEMORY.md',
           status: nothing ? 'same' : 'changed',
-          before: `${normalizeEol(nowText).split('\n').length}줄`,
-          after: nothing ? '바꿀 줄 없음' : [add.length ? `${add.length}줄 더함` : '', remove.length ? `${remove.length}줄 뺌` : ''].filter(Boolean).join(', '),
+          before: tr`${normalizeEol(nowText).split('\n').length}줄`,
+          after: nothing ? tr`바꿀 줄 없음` : [add.length ? tr`${add.length}줄 더함` : '', remove.length ? tr`${remove.length}줄 뺌` : ''].filter(Boolean).join(', '),
           diff: [...remove.map((text): DiffLine => ({ op: '-', text })), ...add.map((text): DiffLine => ({ op: '+', text }))],
           note: nothing
             ? ''
             : (mode === 'overwrite'
-                ? '백업 내용으로 맞춥니다. 빼는 줄은 Orca의 `bot memory forget`으로 빼고(다른 방법으로 지운 줄은 Orca가 되살림). 되돌리려면 복구 지점을 가져옵니다.'
-                : '없는 줄만 끝에 더하고 지우지 않습니다. 더한 줄을 빼려면 Orca의 `bot memory forget`을 씁니다.') + next.note
+                ? tr`백업 내용으로 맞춥니다. 빼는 줄은 Orca의 \`bot memory forget\`으로 빼고(다른 방법으로 지운 줄은 Orca가 되살림). 되돌리려면 복구 지점을 가져옵니다.`
+                : tr`없는 줄만 끝에 더하고 지우지 않습니다. 더한 줄을 빼려면 Orca의 \`bot memory forget\`을 씁니다.`) + next.note
         }),
         action: nothing ? null : remove.length > 0 ? { type: 'memory', bot: name, home, add, remove, beforeHash: hashBytes(now) } : { type: 'lines', bot: name, home, rel: 'MEMORY.md', lines: add, beforeHash: hashBytes(now) }
       })
@@ -306,18 +307,18 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
     const next = contentOf(rel, now)
     if (!now) {
       out.push({
-        item: item({ key: key(rel), group: '봇', name: label, what: rel, status: 'new', before: '없음', after: lineCount(next.data), note: `새 파일로 더합니다.${next.note}` }),
+        item: item({ key: key(rel), group: '봇', name: label, what: rel, status: 'new', before: tr`없음`, after: lineCount(next.data), note: tr`새 파일로 더합니다.${next.note}` }),
         action: { type: 'files', bot: name, home, files: [{ rel, data: next.data, beforeHash: null }] }
       })
       continue
     }
     if (next.same) {
-      out.push({ item: item({ key: key(rel), group: '봇', name: label, what: rel, status: 'same', before: '같음', after: '같음' }), action: null })
+      out.push({ item: item({ key: key(rel), group: '봇', name: label, what: rel, status: 'same', before: tr`같음`, after: tr`같음` }), action: null })
       continue
     }
     if (mode === 'overwrite') {
       out.push({
-        item: item({ key: key(rel), group: '봇', name: label, what: rel, status: 'changed', before: lineCount(now), after: lineCount(next.data), diff: textDiff(toText(now), toText(next.data)), note: `백업 내용으로 바꿉니다. 바꾸기 전 원본은 복구 지점에 남습니다.${next.note}` }),
+        item: item({ key: key(rel), group: '봇', name: label, what: rel, status: 'changed', before: lineCount(now), after: lineCount(next.data), diff: textDiff(toText(now), toText(next.data)), note: tr`백업 내용으로 바꿉니다. 바꾸기 전 원본은 복구 지점에 남습니다.${next.note}` }),
         action: { type: 'files', bot: name, home, files: [{ rel, data: next.data, beforeHash: hashBytes(now) }] }
       })
       continue
@@ -339,9 +340,9 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
         name: label,
         what: rel,
         status: already ? 'same' : 'new',
-        before: '내용이 다름',
-        after: already ? `${side} 있음` : `${side}로 나란히 둠`,
-        note: already ? '' : `이어쓰기라 기존 파일은 그대로 두고 백업 것을 다른 이름으로 나란히 둡니다.${beside.note}`
+        before: tr`내용이 다름`,
+        after: already ? tr`${side} 있음` : tr`${side}로 나란히 둠`,
+        note: already ? '' : tr`이어쓰기라 기존 파일은 그대로 두고 백업 것을 다른 이름으로 나란히 둡니다.${beside.note}`
       }),
       action: already ? null : { type: 'files', bot: name, home, files: [{ rel: side, data: beside.data, beforeHash: null }] }
     })
@@ -382,12 +383,12 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
             name: label,
             what: rel,
             status: 'manual',
-            before: now ? '내용이 다름' : '없음',
-            after: '쓰지 않음',
+            before: now ? tr`내용이 다름` : tr`없음`,
+            after: tr`쓰지 않음`,
             diff: textDiff(now ? toText(now) : '', toText(incoming(rel)!)),
             note: lost
-              ? `백업을 만들 때 비밀값처럼 보이는 줄 ${next.removed}곳을 빼서 온전하지 않은 파일이라 저절로 쓰지 않습니다. 쓰려면 백업 안의 ${prefix}${rel}을 꺼내 빠진 줄(「${HIDDEN_LINE}」 자리, 0.9.47까지의 백업에는 표시가 없음)을 채워 직접 넣어 주세요.`
-              : '백업에 글자가 깨진 채 담긴 파일(UTF-8이 아닌 글)이라 저절로 쓰지 않습니다. 원래 컴퓨터에서 직접 옮겨 주세요.'
+              ? tr`백업을 만들 때 비밀값처럼 보이는 줄 ${next.removed}곳을 빼서 온전하지 않은 파일이라 저절로 쓰지 않습니다. 쓰려면 백업 안의 ${prefix}${rel}을 꺼내 빠진 줄(「${HIDDEN_LINE}」 자리, 0.9.47까지의 백업에는 표시가 없음)을 채워 직접 넣어 주세요.`
+              : tr`백업에 글자가 깨진 채 담긴 파일(UTF-8이 아닌 글)이라 저절로 쓰지 않습니다. 원래 컴퓨터에서 직접 옮겨 주세요.`
           }),
           action: null
         })
@@ -395,7 +396,7 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
       }
       writes.push({ rel, data: next.data, beforeHash: hashOf(now), executable: executable.has(prefix + rel) })
       if (next.note) removed += ` ${rel}:${next.note}`
-      diff.push({ op: ' ', text: `── ${rel} ${now ? '(바뀜)' : '(새 파일)'}` })
+      diff.push({ op: ' ', text: `── ${rel} ${now ? tr`(바뀜)` : tr`(새 파일)`}` })
       if (nextText !== null && now) diff.push(...textDiff(toText(now), nextText))
       else if (nextText !== null) diff.push(...normalizeEol(nextText).split('\n').slice(0, 20).map((t): DiffLine => ({ op: '+', text: t })))
     }
@@ -407,10 +408,10 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
         name: label,
         what: `skills/${skill}`,
         status,
-        before: existing === 0 ? '없음' : `파일 ${existing}개`,
-        after: writes.length === 0 ? (kept > 0 ? `다른 파일 ${kept}개는 지금 것 유지` : '같음') : `파일 ${writes.length}개 씀${kept > 0 ? `, 다른 파일 ${kept}개 유지` : ''}`,
+        before: existing === 0 ? tr`없음` : tr`파일 ${existing}개`,
+        after: writes.length === 0 ? (kept > 0 ? tr`다른 파일 ${kept}개는 지금 것 유지` : tr`같음`) : tr`파일 ${writes.length}개 씀${kept > 0 ? tr`, 다른 파일 ${kept}개 유지` : ''}`,
         diff,
-        note: ((status === 'changed' ? '고르면 백업 쪽 파일로 씁니다(이 컴퓨터에만 있는 파일은 그대로).' : kept > 0 ? '이어쓰기라 내용이 다른 파일은 지금 것을 둡니다.' : '') + removed).trim()
+        note: ((status === 'changed' ? tr`고르면 백업 쪽 파일로 씁니다(이 컴퓨터에만 있는 파일은 그대로).` : kept > 0 ? tr`이어쓰기라 내용이 다른 파일은 지금 것을 둡니다.` : '') + removed).trim()
       }),
       action: writes.length > 0 ? { type: 'files', bot: name, home, files: writes } : null
     })
@@ -428,8 +429,8 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
         name: label,
         what: 'avatar.png',
         status: keep || same ? 'same' : now === null ? 'new' : 'changed',
-        before: now ? `${Math.round(now.length / 1024)}KB` : '없음',
-        after: keep ? '지금 것 유지(이어쓰기)' : `${Math.round(avatar.length / 1024)}KB`
+        before: now ? `${Math.round(now.length / 1024)}KB` : tr`없음`,
+        after: keep ? tr`지금 것 유지(이어쓰기)` : `${Math.round(avatar.length / 1024)}KB`
       }),
       action: keep || same ? null : { type: 'files', bot: name, home, files: [{ rel: 'avatar.png', data: avatar, beforeHash: hashOf(now) }] }
     })
@@ -438,7 +439,7 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
 }
 
 function automationText(a: { bot: string | null; rrule: string | null; timezone: string | null; agent: string | null; model: string | null; effort: string | null; runsIn: string | null; resultsTo: string | null }) {
-  return `${a.bot ?? '프로젝트'} · ${a.rrule ?? '이벤트'}${a.timezone ? ` (${a.timezone})` : ''} · ${a.agent ?? '봇의 AI'}/${a.model ?? '기본'}/${a.effort ?? '기본'} · ${a.runsIn ?? '-'} → ${a.resultsTo ?? '-'}`
+  return `${a.bot ?? tr`프로젝트`} · ${a.rrule ?? tr`이벤트`}${a.timezone ? ` (${a.timezone})` : ''} · ${a.agent ?? tr`봇의 AI`}/${a.model ?? tr`기본`}/${a.effort ?? tr`기본`} · ${a.runsIn ?? '-'} → ${a.resultsTo ?? '-'}`
 }
 
 function planAutomations(bundle: ReadBundle, local: LocalState, mapped: BotMap): Planned[] {
@@ -477,32 +478,32 @@ function planAutomations(bundle: ReadBundle, local: LocalState, mapped: BotMap):
           key,
           group: '자동화',
           name: spec.name,
-          what: '자동화',
+          what: tr`자동화`,
           status: same ? 'same' : 'manual',
           before,
           after,
           diff: promptSame ? [] : textDiff(here.prompt ?? '', spec.prompt),
-          note: same ? '' : '같은 이름이 있어 차이만 보여 줍니다. 바꾸려면 Orca에서 직접 고치세요.'
+          note: same ? '' : tr`같은 이름이 있어 차이만 보여 줍니다. 바꾸려면 Orca에서 직접 고치세요.`
         }),
         action: null
       }
     }
-    const manual = (note: string): Planned => ({ item: item({ key, group: '자동화', name: spec.name, what: '자동화', status: 'manual', before: '없음', after, note }), action: null })
-    if (!spec.bot) return manual('프로젝트 자동화는 대상 프로젝트가 컴퓨터마다 달라 Orca에서 직접 만드세요.')
+    const manual = (note: string): Planned => ({ item: item({ key, group: '자동화', name: spec.name, what: tr`자동화`, status: 'manual', before: tr`없음`, after, note }), action: null })
+    if (!spec.bot) return manual(tr`프로젝트 자동화는 대상 프로젝트가 컴퓨터마다 달라 Orca에서 직접 만드세요.`)
     // 0.9.0 담당 봇은 고른 대상으로 이어짐(이름이 달라도)
     const target = mapped(spec.bot)
     if (!target.name) return manual(target.why)
     const bot = local.bots.find((b) => b.name === target.name)
-    if (!bot) return manual(`담당 봇 「${target.name}」이 이 컴퓨터에 없습니다. 봇을 먼저 만든 뒤 다시 복원하세요.`)
-    if (spec.eventOnly || !spec.rrule) return manual('이벤트로 도는 자동화는 커넥터 연결이 먼저라 Orca에서 직접 만드세요.')
+    if (!bot) return manual(tr`담당 봇 「${target.name}」이 이 컴퓨터에 없습니다. 봇을 먼저 만든 뒤 다시 복원하세요.`)
+    if (spec.eventOnly || !spec.rrule) return manual(tr`이벤트로 도는 자동화는 커넥터 연결이 먼저라 Orca에서 직접 만드세요.`)
     const runsIn = spec.runsIn && spec.runsIn.startsWith('chat:') ? 'chat' : (spec.runsIn ?? 'new')
     const agent = runsIn === 'new' && spec.agent && spec.agent !== bot.agent ? spec.agent : null
-    const notes = ['두 컴퓨터에서 같은 일이 두 번 돌지 않게 꺼진 상태로 만듭니다. 켤지는 사용자가 정합니다.']
-    const others = [...new Set(local.automations.filter((a) => a.name === spec.name).map((a) => botOf(a) ?? '프로젝트'))]
-    if (others.length > 0) notes.push(`이름이 같은 자동화가 이미 있습니다(담당: ${others.join(', ')}). 담당을 옮긴 것이면 고르지 마세요.`)
-    if (runsIn !== spec.runsIn) notes.push('특정 채팅에서 돌던 자동화라 봇의 채팅(chat)에서 돌게 만듭니다.')
+    const notes = [tr`두 컴퓨터에서 같은 일이 두 번 돌지 않게 꺼진 상태로 만듭니다. 켤지는 사용자가 정합니다.`]
+    const others = [...new Set(local.automations.filter((a) => a.name === spec.name).map((a) => botOf(a) ?? tr`프로젝트`))]
+    if (others.length > 0) notes.push(tr`이름이 같은 자동화가 이미 있습니다(담당: ${others.join(', ')}). 담당을 옮긴 것이면 고르지 마세요.`)
+    if (runsIn !== spec.runsIn) notes.push(tr`특정 채팅에서 돌던 자동화라 봇의 채팅(chat)에서 돌게 만듭니다.`)
     return {
-      item: item({ key, group: '자동화', name: spec.name, what: '자동화', status: 'new', before: '없음', after: `${after} · 꺼짐`, diff: textDiff('', spec.prompt), note: notes.join(' ') + removedNote(removed) }),
+      item: item({ key, group: '자동화', name: spec.name, what: tr`자동화`, status: 'new', before: tr`없음`, after: tr`${after} · 꺼짐`, diff: textDiff('', spec.prompt), note: notes.join(' ') + removedNote(removed) }),
       action: { type: 'automation', spec: { ...spec, bot: bot.name }, runsIn, agent }
     }
   })
@@ -534,13 +535,13 @@ async function planProjects(bundle: ReadBundle, local: LocalState, fs: Fs, folde
   for (const p of bundle.office.projects) {
     const key = `project:${p.home ?? p.path}`
     const manual = (note: string, after: string = p.kind) => ({
-      item: item({ key, group: '프로젝트', name: p.name, what: p.home ?? p.path ?? p.name, status: 'manual' as const, before: '등록 안 됨', after, note }),
+      item: item({ key, group: '프로젝트', name: p.name, what: p.home ?? p.path ?? p.name, status: 'manual' as const, before: tr`등록 안 됨`, after, note }),
       action: null
     })
     const what = p.home ?? p.path ?? p.name
     const path = p.home ? fromHomePath(p.home, local.home, local.platform) : movedPath(p.path ?? '', folders, local.platform)
     if (!path) {
-      out.push(manual(p.home ? '경로를 이 컴퓨터 경로로 바꾸지 못했습니다.' : '홈 폴더 밖 경로라 컴퓨터마다 다릅니다. 위 「홈 폴더 밖 프로젝트」에서 이 컴퓨터의 폴더를 적으면 등록할 수 있습니다.'))
+      out.push(manual(p.home ? tr`경로를 이 컴퓨터 경로로 바꾸지 못했습니다.` : tr`홈 폴더 밖 경로라 컴퓨터마다 다릅니다. 위 「홈 폴더 밖 프로젝트」에서 이 컴퓨터의 폴더를 적으면 등록할 수 있습니다.`))
       continue
     }
     const at = pathKey(path, local.home)
@@ -554,8 +555,8 @@ async function planProjects(bundle: ReadBundle, local: LocalState, fs: Fs, folde
           name: p.name,
           what,
           status: hidden === p.hidden ? 'same' : 'changed',
-          before: `등록됨 · ${hidden ? '숨김' : '보임'}`,
-          after: `등록됨 · ${p.hidden ? '숨김' : '보임'}`
+          before: tr`등록됨 · ${hidden ? tr`숨김` : tr`보임`}`,
+          after: tr`등록됨 · ${p.hidden ? tr`숨김` : tr`보임`}`
         }),
         action: hidden === p.hidden ? null : { type: 'hidden', repoId: repo.id, name: repo.displayName, hidden: p.hidden }
       })
@@ -565,9 +566,9 @@ async function planProjects(bundle: ReadBundle, local: LocalState, fs: Fs, folde
       out.push(
         manual(
           p.remote
-            ? `폴더가 없습니다. 받으려면: git clone ${p.remote} "${path}" 뒤 다시 복원하세요(받기는 이 플러그인이 하지 않음).`
-            : '폴더가 없고 원격 주소도 없어 손으로 옮겨야 합니다.',
-          `${p.kind}${p.hidden ? ' · 숨김' : ''}`
+            ? tr`폴더가 없습니다. 받으려면: git clone ${p.remote} "${path}" 뒤 다시 복원하세요(받기는 이 플러그인이 하지 않음).`
+            : tr`폴더가 없고 원격 주소도 없어 손으로 옮겨야 합니다.`,
+          `${p.kind}${p.hidden ? tr` · 숨김` : ''}`
         )
       )
       continue
@@ -579,9 +580,9 @@ async function planProjects(bundle: ReadBundle, local: LocalState, fs: Fs, folde
         name: p.name,
         what,
         status: 'new',
-        before: '등록 안 됨',
-        after: `등록(${p.kind === 'git' ? 'git' : '폴더'})${p.hidden ? ' · 숨김' : ''}`,
-        note: '같은 종류로 등록합니다. 이미 있는 기록이면 그대로 씁니다.'
+        before: tr`등록 안 됨`,
+        after: tr`등록(${p.kind === 'git' ? 'git' : tr`폴더`})${p.hidden ? tr` · 숨김` : ''}`,
+        note: tr`같은 종류로 등록합니다. 이미 있는 기록이면 그대로 씁니다.`
       }),
       action: { type: 'register', path, home: p.home ?? path, name: p.name, kind: p.kind, hidden: p.hidden }
     })
@@ -602,9 +603,9 @@ function planLists(bundle: ReadBundle, local: LocalState, mapped: BotMap): Plann
         name: p.name,
         what: p.key,
         status: same ? 'same' : 'manual',
-        before: here ? `v${here.version}` : '없음',
+        before: here ? `v${here.version}` : tr`없음`,
         after: `v${p.version}`,
-        note: same ? '' : here ? `업데이트: orca plugin update ${p.key} (승인은 Orca 화면에서)` : `설치: orca plugin install ${p.source} (승인은 Orca 화면에서)`
+        note: same ? '' : here ? tr`업데이트: orca plugin update ${p.key} (승인은 Orca 화면에서)` : tr`설치: orca plugin install ${p.source} (승인은 Orca 화면에서)`
       }),
       action: null
     })
@@ -621,15 +622,15 @@ function planLists(bundle: ReadBundle, local: LocalState, mapped: BotMap): Plann
         key: `tool:${t.bot ?? ''}:${t.name}`,
         group: '도구',
         name: t.bot ? `${t.bot} · ${t.name}` : t.name,
-        what: t.bot ? '봇 도구' : 'MCP 서버',
+        what: t.bot ? tr`봇 도구` : tr`MCP 서버`,
         status: here ? 'same' : 'manual',
-        before: here ? '있음' : '없음',
+        before: here ? tr`있음` : tr`없음`,
         after: where,
         note: here
           ? ''
           : t.bot
-            ? `봇 채팅에서: orca bot tools add ${where} --name ${t.name} (키·헤더는 다시 넣음)`
-            : `Orca 설정의 MCP 서버에서 다시 추가: ${where} (env·headers 값은 담지 않았습니다)`
+            ? tr`봇 채팅에서: orca bot tools add ${where} --name ${t.name} (키·헤더는 다시 넣음)`
+            : tr`Orca 설정의 MCP 서버에서 다시 추가: ${where} (env·headers 값은 담지 않았습니다)`
       }),
       action: null
     })
@@ -642,11 +643,11 @@ function planLists(bundle: ReadBundle, local: LocalState, mapped: BotMap): Plann
         key: `connector:${c.service}`,
         group: '커넥터',
         name: c.service,
-        what: '커넥터',
+        what: tr`커넥터`,
         status: missing.length === 0 && (!c.connected || here?.connected) ? 'same' : 'manual',
-        before: here ? `${here.connected ? '연결됨' : '안 됨'} ${here.accounts.join(', ')}` : '없음',
-        after: `${c.connected ? '연결됨' : '안 됨'} ${c.accounts.join(', ')}`,
-        note: missing.length > 0 || (c.connected && !here?.connected) ? `다시 연결: orca google connect (계정 ${missing.join(', ') || c.accounts.join(', ')})` : ''
+        before: here ? `${here.connected ? tr`연결됨` : tr`안 됨`} ${here.accounts.join(', ')}` : tr`없음`,
+        after: `${c.connected ? tr`연결됨` : tr`안 됨`} ${c.accounts.join(', ')}`,
+        note: missing.length > 0 || (c.connected && !here?.connected) ? tr`다시 연결: orca google connect (계정 ${missing.join(', ') || c.accounts.join(', ')})` : ''
       }),
       action: null
     })
@@ -662,10 +663,10 @@ export function botMap(choices: BotChoice[]): BotMap {
   const by = new Map(choices.map((c) => [c.source, c]))
   return (source) => {
     const c = by.get(source)
-    if (!c) return { name: null, why: `담당 봇 「${source}」이 백업에 없습니다.` }
+    if (!c) return { name: null, why: tr`담당 봇 「${source}」이 백업에 없습니다.` }
     if ((c.mode === 'append' || c.mode === 'overwrite') && c.target) return { name: c.target, why: '' }
-    if (c.mode === 'new') return { name: null, why: `담당 봇을 새 봇 「${c.newName ?? ''}」으로 만들기로 했습니다. 봇을 만든 뒤 다시 복원하세요.` }
-    return { name: null, why: `담당 봇 「${source}」은 복구하지 않기로 했습니다.` }
+    if (c.mode === 'new') return { name: null, why: tr`담당 봇을 새 봇 「${c.newName ?? ''}」으로 만들기로 했습니다. 봇을 만든 뒤 다시 복원하세요.` }
+    return { name: null, why: tr`담당 봇 「${source}」은 복구하지 않기로 했습니다.` }
   }
 }
 
@@ -693,26 +694,26 @@ async function planGuides(bundle: ReadBundle, local: LocalState, fs: Fs): Promis
   const data = bundle.files.get(GUIDES_REL)
   if (!data) return []
   const now = await fs.read(local.guidesPath)
-  const base = { key: 'guides', group: '설정' as const, name: 'guides.json', what: '지침 문안·조직 정책' }
+  const base = { key: 'guides', group: '설정' as const, name: 'guides.json', what: tr`지침 문안·조직 정책` }
   try {
     JSON.parse(toText(data))
   } catch {
-    return [{ item: item({ ...base, status: 'manual', note: '백업의 guides.json이 JSON이 아니라 쓰지 않습니다.' }), action: null }]
+    return [{ item: item({ ...base, status: 'manual', note: tr`백업의 guides.json이 JSON이 아니라 쓰지 않습니다.` }), action: null }]
   }
   const removed = removedIn(bundle, GUIDES_REL)
   const same = now !== null && (hashBytes(now) === hashBytes(data) || (removed > 0 && cleanJson(toText(now)).text === toText(data)))
   if (removed > 0 && now !== null && !same) {
-    return [{ item: item({ ...base, status: 'manual', before: '내용이 다름', after: '쓰지 않음', diff: compactDiff(diffLines(toText(now), toText(data))), note: `온전하지 않은 문안이라 지금 파일을 저절로 덮지 않습니다.${removedNote(removed)}` }), action: null }]
+    return [{ item: item({ ...base, status: 'manual', before: tr`내용이 다름`, after: tr`쓰지 않음`, diff: compactDiff(diffLines(toText(now), toText(data))), note: tr`온전하지 않은 문안이라 지금 파일을 저절로 덮지 않습니다.${removedNote(removed)}` }), action: null }]
   }
   return [
     {
       item: item({
         ...base,
         status: same ? 'same' : now === null ? 'new' : 'changed',
-        before: now === null ? '없음' : `${now.length}바이트`,
-        after: `${data.length}바이트`,
+        before: now === null ? tr`없음` : tr`${now.length}바이트`,
+        after: tr`${data.length}바이트`,
         diff: same || now === null ? [] : compactDiff(diffLines(toText(now), toText(data))),
-        note: `이 컴퓨터의 ${local.guidesPath}에 씁니다. 바꾸기 전 파일은 복구 지점에 남깁니다.${removedNote(removed)}`
+        note: tr`이 컴퓨터의 ${local.guidesPath}에 씁니다. 바꾸기 전 파일은 복구 지점에 남깁니다.${removedNote(removed)}`
       }),
       action: same ? null : { type: 'guides', data, beforeHash: hashOf(now) }
     }
@@ -774,26 +775,26 @@ let originalSeq = 0
 /** 한 항목 적용. 실패해도 던지지 않고 ok:false를 돌려줌. 성공한 단계는 steps에 */
 export async function applyOne(p: Planned, ctx: ApplyContext): Promise<Applied> {
   const a = p.action
-  const name = `${p.item.group} · ${p.item.name} · ${p.item.what}`
+  const name = `${say(p.item.group)} · ${p.item.name} · ${p.item.what}`
   const steps: RestoreStep[] = []
-  if (!a) return { name, ok: false, message: '적용할 것이 없는 항목입니다.', steps }
+  if (!a) return { name, ok: false, message: tr`적용할 것이 없는 항목입니다.`, steps }
   try {
     if (a.type === 'setting') {
       await ctx.setSetting(a.key, a.value)
       steps.push({ type: 'setting', key: a.key, before: a.before, after: a.value })
-      return { name, ok: true, message: '설정을 바꿨습니다.', steps }
+      return { name, ok: true, message: tr`설정을 바꿨습니다.`, steps }
     }
     if (a.type === 'bot-model') {
       // 비어 있으면 Orca 기본값이다. 보내지 않으면 지금 값이 남는다
       await ctx.run(botSetArgs(ctx.botRef(a.bot), { model: a.model ?? RESET, effort: a.effort ?? RESET }), { purpose: 'bot' })
       steps.push({ type: 'bot-model', bot: a.bot, before: ctx.botRecord(a.bot), after: { model: a.model, effort: a.effort } })
-      return { name, ok: true, message: `모델·강도를 ${choice(a.model, a.effort)}(으)로 바꿨습니다.`, steps }
+      return { name, ok: true, message: tr`모델·강도를 ${choice(a.model, a.effort)}(으)로 바꿨습니다.`, steps }
     }
     if (a.type === 'files') {
       // 미리보기 뒤 바뀐 파일이 하나라도 있으면 아무것도 쓰지 않음
       for (const f of a.files) {
         const now = await ctx.fs.read(join(a.home, ...f.rel.split('/')))
-        if (hashOf(now) !== f.beforeHash) throw new Error(`미리보기 뒤 바뀌어 쓰지 않습니다: ${f.rel}`)
+        if (hashOf(now) !== f.beforeHash) throw new Error(tr`미리보기 뒤 바뀌어 쓰지 않습니다: ${f.rel}`)
       }
       for (const f of a.files) {
         const path = join(a.home, ...f.rel.split('/'))
@@ -806,21 +807,21 @@ export async function applyOne(p: Planned, ctx: ApplyContext): Promise<Applied> 
         await guardedWrite(ctx, path, f.data, f.executable)
         steps.push({ type: 'file', bot: a.bot, path, rel: f.rel, existed: now !== null, beforeHash: hashOf(now), afterHash: hashBytes(f.data), original })
       }
-      return { name, ok: true, message: `파일 ${a.files.length}개를 썼습니다.`, steps }
+      return { name, ok: true, message: tr`파일 ${a.files.length}개를 썼습니다.`, steps }
     }
     if (a.type === 'lines') {
       const path = join(a.home, ...a.rel.split('/'))
       const now = await ctx.fs.read(path)
-      if (hashOf(now) !== a.beforeHash) throw new Error(`미리보기 뒤 ${a.rel}이 바뀌었습니다. 다시 미리보기 해 주세요.`)
+      if (hashOf(now) !== a.beforeHash) throw new Error(tr`미리보기 뒤 ${a.rel}이 바뀌었습니다. 다시 미리보기 해 주세요.`)
       const next = toBytes(appendLines(now ? toText(now) : '', a.lines))
       await guardedWrite(ctx, path, next)
       steps.push({ type: 'lines', bot: a.bot, path, rel: a.rel, lines: a.lines, beforeHash: a.beforeHash, afterHash: hashBytes(next) })
-      return { name, ok: true, message: `${a.rel} 끝에 ${a.lines.length}줄을 더했습니다.`, steps }
+      return { name, ok: true, message: tr`${a.rel} 끝에 ${a.lines.length}줄을 더했습니다.`, steps }
     }
     if (a.type === 'memory') {
       const path = join(a.home, 'MEMORY.md')
       const now = await ctx.fs.read(path)
-      if (hashOf(now) !== a.beforeHash) throw new Error('미리보기 뒤 MEMORY.md가 바뀌었습니다. 다시 미리보기 해 주세요.')
+      if (hashOf(now) !== a.beforeHash) throw new Error(tr`미리보기 뒤 MEMORY.md가 바뀌었습니다. 다시 미리보기 해 주세요.`)
       const original = `originals/${Date.now().toString(36)}-${(originalSeq++).toString(36)}`
       await ctx.fs.write(join(ctx.pointDir, ...original.split('/')), now as Uint8Array)
       // 빼는 줄은 Orca 명령으로만(파일에서 그냥 지우면 Orca가 되살림)
@@ -835,18 +836,18 @@ export async function applyOne(p: Planned, ctx: ApplyContext): Promise<Applied> 
       const next = toBytes(appendLines(after ? toText(after) : '', add))
       if (add.length > 0) await guardedWrite(ctx, path, next)
       steps.push({ type: 'memory', bot: a.bot, path, added: add, removed, afterHash: hashBytes(add.length > 0 ? next : (after ?? next)), original })
-      const counts = `${add.length}줄 더함, ${removed.length}줄 뺌`
-      if (left > 0) return { name, ok: false, message: `MEMORY.md에서 ${left}줄을 Orca가 빼지 못해 남아 있습니다(${counts}).`, steps }
-      return { name, ok: true, message: `MEMORY.md를 백업 내용으로 맞췄습니다(${counts}).`, steps }
+      const counts = tr`${add.length}줄 더함, ${removed.length}줄 뺌`
+      if (left > 0) return { name, ok: false, message: tr`MEMORY.md에서 ${left}줄을 Orca가 빼지 못해 남아 있습니다(${counts}).`, steps }
+      return { name, ok: true, message: tr`MEMORY.md를 백업 내용으로 맞췄습니다(${counts}).`, steps }
     }
     if (a.type === 'automation') {
       const result = (await ctx.run(automationCreateArgs({ ...a, spec: { ...a.spec, bot: a.spec.bot && ctx.botRef(a.spec.bot) } }), { purpose: 'restore' })) as { automation?: { id?: string } } | null
       steps.push({ type: 'automation', name: a.spec.name, id: result?.automation?.id ?? '' })
-      return { name, ok: true, message: '꺼진 상태로 만들었습니다. 켤지는 Orca 자동화 화면에서 정하세요.', steps }
+      return { name, ok: true, message: tr`꺼진 상태로 만들었습니다. 켤지는 Orca 자동화 화면에서 정하세요.`, steps }
     }
     if (a.type === 'guides') {
       const now = await ctx.fs.read(ctx.guidesPath)
-      if (hashOf(now) !== a.beforeHash) throw new Error('미리보기 뒤 guides.json이 바뀌어 쓰지 않습니다.')
+      if (hashOf(now) !== a.beforeHash) throw new Error(tr`미리보기 뒤 guides.json이 바뀌어 쓰지 않습니다.`)
       let original: string | null = null
       if (now) {
         original = `originals/${Date.now().toString(36)}-${(originalSeq++).toString(36)}`
@@ -854,7 +855,7 @@ export async function applyOne(p: Planned, ctx: ApplyContext): Promise<Applied> 
       }
       await ctx.fs.write(ctx.guidesPath, a.data)
       steps.push({ type: 'guides', path: ctx.guidesPath, existed: now !== null, afterHash: hashBytes(a.data), original })
-      return { name, ok: true, message: 'guides.json을 썼습니다. 지침 문안과 조직 정책은 다음 읽기부터 바뀝니다.', steps }
+      return { name, ok: true, message: tr`guides.json을 썼습니다. 지침 문안과 조직 정책은 다음 읽기부터 바뀝니다.`, steps }
     }
     if (a.type === 'register') {
       const { repo } = (await ctx.run(['repo', 'add', '--path', a.path, '--kind', a.kind], { purpose: 'register' })) as { repo: { id: string } }
@@ -864,11 +865,11 @@ export async function applyOne(p: Planned, ctx: ApplyContext): Promise<Applied> 
         await ctx.run(['repo', 'hide', '--repo', `id:${repo.id}`])
         steps.push({ type: 'hidden', repoId: repo.id, name: a.name, before: false, after: true })
       }
-      return { name, ok: true, message: reused ? '이미 있던 기록을 그대로 썼습니다.' : `등록했습니다${a.hidden ? '(숨김)' : ''}.`, steps }
+      return { name, ok: true, message: reused ? tr`이미 있던 기록을 그대로 썼습니다.` : tr`등록했습니다${a.hidden ? tr`(숨김)` : ''}.`, steps }
     }
     await ctx.run(['repo', a.hidden ? 'hide' : 'unhide', '--repo', `id:${a.repoId}`])
     steps.push({ type: 'hidden', repoId: a.repoId, name: a.name, before: !a.hidden, after: a.hidden })
-    return { name, ok: true, message: a.hidden ? '숨겼습니다.' : '다시 보이게 했습니다.', steps }
+    return { name, ok: true, message: a.hidden ? tr`숨겼습니다.` : tr`다시 보이게 했습니다.`, steps }
   } catch (error) {
     return { name, ok: false, message: errorText(error), steps }
   }

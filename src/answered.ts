@@ -3,6 +3,7 @@
 // 기록은 플러그인 자기 저장소에 「작업 id → 누를 때의 질문 열쇠(askKey)」로 둔다.
 // 열쇠가 바뀌면(봇이 다시 needs_you를 걸거나 새 질문을 걸면) 표시가 풀려 다시 「내 답을 기다리는 일」로 올라온다.
 import type { Board, OpenTask } from './protocol'
+import { tr } from '../panel/i18n.js'
 
 export const ANSWERED_KEY = 'answered'
 
@@ -78,10 +79,10 @@ export function createAnswered(storage: Storage) {
      */
     async set(id: string, on: boolean, askKey: string | null): Promise<void> {
       const marks = await read().catch(() => {
-        throw new Error('저장해 둔 표시를 읽지 못해 바꾸지 않았습니다. 잠시 뒤 다시 눌러 주세요.')
+        throw new Error(tr`저장해 둔 표시를 읽지 못해 바꾸지 않았습니다. 잠시 뒤 다시 눌러 주세요.`)
       })
       if (on) {
-        if (!askKey) throw new Error('지금 답을 기다리는 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+        if (!askKey) throw new Error(tr`지금 답을 기다리는 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.`)
         marks[id] = askKey
       } else delete marks[id]
       await write(marks)

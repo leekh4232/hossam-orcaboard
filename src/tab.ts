@@ -2,6 +2,7 @@
 import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { RunOrca } from './cli'
+import { tr } from '../panel/i18n.js'
 
 // 이 플러그인이 실행되는 폴더(src의 위). 설치본은 Orca의 plugins/<이름>/<내용 해시>/ 폴더다.
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -18,7 +19,7 @@ const trimSlash = (path: string) => path.replace(/[\\/]+$/, '')
 export async function findPluginKey(runOrca: RunOrca, root = ROOT): Promise<string> {
   const { plugins } = (await runOrca(['plugin', 'list'])) as { plugins: ListedPlugin[] }
   const me = findSelf(plugins, root)
-  if (!me) throw new Error('실행 중인 Hossam OrcaBoard 플러그인을 플러그인 목록에서 찾지 못했습니다')
+  if (!me) throw new Error(tr`실행 중인 Hossam OrcaBoard 플러그인을 플러그인 목록에서 찾지 못했습니다`)
   return me.pluginKey
 }
 

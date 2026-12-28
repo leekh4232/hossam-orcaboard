@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto'
 import { chmod, lstat, open, realpath, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { tr } from '../../panel/i18n.js'
 
 const codeOf = (error: unknown) => (error as { code?: string })?.code
 const missing = (error: unknown) => {
@@ -43,7 +44,7 @@ export async function createFile(path: string, data: Uint8Array): Promise<void> 
 export async function replaceFile(path: string, data: Uint8Array, executable = false): Promise<void> {
   const target = await realpath(path).catch(missing)
   // 가리키는 곳이 없는 링크를 일반 파일로 바꾸지 않는다
-  if (target === null && (await lstat(path).catch(missing))) throw new Error('가리키는 파일이 없는 심볼릭 링크라 쓰지 않습니다.')
+  if (target === null && (await lstat(path).catch(missing))) throw new Error(tr`가리키는 파일이 없는 심볼릭 링크라 쓰지 않습니다.`)
   const real = target ?? path
   const mode = target === null ? null : (await stat(real)).mode & 0o777
   const draft = join(dirname(real), `.${basename(real)}.${randomBytes(6).toString('hex')}.tmp`)

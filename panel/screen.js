@@ -1,13 +1,15 @@
 // 패널·대시보드 화면이 함께 쓰는 도구: 기다림에 끝 두기, 다시 그린 뒤 키보드 초점 돌려놓기, 실패 글
 // @ts-check
 
+import { tr } from './i18n.js'
+
 export const READ_LIMIT = 60_000
 /** 바꾸는 요청은 worker가 Orca 명령을 여러 번 부르므로 더 기다린다 */
 export const WRITE = { timeoutMs: 120_000 }
 export const WRITE_LIMIT = 125_000
-export const UNREAD = '1분 안에 읽지 못했습니다. 다시 읽습니다'
-export const TOO_LONG = '글이 너무 길어 Orca가 받지 않았습니다. 한 번에 한글로 약 2만 자까지 넘길 수 있으니 나누거나 줄여 주세요.'
-export const UNSURE = '답이 오지 않아 끝났는지 확인하지 못했습니다. 이미 됐을 수 있으니 확인한 뒤 다시 해 주세요.'
+export const UNREAD = tr`1분 안에 읽지 못했습니다. 다시 읽습니다`
+export const TOO_LONG = tr`글이 너무 길어 Orca가 받지 않았습니다. 한 번에 한글로 약 2만 자까지 넘길 수 있으니 나누거나 줄여 주세요.`
+export const UNSURE = tr`답이 오지 않아 끝났는지 확인하지 못했습니다. 이미 됐을 수 있으니 확인한 뒤 다시 해 주세요.`
 
 /**
  * 워커가 한가해 내려가는 동안 보낸 요청은 끝나지 않을 수 있다. 화면이 「읽는 중」이나 「보내는 중」에 멈추지 않게 기다림에 끝을 둔다
@@ -35,7 +37,7 @@ export function errorText(error) {
 /** 실패 글. 끝났는지 모르는 것은 「못했습니다」로 단정하지 않는다 @param {string} what @param {unknown} error */
 export function failText(what, error) {
   const reason = errorText(error)
-  return reason.includes('확인하지 못했습니다') ? reason : `${what} (${reason})`
+  return /확인하지 못했습니다|couldn't confirm/i.test(reason) ? reason : `${what} (${reason})`
 }
 
 const FOCUSABLE = 'button, a[href], input, select, textarea, summary, [tabindex]'

@@ -8,13 +8,14 @@ import { avatarStore, AVATAR_EVERY_MS, cardPress, clock, colorOf, columnTitle, d
 import { aiName } from '../panel/usage.js'
 import { holdFocus } from '../panel/screen.js'
 import { unfold } from '../panel/office/view.js'
+import { tr } from '../panel/i18n.js'
 /** @typedef {import('../src/protocol').Board} Board */
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').Avatar} Avatar */
 
 // 대시보드와 같은 주기로 다시 읽고, 숨겨진 동안은 읽지 않는다.
 const PERIOD = 30_000
-const STATUS = { planned: '시작 전', in_progress: '진행 중', waiting: '기다리는 중', needs_you: '내 답을 기다림' }
+const STATUS = { planned: tr`시작 전`, in_progress: tr`진행 중`, waiting: tr`기다리는 중`, needs_you: tr`내 답을 기다림` }
 const SVG = 'http://www.w3.org/2000/svg'
 
 const get = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
@@ -94,9 +95,9 @@ function drawState(task) {
     spin.setAttribute('aria-hidden', 'true')
   }
   // 0.9.6 「답했음」으로 내린 카드는 패널의 남은 작업 카드와 같은 글을 쓴다
-  const state = el('p', 'state', spin, `${task.answered ? '답함, 봇 처리 대기' : (task.stateText ?? STATUS[task.status])}${percent}`)
+  const state = el('p', 'state', spin, `${task.answered ? tr`답함, 봇 처리 대기` : (task.stateText ?? STATUS[task.status])}${percent}`)
   // 카드는 짧게 두고, 무엇을 기다리는지는 마우스를 올리면 보인다.
-  if (task.waitsOn) state.title = `기다리는 것: ${task.waitsOn}`
+  if (task.waitsOn) state.title = tr`기다리는 것: ${task.waitsOn}`
   return state
 }
 
@@ -132,7 +133,7 @@ function part(title, ...body) {
   return filled.length ? el('section', 'part', el('h4', '', title), ...filled) : null
 }
 
-const STEP_MARK = { done: '끝남', now: '하는 중', left: '남음' }
+const STEP_MARK = { done: tr`끝남`, now: tr`하는 중`, left: tr`남음` }
 
 /**
  * 고른 카드 아래로 펼치는 상세. 단계, 지금 하는 일, 기다리는 것, 워커, 「대시보드」·「채팅」 단추 순이고 값이 없는 줄과 구역은 뺀다
@@ -160,7 +161,7 @@ function drawDetail(task) {
       )
     : null
   const doing = nowText(task.steps)
-  const waits = task.waitsOn ? ['기다리는 것', task.waitsOn] : task.question ? ['물은 것', task.question] : null
+  const waits = task.waitsOn ? [tr`기다리는 것`, task.waitsOn] : task.question ? [tr`물은 것`, task.question] : null
   const facts = [doing, waits].flatMap((pair) => (pair ? [el('li', '', `${pair[0]} `, el('strong', '', pair[1]))] : []))
   const workers = task.workers.length
     ? el(
@@ -183,14 +184,14 @@ function drawDetail(task) {
   return el(
     'div',
     'detail',
-    part('단계', steps),
+    part(tr`단계`, steps),
     facts.length ? el('ul', 'facts', ...facts) : null,
-    part(`워커 ${task.workers.length}`, workers),
+    part(tr`워커 ${task.workers.length}`, workers),
     drawActions(task)
   )
 }
 
-const OPENS = { chat: '채팅', task: '대시보드' }
+const OPENS = { chat: tr`채팅`, task: tr`대시보드` }
 
 /** 작업의 타임라인과 맡은 봇의 대화를 여는 단추. 「대시보드」는 항목이 있는 작업에만, 「채팅」은 패널 카드처럼 이 컴퓨터에서 열 수 있는 작업에만 둔다 @param {OpenTask} task */
 function drawActions(task) {
@@ -198,7 +199,7 @@ function drawActions(task) {
   /** @param {Opens} what */
   const button = (what) => {
     const busy = mine?.busy && mine.what === what
-    const node = el('button', 'open', busy ? '여는 중' : OPENS[what])
+    const node = el('button', 'open', busy ? tr`여는 중` : OPENS[what])
     node.setAttribute('type', 'button')
     node.dataset.action = what
     if (mine?.busy) node.setAttribute('disabled', '')
@@ -222,14 +223,14 @@ async function open(id, what) {
   let result
   try {
     await request(`${what}.open`, { id })
-    result = { id, what, text: `${OPENS[what]} 화면을 열었습니다.`, busy: false }
+    result = { id, what, text: tr`${OPENS[what]} 화면을 열었습니다.`, busy: false }
     setTimeout(() => {
       if (opened !== result) return
       opened = null
       draw()
     }, 5000)
   } catch (error) {
-    result = { id, what, text: `${OPENS[what]} 화면을 열지 못했습니다. (${/** @type {Error} */ (error).message})`, busy: false }
+    result = { id, what, text: tr`${OPENS[what]} 화면을 열지 못했습니다. (${/** @type {Error} */ (error).message})`, busy: false }
   }
   opened = result
   draw()
@@ -242,11 +243,11 @@ function draw() {
   // 고른 작업이 목록에서 사라졌으면 고름을 푼다.
   if (selected && !tasks.some(({ id }) => id === selected)) selected = null
   const lit = selected ? flowLinked(links, selected) : null
-  get('meta').textContent = `${computer || '모든 봇'}의 남은 작업 ${tasks.length}개 · ${clock(board.readAt)} 기준`
+  get('meta').textContent = tr`${computer || tr`모든 봇`}의 남은 작업 ${tasks.length}개 · ${clock(board.readAt)} 기준`
   main.hidden = false
   if (!columns.length) {
     const away = board.offline.some(({ name }) => name === computer)
-    main.replaceChildren(el('p', 'muted empty', away ? `${computer} 연결이 끊겨 작업을 읽지 못했습니다` : '남은 작업이 없습니다'))
+    main.replaceChildren(el('p', 'muted empty', away ? tr`${computer} 연결이 끊겨 작업을 읽지 못했습니다` : tr`남은 작업이 없습니다`))
     return
   }
   const left = main.scrollLeft
@@ -342,8 +343,8 @@ async function read() {
     const reason = /** @type {Error} */ (error).message
     // 앞서 읽은 것이 있으면 지우지 않고, 낡았다는 것을 함께 알린다.
     get('problem').textContent = board
-      ? `새로 읽지 못해 ${clock(board.readAt)}의 내용입니다. (${reason})`
-      : `읽지 못했습니다. (${reason})`
+      ? tr`새로 읽지 못해 ${clock(board.readAt)}의 내용입니다. (${reason})`
+      : tr`읽지 못했습니다. (${reason})`
     if (!board) get('meta').textContent = ''
   }
   reading = false

@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { nodeCommand } from '../cli'
 import { isObject } from '../remotereapply'
+import { tr } from '../../panel/i18n.js'
 
 const POLL_MS = 2_000
 /** 이보다 오래된 요청은 실행하지 않는다. 명령은 60초만 기다린다 */
@@ -55,7 +56,7 @@ const wordsOf = ({ file, script, dataDir }: Launcher) => [file, script, ...(data
 
 export function shLauncher(launcher: Launcher): string {
   const quote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`
-  return `#!/bin/sh\n# OrcaBoard가 켤 때마다 다시 씁니다. 고치지 마세요\nunset NODE_OPTIONS\nELECTRON_RUN_AS_NODE=1 exec ${wordsOf(launcher).map(quote).join(' ')} "$@"\n`
+  return tr`#!/bin/sh\n# OrcaBoard가 켤 때마다 다시 씁니다. 고치지 마세요\nunset NODE_OPTIONS\nELECTRON_RUN_AS_NODE=1 exec ${wordsOf(launcher).map(quote).join(' ')} "$@"\n`
 }
 
 /** 홈 폴더 이름에 한글이 있으면 cmd가 파일 글자를 잘못 읽어, 홈 경로는 환경 변수로 적는다 */
@@ -95,7 +96,7 @@ export async function startOrgCommands({ dataDir, handle, active, log, pollMs = 
       reported = ''
     } catch (error) {
       // 2초마다 같은 줄을 남기면 다른 컴퓨터가 읽는 기록(최근 200줄)이 밀려난다
-      const line = `조직 설정 명령 처리 실패: ${error}`
+      const line = tr`조직 설정 명령 처리 실패: ${error}`
       if (line !== reported) log(line)
       reported = line
     } finally {

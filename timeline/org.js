@@ -10,6 +10,7 @@ import { avatarStore, AVATAR_EVERY_MS, clock, stepPercent } from '../panel/forma
 import { stateOf, workingCount } from './format.js'
 import { holdFocus } from '../panel/screen.js'
 import { unfold } from '../panel/office/view.js'
+import { say, tr } from '../panel/i18n.js'
 /** @typedef {import('../src/protocol').Board} Board */
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
 /** @typedef {import('../src/protocol').Avatar} Avatar */
@@ -18,7 +19,7 @@ import { unfold } from '../panel/office/view.js'
 
 const PERIOD = 30_000
 /** 다른 봇에는 팀이 있는데 팀을 알 수 없는 봇을 묶는 이름 */
-const NO_TEAM = '기타'
+const NO_TEAM = tr`기타`
 
 const get = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
 
@@ -106,7 +107,7 @@ function fold(memory, openByDefault, key, className, summary, body) {
 /** 역할 한 줄. 줄이거나 뺀 글은 마우스를 올리면 전부 보인다 @param {string} role */
 function roleText(role) {
   const line = roleLine(role)
-  if (!line) return el('p', 'role none', '적힌 역할 없음')
+  if (!line) return el('p', 'role none', tr`적힌 역할 없음`)
   const text = el('p', 'role', line)
   text.title = role
   return text
@@ -124,7 +125,7 @@ function drawCard(bot, tasks) {
           return el('li', `st-${tone}`, el('b', '', word), ` #${task.number} ${task.title}${percent === null ? '' : ` · ${percent}%`}`)
         })
       )
-    : el('ul', 'list', el('li', 'none', '열린 작업 없음'))
+    : el('ul', 'list', el('li', 'none', tr`열린 작업 없음`))
   const working = workingCount(tasks)
   const others = tasks.length - working
   return el(
@@ -132,16 +133,16 @@ function drawCard(bot, tasks) {
     'card',
     el('header', '', drawAvatar(bot), el('div', '', el('h3', '', bot.name), el('p', 'where', bot.computer))),
     // 「설정」에 적은 짧은 소개가 있으면 그대로, 없으면 SOUL.md 첫 문단(specialty)을 줄여 보인다
-    el('h4', '', '역할·주요 담당 업무'),
+    el('h4', '', tr`역할·주요 담당 업무`),
     bot.intro ? el('p', 'role', bot.intro) : roleText(bot.role),
-    fold(opened, false, bot.id, 'more', el('summary', '', '진행 중인 작업 ', el('span', '', `${working}건${others ? ` · 그 밖 ${others}건` : ''}`)), list)
+    fold(opened, false, bot.id, 'more', el('summary', '', tr`진행 중인 작업 `, el('span', '', tr`${working}건${others ? tr` · 그 밖 ${others}건` : ''}`)), list)
   )
 }
 
 /** @param {ChartBot[]} bots @param {Map<string, OpenTask[]>} work */
 const countText = (bots, work) => {
   const n = workingCount(bots.flatMap((b) => work.get(b.id) ?? []))
-  return `봇 ${bots.length}개 · ${n ? `진행 중 ${n}건` : '진행 중 없음'}`
+  return tr`봇 ${bots.length}개 · ${n ? tr`진행 중 ${n}건` : tr`진행 중 없음`}`
 }
 
 /** @param {string} className @param {ChartBot[]} bots @param {Map<string, OpenTask[]>} work */
@@ -177,10 +178,10 @@ function draw() {
   const words = all.map((task) => stateOf(task).word)
   const parts = teams.map(([team, bots]) => `${team} ${bots.length}`)
   const tiles = [
-    [`${chart.bots.length}개`, noTeams ? '봇' : `봇(${parts.join(', ')})`],
-    [`${workingCount(all)}건`, '진행 중인 작업'],
-    [`${words.filter((w) => w === '결정 필요').length}건`, '내 결정 대기'],
-    [`${words.filter((w) => w === '외부 대기').length}건`, '외부 대기']
+    [tr`${chart.bots.length}개`, noTeams ? say('봇', '수') : tr`봇(${parts.join(', ')})`],
+    [tr`${workingCount(all)}건`, tr`진행 중인 작업`],
+    [tr`${words.filter((w) => w === tr`결정 필요`).length}건`, tr`내 결정 대기`],
+    [tr`${words.filter((w) => w === tr`외부 대기`).length}건`, tr`외부 대기`]
   ]
   get('kpi').replaceChildren(...tiles.map(([value, label]) => el('div', '', el('b', '', value), label)))
   get('kpi').hidden = false
@@ -195,11 +196,11 @@ function draw() {
   restore()
 
   get('meta').replaceChildren(
-    el('span', '', `기준 시각 ${clock(board?.readAt ?? chart.readAt)}`),
+    el('span', '', tr`기준 시각 ${clock(board?.readAt ?? chart.readAt)}`),
     // replaceChildren은 null을 「null」 글자로 넣어 빈 글자로 둔다
-    board ? '' : el('span', '', '작업을 아직 읽지 못함'),
-    chart.offline.length ? el('span', '', `연결 안 된 컴퓨터(${chart.offline.join(', ')})의 봇은 뺌`) : '',
-    noTeams ? '' : el('span', '', '팀 상자를 누르면 접히고 펼쳐짐')
+    board ? '' : el('span', '', tr`작업을 아직 읽지 못함`),
+    chart.offline.length ? el('span', '', tr`연결 안 된 컴퓨터(${chart.offline.join(', ')})의 봇은 뺌`) : '',
+    noTeams ? '' : el('span', '', tr`팀 상자를 누르면 접히고 펼쳐짐`)
   )
 }
 
@@ -216,9 +217,9 @@ async function read() {
   const [c, b] = await Promise.allSettled([request('org.chart', null), request('board.read', null)])
   const problems = []
   if (c.status === 'fulfilled') chart = c.value
-  else problems.push(`봇 목록을 읽지 못했습니다. (${c.reason?.message ?? c.reason})`)
+  else problems.push(tr`봇 목록을 읽지 못했습니다. (${c.reason?.message ?? c.reason})`)
   if (b.status === 'fulfilled') board = b.value
-  else problems.push(`작업을 읽지 못했습니다${board ? `. ${clock(board.readAt)}의 내용입니다` : ''}. (${b.reason?.message ?? b.reason})`)
+  else problems.push(tr`작업을 읽지 못했습니다${board ? tr`. ${clock(board.readAt)}의 내용입니다` : ''}. (${b.reason?.message ?? b.reason})`)
   get('problem').textContent = problems.join(' ')
   get('loading').hidden = true
   if (chart) void avatars.load(chart.bots.map((bot) => bot.id)).then((changed) => changed && draw())

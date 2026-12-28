@@ -2,6 +2,7 @@
 // 여러 Hossam 앱이 같은 규격을 쓴다: https://github.com/leekh4232/hossam-repo-sync/blob/main/docs/feedback-spec.md
 // 토큰과 device_code는 오류 문구·기록·화면에 넣지 않는다. 화면에 가는 글은 여기서 만든 것과 GitHub의 message뿐이다
 import type { SecretStore } from './credential'
+import { tr, words } from '../panel/i18n.js'
 
 /** 모든 Hossam 앱이 함께 쓰는 GitHub App의 Client ID(공개해도 되는 값) */
 const CLIENT_ID = 'Iv23li9tblDqvQfLGF2q'
@@ -62,7 +63,7 @@ export const post: Post = async (url, body, headers) => {
   } catch (error) {
     const { code, cause } = error as { code?: string; cause?: { code?: string } }
     if (BEFORE_CONNECT.includes(code ?? cause?.code ?? '')) throw new NotConnected()
-    throw new Error('응답 없음')
+    throw new Error(tr`응답 없음`)
   }
   // 본문을 읽지 못해도 상태 코드로 까닭을 안다
   return { status: response.status, header: (name) => response.headers.get(name), text: await response.text().catch(() => '') }
@@ -88,25 +89,25 @@ async function askLogin(send: Post, url: string, fields: Record<string, string>)
       'Content-Type': 'application/x-www-form-urlencoded'
     })
   } catch {
-    throw new FeedbackError('unreachable', 'GitHub에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 보내세요.')
+    throw new FeedbackError('unreachable', tr`GitHub에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 보내세요.`)
   }
   const { status } = answer
-  if (status === 429 || status >= 500) throw new FeedbackError('unreachable', `GitHub 로그인이 잠시 되지 않습니다(HTTP ${status}). 조금 뒤에 다시 보내세요.`)
+  if (status === 429 || status >= 500) throw new FeedbackError('unreachable', tr`GitHub 로그인이 잠시 되지 않습니다(HTTP ${status}). 조금 뒤에 다시 보내세요.`)
   const data = parseJson(answer.text)
-  if (status !== 200 && !data.error) throw new FeedbackError('failed', `GitHub 로그인을 하지 못했습니다(HTTP ${status}).`)
+  if (status !== 200 && !data.error) throw new FeedbackError('failed', tr`GitHub 로그인을 하지 못했습니다(HTTP ${status}).`)
   return data
 }
 
-const LOGIN_ERRORS: Record<string, string> = {
+const LOGIN_ERRORS: Record<string, string> = words({
   expired_token: '로그인 코드의 시간이 지났습니다. 다시 보내면 새 코드를 받습니다.',
   access_denied: 'GitHub에서 로그인을 취소했습니다. 다시 보내면 새 코드를 받습니다.',
   device_flow_disabled: '이 앱의 GitHub 로그인이 꺼져 있습니다. 앱을 만든 사람이 설정을 고쳐야 합니다.',
   incorrect_client_credentials: '이 앱의 GitHub 로그인 설정이 맞지 않습니다. 앱을 만든 사람이 고쳐야 합니다.'
-}
+})
 
 function loginError(error: unknown): FeedbackError {
   const name = typeof error === 'string' ? error : ''
-  return new FeedbackError('failed', LOGIN_ERRORS[name] ?? `GitHub 로그인에 실패했습니다${name && `(${name})`}.`)
+  return new FeedbackError('failed', LOGIN_ERRORS[name] ?? tr`GitHub 로그인에 실패했습니다${name && `(${name})`}.`)
 }
 
 // ── 보내기 한 번 ─────────────────────────────────────────
@@ -130,7 +131,7 @@ export function createJob(pause = (ms: number) => new Promise<void>((resolve) =>
   let stop: () => void = () => undefined
   const stopped = new Promise<void>((resolve) => (stop = resolve))
   const check = () => {
-    if (cancelled) throw new FeedbackError('cancelled', '취소했습니다.')
+    if (cancelled) throw new FeedbackError('cancelled', tr`취소했습니다.`)
   }
   return {
     cancel() {
@@ -280,15 +281,15 @@ export function createAccount(store: SecretStore, send: Post, now: () => number 
 
 // ── 이슈 등록 ────────────────────────────────────────────
 
-const REASONS: Record<number, string> = {
+const REASONS: Record<number, string> = words({
   403: '이 계정으로는 이슈를 등록할 수 없다고 GitHub이 답했습니다. 앱의 권한이나 저장소·계정의 제한 때문일 수 있습니다',
   404: '저장소를 찾지 못했거나, 이 로그인으로는 그 저장소에 이슈를 등록할 수 없습니다',
   410: '이 저장소는 지금 이슈를 받지 않습니다',
   422: 'GitHub이 제목이나 내용을 받지 않았습니다'
-}
+})
 
 export async function createIssue(send: Post, token: string, title: string, body: string): Promise<Issue> {
-  const unknown = new FeedbackError('unknown', 'GitHub의 응답을 받지 못해 등록됐는지 알 수 없습니다.')
+  const unknown = new FeedbackError('unknown', tr`GitHub의 응답을 받지 못해 등록됐는지 알 수 없습니다.`)
   let answer: Answer
   try {
     answer = await send(ISSUES_URL, JSON.stringify({ title, body }), {
@@ -298,7 +299,7 @@ export async function createIssue(send: Post, token: string, title: string, body
       Authorization: `Bearer ${token}`
     })
   } catch (error) {
-    if (error instanceof NotConnected) throw new FeedbackError('failed', 'GitHub에 연결하지 못해 보내지 못했습니다. 인터넷 연결을 확인한 뒤 다시 보내세요.')
+    if (error instanceof NotConnected) throw new FeedbackError('failed', tr`GitHub에 연결하지 못해 보내지 못했습니다. 인터넷 연결을 확인한 뒤 다시 보내세요.`)
     throw unknown
   }
   const { status, header } = answer
@@ -310,9 +311,9 @@ export async function createIssue(send: Post, token: string, title: string, body
   }
   // 등록한 뒤에 응답만 실패했을 수 있다
   if (status >= 500) throw unknown
-  if (status === 401) throw new FeedbackError('unauthorized', 'GitHub이 로그인을 받지 않았습니다. 로그아웃한 뒤 다시 보내세요.')
+  if (status === 401) throw new FeedbackError('unauthorized', tr`GitHub이 로그인을 받지 않았습니다. 로그아웃한 뒤 다시 보내세요.`)
   const limited = status === 429 || (status === 403 && (header('retry-after') !== null || header('x-ratelimit-remaining') === '0'))
-  const reason = limited ? '짧은 시간에 요청이 많아 GitHub이 잠시 막았습니다. 조금 뒤에 다시 보내세요' : (REASONS[status] ?? 'GitHub이 요청을 받지 않았습니다')
+  const reason = limited ? tr`짧은 시간에 요청이 많아 GitHub이 잠시 막았습니다. 조금 뒤에 다시 보내세요` : (REASONS[status] ?? tr`GitHub이 요청을 받지 않았습니다`)
   const message = typeof data.message === 'string' ? data.message.slice(0, 300) : ''
-  throw new FeedbackError('failed', `${reason}(HTTP ${status}).${message && ` GitHub의 답: ${message}`}`)
+  throw new FeedbackError('failed', `${reason}(HTTP ${status}).${message && tr` GitHub의 답: ${message}`}`)
 }

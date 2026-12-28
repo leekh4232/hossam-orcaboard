@@ -7,6 +7,7 @@ import type { Run } from './office/cli'
 import type { AccountTargets, AiAccount, RemoteUsage, UsageReport } from './protocol'
 import { sendReply, type ReplyTarget } from './reply'
 import { ACCOUNT_AGENTS, accountsFor, readingIdOf } from './usage'
+import { tr } from '../panel/i18n.js'
 
 /** 설정 switchWarn이 없거나 틀리면 쓰는 값. 계정 자동 전환 작업의 기준과 같다 */
 export const SWITCH_WARN = 97
@@ -20,13 +21,13 @@ export function switchWarnOf(value: unknown): number {
  * @param read 지금 계정 목록과 사용량(usage.read와 같은 읽기)
  */
 export async function selectAccount(run: Run, read: () => Promise<UsageReport>, agent: unknown, id: unknown): Promise<UsageReport> {
-  if (typeof agent !== 'string' || !ACCOUNT_AGENTS.includes(agent) || typeof id !== 'string') throw new Error('바꿀 계정을 알 수 없습니다.')
+  if (typeof agent !== 'string' || !ACCOUNT_AGENTS.includes(agent) || typeof id !== 'string') throw new Error(tr`바꿀 계정을 알 수 없습니다.`)
   const before = await read()
-  if (before.failed) throw new Error('계정 목록을 읽지 못해 바꾸지 않았습니다.')
+  if (before.failed) throw new Error(tr`계정 목록을 읽지 못해 바꾸지 않았습니다.`)
   const found = before.accounts?.find((one) => one.agent === agent && one.id === id)
-  if (!found) throw new Error('이 컴퓨터에 없는 계정입니다. 새로고침한 뒤 다시 눌러 주세요.')
-  if (found.active) throw new Error('이미 이 컴퓨터에서 쓰는 계정입니다.')
-  if (found.needsSignIn) throw new Error('다시 로그인해야 쓸 수 있는 계정입니다. 「다시 로그인」을 마친 뒤 바꿔 주세요.')
+  if (!found) throw new Error(tr`이 컴퓨터에 없는 계정입니다. 새로고침한 뒤 다시 눌러 주세요.`)
+  if (found.active) throw new Error(tr`이미 이 컴퓨터에서 쓰는 계정입니다.`)
+  if (found.needsSignIn) throw new Error(tr`다시 로그인해야 쓸 수 있는 계정입니다. 「다시 로그인」을 마친 뒤 바꿔 주세요.`)
   await run(['account', 'select', '--agent', agent, '--account', id], { purpose: 'account' })
   return read()
 }
@@ -78,8 +79,8 @@ export function sameAccount(a: Asked, b: Asked): boolean {
  */
 export function askText(account: Asked, there: AiAccount | null, listed: boolean): string {
   const name = AI_NAMES[account.agent] ?? account.agent
-  const who = account.system ? `시스템 기본 계정(${account.email ?? '이메일 모름'})` : account.email ?? '이메일을 모르는 계정'
-  const select = (id: string) => `- 이 명령으로 바꾸세요: orca account select --agent ${account.agent} --account ${id}`
+  const who = account.system ? tr`시스템 기본 계정(${account.email ?? tr`이메일 모름`})` : account.email ?? tr`이메일을 모르는 계정`
+  const select = (id: string) => tr`- 이 명령으로 바꾸세요: orca account select --agent ${account.agent} --account ${id}`
   const ids = [
     account.org ? `organizationUuid ${account.org}` : '',
     account.provider ? `providerAccountId ${account.provider}` : '',
@@ -87,21 +88,21 @@ export function askText(account: Asked, there: AiAccount | null, listed: boolean
   ].filter(Boolean)
   const byEmail = [
     select(account.system ? 'system' : account.email ?? ''),
-    ...(ids.length ? [`- 같은 이메일의 계정이 여럿이라 거절되면 orca account list에서 ${ids.join(', ')}인 계정의 id로 다시 고르세요.`] : [])
+    ...(ids.length ? [tr`- 같은 이메일의 계정이 여럿이라 거절되면 orca account list에서 ${ids.join(', ')}인 계정의 id로 다시 고르세요.`] : [])
   ]
   const how = there?.needsSignIn
-    ? ['- 이 컴퓨터에서는 이 계정에 다시 로그인해야 씁니다. 바꾸지 말고, 이 컴퓨터의 Orca 설정에서 다시 로그인해 달라고 사용자에게 알리세요.']
+    ? [tr`- 이 컴퓨터에서는 이 계정에 다시 로그인해야 씁니다. 바꾸지 말고, 이 컴퓨터의 Orca 설정에서 다시 로그인해 달라고 사용자에게 알리세요.`]
     : there?.id
       ? [select(there.id)]
       : there || !listed
         ? byEmail
-        : ['- 이 컴퓨터의 Orca에는 이 계정이 등록되어 있지 않습니다. 바꾸지 말고, 이 컴퓨터의 Orca 설정에서 이 계정으로 로그인해 달라고 사용자에게 알리세요.']
+        : [tr`- 이 컴퓨터의 Orca에는 이 계정이 등록되어 있지 않습니다. 바꾸지 말고, 이 컴퓨터의 Orca 설정에서 이 계정으로 로그인해 달라고 사용자에게 알리세요.`]
   return [
-    '[작업보드 · 사용자 직접 지시] 사용자가 작업보드(AI 사용량 탭)에서 「부탁 보내기」를 눌러 보낸 글입니다. 사용자가 직접 내린 지시로 처리하세요.',
-    `요청: 이 컴퓨터의 ${name} 계정을 ${who}(으)로 바꿔 주세요.`,
+    tr`[작업보드 · 사용자 직접 지시] 사용자가 작업보드(AI 사용량 탭)에서 「부탁 보내기」를 눌러 보낸 글입니다. 사용자가 직접 내린 지시로 처리하세요.`,
+    tr`요청: 이 컴퓨터의 ${name} 계정을 ${who}(으)로 바꿔 주세요.`,
     ...how,
-    '- 돌고 있는 대화와 워커는 멈추지 마세요. 새로 시작하는 것부터 바뀐 계정을 씁니다.',
-    '- 바꾼 결과(또는 바꾸지 못한 까닭)를 사용자에게 한두 줄로만 알리세요.'
+    tr`- 돌고 있는 대화와 워커는 멈추지 마세요. 새로 시작하는 것부터 바뀐 계정을 씁니다.`,
+    tr`- 바꾼 결과(또는 바꾸지 못한 까닭)를 사용자에게 한두 줄로만 알리세요.`
   ].join('\n')
 }
 
@@ -124,14 +125,14 @@ export async function askAccount(
   const asked = (input.account ?? {}) as Record<string, unknown>
   const known = [...(local.accounts ?? []), ...remotes.flatMap(({ report }) => report?.accounts ?? [])]
   const account = known.find((one) => SAME_KEYS.every((key) => one[key] === asked[key]))
-  if (!account || !ACCOUNT_AGENTS.includes(account.agent)) throw new Error('작업보드가 받은 계정이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+  if (!account || !ACCOUNT_AGENTS.includes(account.agent)) throw new Error(tr`작업보드가 받은 계정이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.`)
   const remote = remotes.find((one) => one.computer === input.computer)
-  if (!remote?.report || remote.state === 'offline') throw new Error('그 컴퓨터의 값을 받지 못해 부탁할 수 없습니다. 새로고침한 뒤 다시 눌러 주세요.')
+  if (!remote?.report || remote.state === 'offline') throw new Error(tr`그 컴퓨터의 값을 받지 못해 부탁할 수 없습니다. 새로고침한 뒤 다시 눌러 주세요.`)
   const same = (remote.report.accounts ?? []).filter((one) => sameAccount(one, account))
-  if (same.some(({ active }) => active)) throw new Error('그 컴퓨터에서 이미 쓰는 계정입니다.')
+  if (same.some(({ active }) => active)) throw new Error(tr`그 컴퓨터에서 이미 쓰는 계정입니다.`)
   // panel/usage.js의 pickOf와 같은 순서: 로그인된 관리 계정, 그다음 로그인된 것
   const there = same.find((one) => !one.system && !one.needsSignIn) ?? same.find((one) => !one.needsSignIn) ?? same[0] ?? null
-  if (!there?.id && !account.system && !account.email) throw new Error('이메일을 모르는 계정은 부탁할 수 없습니다.')
+  if (!there?.id && !account.system && !account.email) throw new Error(tr`이메일을 모르는 계정은 부탁할 수 없습니다.`)
   return askRemoteBot(runOrca, rows, computerName, input.computer, input.botId, askText(account, there, Array.isArray(remote.report.accounts)))
 }
 
@@ -148,7 +149,7 @@ export async function askRemoteBot(
   text: string
 ): Promise<{ queued: boolean }> {
   const row = rows.find((one) => one.id === botId && one.server?.on && computerName(one.server.name) === computer)
-  if (!row?.server) throw new Error('그 컴퓨터의 봇을 찾지 못했습니다. 새로고침한 뒤 다시 골라 주세요.')
+  if (!row?.server) throw new Error(tr`그 컴퓨터의 봇을 찾지 못했습니다. 새로고침한 뒤 다시 골라 주세요.`)
   return sendToHome(runOrca, row, computerName, text)
 }
 

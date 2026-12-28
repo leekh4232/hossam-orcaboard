@@ -8,6 +8,7 @@ import { readLive, readLiveWorkers, readOrigin } from './board'
 import { OrcaTimeout, type RunOrca } from './cli'
 import { sendReply, SentUnknown, type Replying } from './reply'
 import type { Board, OpenTask } from './protocol'
+import { say, tr, words } from '../panel/i18n.js'
 
 export type StopKind = 'done' | 'canceled'
 
@@ -21,13 +22,13 @@ export type StopResult = {
 /** 봇에게 적어 보내는 닫는 까닭. 항목 기록에 남는다 */
 export const STOP_REASON = '사용자가 작업보드에서 종료함'
 
-const NAMES: Record<StopKind, string> = { done: '완료', canceled: '취소' }
+const NAMES: Record<StopKind, string> = words({ done: '완료', canceled: '취소' }, '상태')
 
 /** 봇이 그대로 실행할 닫기 명령. 옵션은 bot item done·cancel 도움말의 모양이다 */
 export function closeCommand(kind: StopKind, number: number): string {
   return kind === 'done'
-    ? `orca bot item done ${number} --force --reason "${STOP_REASON}"`
-    : `orca bot item cancel ${number} --reason "${STOP_REASON}" --force`
+    ? `orca bot item done ${number} --force --reason "${say(STOP_REASON)}"`
+    : `orca bot item cancel ${number} --reason "${say(STOP_REASON)}" --force`
 }
 
 /**
@@ -38,20 +39,20 @@ export function closeCommand(kind: StopKind, number: number): string {
 export function stopText(kind: StopKind, number: number | null, stopped: number, worker = false): string {
   if (worker) {
     return [
-      `사용자가 작업보드에서 이 워커에게 맡긴 작업을 「${NAMES[kind]}」로 종료했습니다. 사용자가 직접 내린 지시로 처리하세요. 이 워커는 작업보드가 멈췄습니다.`,
-      '- 이 작업의 워커를 다시 시작하지 말고, 이 작업의 시험·검증·남은 단계도 더 진행하지 마세요.',
-      '- 이 대화의 다른 일과 다른 워커는 멈추지 말고 그대로 이어서 하세요.',
-      '- 이 워커의 작업공간과 브랜치는 지우지 말고 그대로 두세요. 커밋하지 않은 변경도 그대로 둡니다.',
-      '- 사용자에게는 한두 줄로만 알리세요.'
+      tr`사용자가 작업보드에서 이 워커에게 맡긴 작업을 「${NAMES[kind]}」로 종료했습니다. 사용자가 직접 내린 지시로 처리하세요. 이 워커는 작업보드가 멈췄습니다.`,
+      tr`- 이 작업의 워커를 다시 시작하지 말고, 이 작업의 시험·검증·남은 단계도 더 진행하지 마세요.`,
+      tr`- 이 대화의 다른 일과 다른 워커는 멈추지 말고 그대로 이어서 하세요.`,
+      tr`- 이 워커의 작업공간과 브랜치는 지우지 말고 그대로 두세요. 커밋하지 않은 변경도 그대로 둡니다.`,
+      tr`- 사용자에게는 한두 줄로만 알리세요.`
     ].join('\n')
   }
   const chat = number === null
   return [
-    `사용자가 작업보드에서 이 ${chat ? '대화 ' : ''}작업을 「${NAMES[kind]}」로 종료했습니다. 사용자가 직접 내린 지시로 처리하세요.${stopped ? ` 이 ${chat ? '대화가 맡긴' : '항목에 연결된'} 워커 ${stopped}개는 작업보드가 멈췄습니다.` : ''}`,
-    '- 워커를 다시 시작하지 말고, 시험·검증·남은 단계도 더 진행하지 마세요.',
-    ...(chat ? [] : [`- 지금 이 항목을 닫으세요: ${closeCommand(kind, number)}`]),
-    '- 워커의 작업공간과 브랜치는 지우지 말고 그대로 두세요. 커밋하지 않은 변경도 그대로 둡니다.',
-    `- ${chat ? '' : '닫은 뒤 '}사용자에게는 한두 줄로만 알리세요.`
+    tr`사용자가 작업보드에서 이 ${chat ? tr`대화 ` : ''}작업을 「${NAMES[kind]}」로 종료했습니다. 사용자가 직접 내린 지시로 처리하세요.${stopped ? tr` 이 ${chat ? tr`대화가 맡긴` : tr`항목에 연결된`} 워커 ${stopped}개는 작업보드가 멈췄습니다.` : ''}`,
+    tr`- 워커를 다시 시작하지 말고, 시험·검증·남은 단계도 더 진행하지 마세요.`,
+    ...(chat ? [] : [tr`- 지금 이 항목을 닫으세요: ${closeCommand(kind, number)}`]),
+    tr`- 워커의 작업공간과 브랜치는 지우지 말고 그대로 두세요. 커밋하지 않은 변경도 그대로 둡니다.`,
+    tr`- ${chat ? '' : tr`닫은 뒤 `}사용자에게는 한두 줄로만 알리세요.`
   ].join('\n')
 }
 
@@ -80,13 +81,13 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * 멈출 워커는 그 항목의 dispatch 링크(replying의 dispatches), 대화 작업 카드면 그 대화가 맡긴 워커로만 정하고, 이름이나 프로젝트로 고르지 않는다
  */
 export async function stopTask(runOrca: RunOrca, replying: Replying, id: unknown, kind: unknown): Promise<StopResult> {
-  if (kind !== 'done' && kind !== 'canceled') throw new Error('종료 방법을 알 수 없습니다.')
+  if (kind !== 'done' && kind !== 'canceled') throw new Error(tr`종료 방법을 알 수 없습니다.`)
   const target = typeof id === 'string' ? replying.get(id) : undefined
   const chatId = target?.chatWork ? target.chatId : null
   if (!target || (chatId === null && (!target.dispatches || target.number === null))) {
-    throw new Error('지금 종료할 수 있는 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.')
+    throw new Error(tr`지금 종료할 수 있는 작업이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.`)
   }
-  if (!target.botId) throw new Error('이 작업의 봇을 몰라 종료할 수 없습니다.')
+  if (!target.botId) throw new Error(tr`이 작업의 봇을 몰라 종료할 수 없습니다.`)
   const on = target.on ? ['--environment', target.on] : []
   const dispatches = target.dispatches ?? []
 
@@ -98,10 +99,10 @@ export async function stopTask(runOrca: RunOrca, replying: Replying, id: unknown
       refs = dispatches.filter((ref) => live.has(ref))
     }
   } catch (error) {
-    throw new Error(`워커 목록을 읽지 못해 아무것도 하지 않았습니다. (${message(error)})`)
+    throw new Error(tr`워커 목록을 읽지 못해 아무것도 하지 않았습니다. (${message(error)})`)
   }
 
-  if (target.worker && !refs.length) throw new Error('이 워커는 이미 끝났거나 멈춰 아무것도 하지 않았습니다. 새로고침해 주세요.')
+  if (target.worker && !refs.length) throw new Error(tr`이 워커는 이미 끝났거나 멈춰 아무것도 하지 않았습니다. 새로고침해 주세요.`)
 
   // 워커마다 따로 멈추고, 하나가 실패해도 나머지는 멈춘다
   const results = await Promise.allSettled(refs.map((ref) => runOrca(['orchestration', 'worker-stop', '--dispatch', ref, ...on])))
@@ -110,7 +111,7 @@ export async function stopTask(runOrca: RunOrca, replying: Replying, id: unknown
   if (failed.length) {
     const unknown = failed.some((reason) => reason instanceof OrcaTimeout)
     throw new Error(
-      `워커 ${refs.length}개 가운데 ${stopped}개를 멈췄고 ${failed.length}개는 ${unknown ? '멈췄는지 확인하지' : '멈추지'} 못했습니다. 봇에게 종료 요청은 보내지 않았습니다. (${message(failed[0])})`
+      tr`워커 ${refs.length}개 가운데 ${stopped}개를 멈췄고 ${failed.length}개는 ${unknown ? tr`멈췄는지 확인하지` : tr`멈추지`} 못했습니다. 봇에게 종료 요청은 보내지 않았습니다. (${message(failed[0])})`
     )
   }
 
@@ -119,8 +120,8 @@ export async function stopTask(runOrca: RunOrca, replying: Replying, id: unknown
     const sent = await sendReply(runOrca, replying, id, stopText(kind, target.number, stopped, !!target.worker), async () => undefined)
     return { stopped, queued: sent.queued }
   } catch (error) {
-    if (error instanceof SentUnknown) throw new Error(`${stopped ? `워커 ${stopped}개를 멈췄습니다. ` : ''}봇에게 종료 요청을 ${message(error)}`)
-    throw new Error(`${stopped ? `워커 ${stopped}개를 멈췄지만 ` : ''}봇에게 종료 요청을 보내지 못했습니다. ${message(error)}`)
+    if (error instanceof SentUnknown) throw new Error(tr`${stopped ? tr`워커 ${stopped}개를 멈췄습니다. ` : ''}봇에게 종료 요청을 ${message(error)}`)
+    throw new Error(tr`${stopped ? tr`워커 ${stopped}개를 멈췄지만 ` : ''}봇에게 종료 요청을 보내지 못했습니다. ${message(error)}`)
   }
 }
 

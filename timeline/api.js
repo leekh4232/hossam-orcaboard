@@ -1,6 +1,10 @@
 // 대시보드 페이지와 플러그인 worker의 로컬 서버 사이의 연결. 주소의 첫 경로가 실행마다 달라 상대 주소로만 부른다. 접근 토큰은 쿠키로 간다.
 // @ts-check
 
+import { tr, translatePage } from '../panel/i18n.js'
+
+translatePage()
+
 /** 서버 주소(/<실행마다 다른 값>/) */
 const base = new URL('../', location.href)
 
@@ -17,7 +21,7 @@ export async function request(name, input) {
     body: JSON.stringify(input)
   })
   const answer = await response.json().catch(() => null)
-  if (!answer?.ok) throw new Error(answer?.error ?? `대시보드 서버가 ${response.status}로 답했습니다`)
+  if (!answer?.ok) throw new Error(answer?.error ?? tr`대시보드 서버가 ${response.status}로 답했습니다`)
   return answer.result
 }
 
