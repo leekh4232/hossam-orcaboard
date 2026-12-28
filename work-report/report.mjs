@@ -1,0 +1,428 @@
+// 업무 보고 자료를 모으고(collect) 대시보드 HTML을 만들어(build) 보여 준다(show). 쓰는 법은 옆의 guide.md에 있다.
+// - OrcaBoard가 이 폴더에 둔 실행 파일(report, 윈도우는 report.cmd)이 Orca에 든 Node로 돌린다. 따로 설치할 것이 없고, node report.mjs로도 돈다
+// - orca 명령은 읽기만 한다. 파일은 data.json과 임시 폴더의 보고서만 만든다
+import { execFile, spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { basename, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const HELP = `업무 보고 자료를 모으고 보고서를 만드는 명령
+
+  report collect -o <data.json> [--bot <이름이나 id> ...] [--today]
+  report build <data.json> [--open] [--chat]
+  report show <보고서.html> [--open] [--chat]
+
+  collect  봇의 채팅과 워커에서 일을 모음. --bot은 그 봇의 일만, --today는 오늘 끝난 일도 표에 넣음
+  build    data.json으로 보고서를 만들고 파일 위치를 출력함. 막힘·답 기다림인데 note가 비었으면 만들지 않음
+  show     만든 보고서를 다시 보임
+  --open   이 컴퓨터의 브라우저 창으로 띄움
+  --chat   이 Orca 대화 안에 보이게 두고, 답에 적을 줄을 출력함`
+
+const TEMPLATE = fileURLToPath(new URL('template.html', import.meta.url))
+const TIMEOUT_MS = 20_000
+const DAY_MS = 86_400_000
+
+const [RUNNING, BLOCKED, WAITING, DONE] = ['돌고 있음', '막힘', '답 기다림', '끝남']
+const STATES = { working: RUNNING, blocked: BLOCKED, permission: BLOCKED, waiting: WAITING, done: DONE }
+/** 표에 놓는 순서이기도 하다 */
+const COLORS = { [BLOCKED]: 'r', [WAITING]: 'y', [RUNNING]: 'g', [DONE]: 'g' }
+const NOT_FAILED = [undefined, null, 'success', 'completed', 'interrupted', 'cancelled', 'stopped']
+const NO_REPO = '프로젝트 없음'
+const UNKNOWN = '확인 필요'
+
+const pad = (n) => String(n).padStart(2, '0')
+const day = (d) => `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+const clock = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`
+const stamp = (d) => `${day(d)} ${clock(d)}`
+const line = (j) => `- ${j.status} · ${j.owner} · ${j.name}`
+const needsNote = (jobs) => jobs.filter((j) => [BLOCKED, WAITING].includes(j.status) && !String(j.note ?? '').trim())
+
+// ---- orca 읽기
+
+/** 윈도우의 orca는 .cmd라 cmd.exe로 부른다. cmd가 풀어 버리는 글자가 든 값은 넘기지 않는다 */
+function commandOf(words) {
+  if (process.platform !== 'win32') return [words[0], words.slice(1), {}]
+  if (words.some((word) => /["%]/.test(word))) throw new Error('명령에 넣을 수 없는 이름')
+  return ['cmd.exe', ['/d', '/s', '/c', `"${words.map((word) => `"${word}"`).join(' ')}"`], { windowsVerbatimArguments: true }]
+}
+
+/** 실패해도 던지지 않고 까닭(why)을 준다. 한 컴퓨터를 읽지 못해도 나머지로 보고서를 만든다 */
+async function orca(args, server) {
+  try {
+    const words = [process.env.ORCA_CLI_COMMAND || 'orca', ...args, ...(server ? ['--environment', server] : []), '--json']
+    const [file, rest, options] = commandOf(words)
+    const { error, stdout } = await new Promise((done) =>
+      execFile(file, rest, { ...options, timeout: TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout) => done({ error, stdout }))
+    )
+    if (error?.killed) return { why: `${TIMEOUT_MS / 1000}초 안에 답이 없음` }
+    if (error?.code === 'ENOENT') return { why: 'orca 명령을 찾지 못함' }
+    const { result } = JSON.parse(stdout)
+    return result ? { result } : { why: '읽지 못함' }
+  } catch {
+    return { why: '읽지 못함' }
+  }
+}
+
+// ---- 모으기
+
+/** 보고서에 넣을 글. 메일 주소·홈 폴더 경로·대화 id를 지운다 */
+function clean(text, limit = Infinity) {
+  let out = String(text ?? '').replace(/\s+/g, ' ').trim()
+  // 봇 사이의 메일은 머리글을 떼고 제목부터, OrcaBoard의 답글은 머리말을 떼고 쓴다
+  if (/^(────|\[Orca:)/.test(out) && out.includes('Subject:')) out = out.slice(out.indexOf('Subject:') + 8)
+  out = out
+    .replace(/^\s*\[(항목 #\d+|워커 「[^」]*」)[^\]]*\]\s*/, '')
+    .replace(/orca_session\S*/gi, '')
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '(메일 주소)')
+    .replaceAll(homedir(), '~')
+    .replace(/(\/Users|\/home|[A-Za-z]:\\Users)[\\/][^\\/\s]+/g, '~')
+    .trim()
+  return out.length <= limit ? out : `${out.slice(0, limit - 1)}…`
+}
+
+function elapsed(ms) {
+  const minutes = Math.max(0, Math.floor(ms / 60_000))
+  const [days, hours] = [Math.floor(minutes / 1440), Math.floor((minutes % 1440) / 60)]
+  if (days) return `${days}일 ${hours}시간`
+  return hours ? `${hours}시간 ${minutes % 60}분` : `${minutes}분`
+}
+
+/** since는 지금 상태가 시작된 때다. 끝난 일에서는 끝난 시각이다 */
+function job({ name, owner, repo, status, since, asked, said, worker }) {
+  return { name: clean(name, 60) || '이름 없는 일', owner, repo, status, note: '', asked: clean(asked, 200), said: clean(said, 200), since, worker }
+}
+
+function chatJobs(bot, chats, agents, now) {
+  const jobs = []
+  for (const chat of chats) {
+    const turn = chat.lastTurn
+    // 이 보고를 만드는 대화는 뺀다
+    if (!turn || chat.self) continue
+    const open = turn.state === 'open'
+    if (!open && now - turn.at > DAY_MS) continue
+    const live = STATES[agents.get(chat.id)?.state]
+    const ended = NOT_FAILED.includes(turn.outcome) ? DONE : BLOCKED
+    const status = !open ? ended : !live || live === DONE ? RUNNING : live
+    jobs.push(job({ name: chat.lastAsked || chat.title, owner: bot, repo: NO_REPO, status, since: turn.at, asked: chat.lastAsked, said: chat.lastSaid, worker: false }))
+  }
+  return jobs
+}
+
+function workerJobs(worktrees, chatOwner) {
+  const panes = new Map(worktrees.flatMap((w) => w.agents.map((a) => [a.paneKey, a])))
+  /** 맡긴 쪽을 따라 올라가 봇을 찾는다 */
+  const ownerOf = (agent) => {
+    const seen = new Set()
+    while (agent && !seen.has(agent.paneKey)) {
+      seen.add(agent.paneKey)
+      const parent = agent.parentPaneKey ?? ''
+      const owner = chatOwner.get(/structured-agent-session-([0-9a-f-]{36})/.exec(parent)?.[1])
+      if (owner) return owner
+      agent = panes.get(parent)
+    }
+    return null
+  }
+  const jobs = []
+  for (const w of worktrees) {
+    const repo = w.workspaceKind === 'git' ? w.repo : NO_REPO
+    for (const a of w.agents) {
+      if (chatOwner.has(a.orcaSessionId)) continue
+      jobs.push(job({ name: a.taskTitle || a.conversationName || a.prompt, owner: ownerOf(a) ?? w.bot ?? UNKNOWN, repo, status: STATES[a.state] ?? RUNNING, since: a.stateStartedAt, asked: a.prompt, said: a.lastAssistantMessage, worker: true }))
+    }
+    if (!w.agents.length && ['working', 'permission'].includes(w.status)) {
+      jobs.push(job({ name: w.displayName, owner: w.bot ?? UNKNOWN, repo, status: STATES[w.status], worker: true }))
+    }
+  }
+  return jobs
+}
+
+async function collect({ output, only, today }) {
+  if (!output) throw new Error('-o 뒤에 자료를 둘 파일을 적어 주세요.')
+  const now = Date.now()
+  const [listed, environments] = await Promise.all([orca(['bot', 'list']), only.length ? null : orca(['environment', 'list'])])
+  if (!listed.result) throw new Error(`봇 목록: ${listed.why}`)
+  let bots = listed.result.bots.map(({ id, name, server }) => ({ id, name, server: server?.on ?? null, computer: server?.name ?? '이 컴퓨터' }))
+  if (only.length) {
+    bots = bots.filter((bot) => only.some((word) => bot.id === word || bot.name.includes(word)))
+    if (!bots.length) throw new Error(`그런 봇이 없습니다: ${only.join(', ')}`)
+  }
+  // 고른 봇이 있으면 그 봇이 있는 컴퓨터만 읽는다
+  const places = new Map(bots.map((bot) => [bot.server, bot.computer]))
+  const missing = []
+  if (!only.length) {
+    places.set(null, '이 컴퓨터')
+    for (const { name } of environments.result?.environments ?? []) if (![...places.values()].includes(name)) places.set(name, name)
+    if (!environments.result) missing.push(`연결된 컴퓨터 목록: ${environments.why}`)
+  }
+  const [trees, chats] = await Promise.all([
+    Promise.all([...places].map(async ([server, computer]) => ({ computer, ...(await orca(['worktree', 'ps', '--since', '1d', '--limit', '500'], server)) }))),
+    Promise.all(bots.map(async (bot) => ({ bot, ...(await orca(['bot', 'chats', '--bot', bot.id], bot.server)) })))
+  ])
+  for (const { computer, result, why } of trees) {
+    if (!result) missing.push(`${computer}의 워커: ${why}`)
+    else if (result.truncated) missing.push(`${computer}의 워커: 작업 공간이 500개를 넘어 일부만 읽음`)
+  }
+  for (const { bot, result, why } of chats) if (!result) missing.push(`${bot.name}의 채팅: ${why}`)
+
+  const worktrees = trees.flatMap(({ result }) => result?.worktrees ?? [])
+  const agents = new Map(worktrees.flatMap((w) => w.agents.filter((a) => a.orcaSessionId).map((a) => [a.orcaSessionId, a])))
+  const chatOwner = new Map(chats.flatMap(({ bot, result }) => (result?.chats ?? []).map((chat) => [chat.id, bot.name])))
+  let jobs = [...chats.flatMap(({ bot, result }) => chatJobs(bot.name, result?.chats ?? [], agents, now)), ...workerJobs(worktrees, chatOwner)]
+  if (only.length) jobs = jobs.filter((j) => bots.some(({ name }) => name === j.owner))
+  jobs = jobs.filter((j) => j.status !== DONE || now - j.since < DAY_MS)
+
+  const at = new Date(now)
+  const data = { at: `${at.getFullYear()}-${stamp(at)}`, now, showDone: today, risks: [], decisions: [], missing, jobs }
+  writeFileSync(output, JSON.stringify(data, null, 1), { mode: 0o600 })
+
+  const [open, done] = [jobs.filter((j) => j.status !== DONE), jobs.filter((j) => j.status === DONE)]
+  console.log(`${output}: 끝나지 않은 일 ${open.length}건, 끝난 것으로 나온 일 ${done.length}건`)
+  for (const why of missing) console.log(`빠짐: ${why}`)
+  const todo = needsNote(jobs)
+  console.log([`까닭(note)을 적을 일 ${todo.length}건`, ...todo.map(line)].join('\n'))
+  console.log([`정말 끝났는지 볼 일 ${done.length}건`, ...done.map((j) => `- ${j.worker ? '워커' : '채팅'} · ${j.owner} · ${j.name} → ${j.said || '(마지막 답 없음)'}`)].join('\n'))
+}
+
+// ---- AI 사용량
+
+const AI_NAMES = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', copilot: 'Copilot', cursor: 'Cursor' }
+const AI_WORDS = { g: '정상', y: '주의', r: '위험', w: '갱신 대기' }
+/** 오류가 아니라 이 컴퓨터에서 그 AI의 구독을 쓰지 않는다는 뜻인 것 */
+const NOT_USED = ['missing-credentials', 'no-subscription']
+const expired = (w, now) => Boolean(w.resetsAt) && w.resetsAt <= now
+
+/** 읽은 한도 목록. 모델만의 주간 한도는 scope에 모델 이름이 든다 */
+function windowsOf(limits) {
+  if (limits.status !== 'ok') return []
+  const span = (minutes) => ({ 10080: '주간', 43200: '월간' })[minutes] ?? (minutes ? (minutes % 60 ? `${minutes}분` : `${minutes / 60}시간`) : '기간')
+  const found = []
+  for (const [key, w] of Object.entries(limits)) {
+    if (typeof w?.usedPercent !== 'number') continue
+    const model = /^(.+)Weekly$/.exec(key)?.[1]
+    if (key === 'session') found.push({ ...w, name: w.windowMinutes ? span(w.windowMinutes) : '세션' })
+    else if (key === 'weekly') found.push({ ...w, name: '주간' })
+    else if (key === 'monthly') found.push({ ...w, name: '월간' })
+    else if (model) found.push({ ...w, name: '주간', scope: `${model[0].toUpperCase()}${model.slice(1)} 모델` })
+  }
+  for (const b of limits.buckets ?? []) if (typeof b.usedPercent === 'number') found.push({ ...b, name: span(b.windowMinutes), scope: b.name })
+  return found
+}
+
+/** 같은 계정이 시스템 기본 계정과 등록 계정으로 두 번 나올 수 있어 원본 계정 id로 묶고 최신 값만 쓴다. 지금 쓰는 계정이 맨 앞 */
+function accountsOf(result, provider) {
+  const info = result[provider] ?? {}
+  const rates = result.rateLimits
+  const inactive = rates[`inactive${provider[0].toUpperCase()}${provider.slice(1)}Accounts`] ?? []
+  const keyOf = (a) => (a.providerAccountId ? `${a.providerAccountId}|${a.workspaceAccountId}` : a.organizationUuid || a.email || a.id)
+  const system = info.systemDefault?.providerAccountId
+  const same = (info.accounts ?? []).filter((a) => system && a.providerAccountId === system)
+  const defaultKey = same.length === 1 ? keyOf(same[0]) : system || info.systemDefaultOrganizationUuid || info.systemDefaultEmail || 'system'
+  const key = (id) => {
+    const account = (info.accounts ?? []).find((a) => a.id === id)
+    if (account) return keyOf(account)
+    return !id || String(id).endsWith('system-default') ? defaultKey : id
+  }
+  const active = key(info.activeAccountIdsByRuntime?.host || info.activeAccountId)
+  const found = new Map([[active, rates[provider]]])
+  for (const { accountId, rateLimits } of inactive) {
+    const [k, limits] = [key(accountId), rateLimits ?? {}]
+    const have = found.get(k)
+    if (!have || (limits.status === 'ok' && (have.status !== 'ok' || (limits.updatedAt ?? 0) > (have.updatedAt ?? 0)))) found.set(k, limits)
+  }
+  return [...found.values()]
+}
+
+/** 서비스 하나를 한 줄로. Claude·Codex가 아니면 절반 넘게 쓴 때만 보인다 */
+function serviceHtml(result, provider, now) {
+  const [limits, ...others] = accountsOf(result, provider)
+  const known = windowsOf(limits)
+  if (!known.length && !others.length && (limits.status === 'unavailable' || NOT_USED.includes(limits.usageMetadata?.failureKind))) return ''
+  const colors = known.map((w) => (expired(w, now) ? 'w' : w.usedPercent < 50 ? 'g' : w.usedPercent < 80 ? 'y' : 'r'))
+  const color = [...'ryw'].find((c) => colors.includes(c)) ?? (known.length ? 'g' : 'w')
+  if (!['claude', 'codex'].includes(provider) && 'gw'.includes(color)) return ''
+  const texts = known.map((w, i) => {
+    const name = w.scope ? `${w.name}(${w.scope})` : w.name
+    if (colors[i] === 'w') return `${name} 갱신 대기`
+    const reset = colors[i] === 'r' && w.resetsAt ? `(${stamp(new Date(w.resetsAt))} 초기화)` : ''
+    return `${name} ${Math.round(w.usedPercent)}% 사용${reset}`
+  })
+  const age = Math.floor((now - (limits.updatedAt ?? now)) / 60_000)
+  if (known.length && age > 5) texts.push(`${age}분 전 값`)
+  let text = texts.join(' · ') || '값 없음'
+  if (others.length) {
+    const read = others.map(windowsOf).filter((list) => list.length)
+    const spent = read.filter((list) => list.some((w) => !w.scope && w.usedPercent >= 100 && !expired(w, now)))
+    text += ` / 다른 계정 ${others.length}개 중 ${spent.length}개 소진${read.length < others.length ? `, ${others.length - read.length}개 확인 필요` : ''}`
+  }
+  return `<li class="${color}"><span class="st">${known.length ? AI_WORDS[color] : '집계 불가'}</span> <b>${safe(AI_NAMES[provider] ?? provider)}</b> 현재 계정 ${safe(text)}</li>`
+}
+
+async function usageHtml(now) {
+  const { result, why } = await orca(['account', 'list'])
+  const services = Object.entries(result?.rateLimits ?? {}).filter(([, limits]) => limits && typeof limits === 'object' && 'status' in limits)
+  const rows = services.map(([provider]) => serviceHtml(result, provider, now)).join('')
+  const none = `<li class="w"><span class="st">집계 불가</span> ${result ? 'Orca가 사용량을 읽은 AI 계정 없음' : `Orca 계정 사용량: ${why}`}</li>`
+  return `<section class="card"><h2>AI 사용량 <span class="est">${clock(new Date(now))} 기준</span></h2><ul>${rows || none}</ul><p class="note">범위: 보고서를 만든 컴퓨터의 Orca에 등록된 계정</p></section>`
+}
+
+// ---- 만들기
+
+const safe = (text) => clean(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+
+function panel(title, empty, word = '', items = []) {
+  const rows = items.map((item) => `<li class="y"><span class="st">${word}</span> ${safe(item)}</li>`).join('')
+  return `<section class="card"><h2>${title}</h2>${rows ? `<ul>${rows}</ul>` : `<p class="note">${empty}</p>`}</section>`
+}
+
+/** 끝난 일은 끝난 시각, 나머지는 지금 상태가 시작된 뒤 흐른 시간 */
+function timeOf({ status, since }, now) {
+  if (!since) return UNKNOWN
+  const at = new Date(since)
+  return status === DONE ? `${stamp(at)} 끝남` : elapsed(now - since)
+}
+
+function repoHtml(repo, jobs, now) {
+  const order = Object.keys(COLORS)
+  const rows = [...jobs]
+    .sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status))
+    .map((j) => `<tr class="${COLORS[j.status]}"><td><b>${safe(j.name)}</b></td><td>${safe(j.owner)}</td><td><span class="st">${j.status}</span></td><td>${timeOf(j, now)}</td><td>${safe(j.note)}</td></tr>`)
+  const owners = [...new Set(jobs.map((j) => j.owner))].join(', ')
+  return `<section class="card"><header class="ph"><h2>${safe(repo)}</h2><p>담당 ${safe(owners)}</p></header><table><thead><tr><th>일</th><th>담당</th><th>상태</th><th>지난 시간</th><th>까닭</th></tr></thead><tbody>${rows.join('')}</tbody></table></section>`
+}
+
+function bodyHtml(data, usage, now) {
+  const count = (status) => data.jobs.filter((j) => j.status === status).length
+  const midnight = new Date(data.now).setHours(0, 0, 0, 0)
+  const finished = data.jobs.filter((j) => j.status === DONE && (!j.since || j.since >= midnight)).length
+  const { decisions } = data
+  const tiles = [
+    ['g', '돌고 있는 일', count(RUNNING), '정상'],
+    count(BLOCKED) ? ['r', '막힌 일', count(BLOCKED), '막힘'] : ['g', '막힌 일', 0, '정상'],
+    decisions.length ? ['y', '결정 대기', decisions.length, '답 기다림'] : ['g', '결정 대기', 0, '정상'],
+    ['g', '오늘 끝난 일', finished, '완료']
+  ]
+  const shown = data.jobs.filter((j) => data.showDone || j.status !== DONE)
+  const repos = [...new Set(shown.map((j) => j.repo))].sort((a, b) => Number(a === NO_REPO) - Number(b === NO_REPO))
+  return [
+    `<body>\n<header class="basis"><h1>업무 보고</h1><p>업무 기준 시각 <b>${safe(data.at)}</b> · AI 집계 시각 <b>${clock(new Date(now))}</b></p></header>\n<main>`,
+    `<section class="grid kpis">${tiles.map(([color, label, value, word]) => `<div class="card tile ${color}"><div class="label">${label}</div><div class="value">${value}</div><span class="st">${word}</span></div>`).join('')}</section>`,
+    ...(repos.length ? repos.map((repo) => repoHtml(repo, shown.filter((j) => j.repo === repo), data.now)) : [panel('업무', '지금 남아 있는 일 0건')]),
+    '<div class="grid">',
+    panel('위험', '알려진 위험 0건', '주의', [...data.risks, ...data.missing.map((why) => `확인 못 한 곳 · ${why}`)]),
+    panel('남은 결정', '기다리는 결정 0건', '답 기다림', decisions),
+    '</div>',
+    usage,
+    '<footer class="foot">자료: 업무 기준 시각에 한 번 읽은 Orca 봇 채팅과 워커 · 지난 시간: 지금 상태가 시작된 뒤 · 오늘 끝난 일: 0시 뒤</footer>\n</main>\n</body>\n</html>\n'
+  ].join('\n')
+}
+
+async function build(path) {
+  const data = JSON.parse(readFileSync(path, 'utf8'))
+  const wrong = data.jobs.find((j) => !(j.status in COLORS))
+  if (wrong) throw new Error(`상태는 ${Object.keys(COLORS).join('·')} 가운데 하나여야 합니다: ${wrong.name} · ${wrong.status}`)
+  const empty = needsNote(data.jobs)
+  if (empty.length) throw new Error(['까닭(note)이 비어 있어 만들지 않았습니다.', ...empty.map(line)].join('\n'))
+
+  const now = Date.now()
+  const body = bodyHtml(data, await usageHtml(now), now)
+  const head = readFileSync(TEMPLATE, 'utf8')
+    .split('<body>')[0]
+    .replace(/<!--[\s\S]*?-->\r?\n?/g, '')
+    .replace(/<title>.*?<\/title>/, () => `<title>업무 보고 · ${safe(data.at)} 기준</title>`)
+  const dir = join(tmpdir(), 'orcaboard-work-report')
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const at = new Date(now)
+  const file = join(dir, `work-report-${at.getFullYear()}${day(at).replace('-', '')}-${clock(at).replace(':', '')}-${randomBytes(3).toString('hex')}.html`)
+  writeFileSync(file, head + body, { mode: 0o600, flag: 'wx' })
+  console.log(`보고서: ${file}`)
+  return file
+}
+
+// ---- 보여 주기
+
+/** 띄웠으면 참. 브라우저는 닫을 때까지 끝나지 않을 수 있어 3초만 본다 */
+const launch = (command, args) =>
+  new Promise((done) => {
+    const child = spawn(command, args, { detached: true, stdio: 'ignore' })
+    const end = (ok) => {
+      clearTimeout(wait)
+      child.unref()
+      done(ok)
+    }
+    const wait = setTimeout(end, 3000, true)
+    child.on('error', () => end(false))
+    child.on('exit', (code) => end(code === 0))
+  })
+
+/** 주소 표시줄이 없는 창으로 띄운다. Chrome·Edge·Brave가 없으면 기본 브라우저 */
+async function openWindow(file) {
+  const app = [`--app=${pathToFileURL(file).href}`, '--window-size=920,1000']
+  const env = process.env
+  let tries
+  if (process.platform === 'darwin') {
+    tries = [...['Google Chrome', 'Microsoft Edge', 'Brave Browser'].map((name) => ['/usr/bin/open', ['-na', name, '--args', ...app]]), ['/usr/bin/open', [file]]]
+  } else if (process.platform === 'win32') {
+    const roots = [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA].filter(Boolean)
+    const found = ['Google\\Chrome\\Application\\chrome.exe', 'Microsoft\\Edge\\Application\\msedge.exe', 'BraveSoftware\\Brave-Browser\\Application\\brave.exe']
+      .flatMap((name) => roots.map((root) => join(root, name)))
+      .filter((path) => existsSync(path))
+    tries = [...found.map((path) => [path, app]), [join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'rundll32.exe'), ['url.dll,FileProtocolHandler', pathToFileURL(file).href]]]
+  } else {
+    tries = [...['google-chrome', 'microsoft-edge', 'brave-browser', 'chromium'].map((name) => [name, app]), ['xdg-open', [file]]]
+  }
+  for (const [command, args] of tries) if (await launch(command, args)) return
+  throw new Error('브라우저 창을 띄우지 못했습니다. 보고서 파일은 그대로 있습니다.')
+}
+
+function showInChat(file) {
+  const dir = process.env.ORCA_CHAT_SCRATCH_DIR
+  if (!dir) throw new Error('대화 안에 보일 수 없습니다(ORCA_CHAT_SCRATCH_DIR 없음). 보고서 파일은 그대로 있습니다.')
+  copyFileSync(file, join(dir, basename(file)))
+  console.log(`답에 이 줄을 코드 블록 밖에 그대로 한 줄로 적으면 대화 안에 보고서가 보입니다:\n::orca-visual{file="${basename(file)}" title="업무 보고"}`)
+}
+
+// ---- 명령
+
+/** 명령마다 받는 인자. 참이면 뒤에 값이 붙는다 */
+const ALLOWED = {
+  collect: { '-o': true, '--bot': true, '--today': false },
+  build: { '--open': false, '--chat': false },
+  show: { '--open': false, '--chat': false }
+}
+
+async function main() {
+  const [command, ...args] = process.argv.slice(2)
+  if (!command || command === '--help') return console.log(HELP)
+  const allowed = ALLOWED[command]
+  if (!allowed) throw new Error(`모르는 명령입니다: ${command}. --help로 쓰는 법을 봅니다.`)
+  const words = []
+  const flags = { '--bot': [] }
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]
+    if (!arg.startsWith('-')) words.push(arg)
+    else if (!(arg in allowed)) throw new Error(`${command}이 받지 않는 인자입니다: ${arg}`)
+    else if (!allowed[arg]) flags[arg] = true
+    else if (i + 1 >= args.length) throw new Error(`${arg} 뒤에 값이 없습니다.`)
+    else if (arg === '--bot') flags[arg].push(args[++i])
+    else flags[arg] = args[++i]
+  }
+  if (words.length !== (command === 'collect' ? 0 : 1)) throw new Error('인자가 맞지 않습니다. --help로 쓰는 법을 봅니다.')
+  if (command === 'collect') return collect({ output: flags['-o'], only: flags['--bot'], today: flags['--today'] === true })
+  const file = command === 'build' ? await build(words[0]) : resolve(words[0])
+  if (flags['--chat']) showInChat(file)
+  if (flags['--open']) {
+    await openWindow(file)
+    console.log('브라우저에 띄우기를 요청했습니다.')
+  }
+}
+
+// 이 값이 남아 있으면 여기서 부르는 orca와 브라우저가 앱이 아니라 Node로 켜질 수 있다
+delete process.env.ELECTRON_RUN_AS_NODE
+try {
+  await main()
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error))
+  process.exitCode = 1
+}

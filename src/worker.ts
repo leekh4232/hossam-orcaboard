@@ -28,6 +28,7 @@ import { createAccount, post } from './github'
 import { copyText } from './office/clipboard'
 import { countSpending, type Files } from './spending'
 import { createWorkReport } from './workreport'
+import { placeWorkReport } from './workreportfiles'
 import { activateOffice } from './office/worker'
 import { afterImport, carryOverInstall, importOfficeData } from './office/import'
 import { busy } from './busy'
@@ -79,7 +80,8 @@ export default function activate(raw: OrcaWorkerApi): void {
   const orca = afterImport(raw, imported)
   // 같은 컴퓨터에 이 플러그인이 둘 켜졌을 때 자동 작업은 한쪽만(0.9.0). key는 실행 중인 자기 설치의 것(local.·leekh4232. 모두)
   const myKey = installedKey(ROOT) ?? `dev:${ROOT}`
-  const instance = createInstance({ fs: LEASE_FS, dir: join(homedir(), '.orca', DATA_DIR_NAME), join, key: myKey, version: MANIFEST.version, now: () => Date.now() })
+  const dataDir = join(homedir(), '.orca', DATA_DIR_NAME)
+  const instance = createInstance({ fs: LEASE_FS, dir: dataDir, join, key: myKey, version: MANIFEST.version, now: () => Date.now() })
   const tickInstance = () => instance.tick().catch((error) => {
     orca.log(`설치 겹침 확인 실패: ${error}`)
     return false
@@ -87,6 +89,10 @@ export default function activate(raw: OrcaWorkerApi): void {
   const instanceReady = tickInstance()
   // 시험·종료 때 프로세스를 붙잡지 않게 unref
   ;(setInterval(tickInstance, LEASE_MS) as unknown as { unref?: () => void }).unref?.()
+  // 0.9.54 봇이 읽을 업무 보고 문서와 도구를 자료 폴더에 둔다(src/workreportfiles.ts)
+  void instanceReady
+    .then(() => placeWorkReport({ from: join(ROOT, 'work-report'), dataDir, home: homedir() }))
+    .catch((error) => orca.log(`업무 보고 문서와 도구를 두지 못함: ${error}`))
   const updater = createUpdater({
     manifest: MANIFEST,
     storage: orca.storage,
@@ -346,7 +352,7 @@ export function activateAll(
   )
 
   // 0.9.53 작업 현황 탭의 「전체 업무 보고」와 조직 탭 봇마다의 「업무 보고」. 채팅창은 열지 않는다
-  orca.panels.handle('report.ask', createWorkReport({ runOrca, bots: botRows, computerName, here: systemComputerName, now: () => Date.now() }))
+  orca.panels.handle('report.ask', createWorkReport({ runOrca, bots: botRows, computerName, here: systemComputerName, version: MANIFEST.version, now: () => Date.now() }))
 
   // 0.9.11 「완료로 종료」·「취소로 종료」. 워커 멈춤 → 봇에게 닫기 요청. 다른 컴퓨터 봇은 그 컴퓨터에서 한다(--environment)
   orca.panels.handle('task.stop', async ({ id, kind }) => {

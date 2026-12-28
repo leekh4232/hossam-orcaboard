@@ -746,7 +746,7 @@ let reporting = false
 function reportButton() {
   const button = el('button', 'open-button report', reporting ? '보내는 중' : '전체 업무 보고')
   button.setAttribute('type', 'button')
-  button.title = '총괄 팀장 봇의 Home 채팅에 모든 봇의 업무 보고를 요청합니다. 보고서는 봇이 만들어 브라우저로 띄웁니다'
+  button.title = '총괄 팀장 봇의 Home 채팅에 모든 봇의 업무 보고를 요청합니다. 보고서는 봇이 만들어 브라우저로 띄우고, 다른 컴퓨터의 봇이면 그 채팅에 보입니다'
   if (reporting) button.setAttribute('aria-disabled', 'true')
   button.dataset.task = REPORT
   button.dataset.action = REPORT

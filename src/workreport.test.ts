@@ -1,0 +1,95 @@
+import { execFile } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmod, readdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { assert, test } from 'orca/testing'
+import { workReportText } from './workreport'
+import { placeWorkReport, WORK_REPORT_DIR } from './workreportfiles'
+
+const from = fileURLToPath(new URL('../work-report', import.meta.url))
+const windows = process.platform === 'win32'
+
+/** 봇·워커·계정을 하나씩 답하는 가짜 orca. 연결된 컴퓨터 「far」는 답하지 않는다 */
+const FAKE_ORCA = `#!/usr/bin/env node
+const words = process.argv.slice(2).join(' ')
+const now = Date.now()
+const chat = (id, lastAsked, lastSaid, turn) => ({ id, title: null, lastAsked, lastSaid, self: false, lastTurn: { at: now - 3600000, ...turn } })
+const answers = {
+  'bot list': { bots: [{ id: 'b1', name: '개발 봇' }] },
+  'environment list': { environments: [{ name: 'far' }] },
+  'worktree ps': { worktrees: [{ workspaceKind: 'git', repo: 'example-app', bot: '개발 봇', status: 'working', displayName: 'w', agents: [{ paneKey: 'p1', orcaSessionId: 's9', state: 'working', taskTitle: '검색 <화면>', stateStartedAt: now - 60000 }] }] },
+  'bot chats': { chats: [chat('c1', '로그인 시험', '접속 권한이 없어 막혔습니다', { state: 'settled', outcome: 'success' }), { ...chat('c2', '이 보고', '', { state: 'open' }), self: true }] },
+  'account list': { claude: { accounts: [] }, rateLimits: { claude: { status: 'ok', updatedAt: now, session: { usedPercent: 85, windowMinutes: 300, resetsAt: now + 3600000 }, weekly: { usedPercent: 20 } } } }
+}
+const key = Object.keys(answers).find((one) => words.startsWith(one))
+if (words.includes('--environment far') || !key) process.exit(1)
+console.log(JSON.stringify({ ok: true, result: answers[key] }))
+`
+
+test('업무 보고: 고정 위치에 풀어 두고, 다른 파일은 그대로 두며, 풀어 둔 도구로 보고서가 만들어진다', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'orcaboard-report-'))
+  try {
+    const place = () => placeWorkReport({ from, dataDir: root, home: root })
+    const dir = join(root, WORK_REPORT_DIR)
+    const at = (name: string) => join(dir, name)
+    const launcher = windows ? 'report.cmd' : 'report'
+    const names = ['guide.md', 'report.mjs', 'template.html']
+    await place()
+    assert.deepEqual((await readdir(dir)).sort(), [...names, launcher].sort())
+
+    // 옛 판이거나 반쪽인 파일은 다시 쓰고, 사용자가 둔 파일은 그대로 둔다
+    writeFileSync(at('guide.md'), '옛 문서')
+    writeFileSync(at('my.html'), '내 보고서')
+    await place()
+    for (const name of names) assert.equal(readFileSync(at(name), 'utf8'), readFileSync(join(from, name), 'utf8'))
+    assert.equal(readFileSync(at('my.html'), 'utf8'), '내 보고서')
+
+    if (!windows) {
+      const orca = join(root, 'orca')
+      writeFileSync(orca, FAKE_ORCA)
+      await chmod(orca, 0o755)
+      const run = (...args: string[]) =>
+        new Promise<string>((resolve) => execFile(at(launcher), args, { env: { ...process.env, ORCA_CLI_COMMAND: orca, TMPDIR: root, ORCA_CHAT_SCRATCH_DIR: root } }, (_error, stdout, stderr) => resolve(stdout + stderr)))
+      const path = join(root, 'data.json')
+      const collected = await run('collect', '-o', path)
+      assert.match(collected, /끝나지 않은 일 1건, 끝난 것으로 나온 일 1건/, collected)
+      const data = JSON.parse(readFileSync(path, 'utf8'))
+      const login = data.jobs.find((job: { name: string }) => job.name === '로그인 시험')
+      login.status = '막힘'
+      writeFileSync(path, JSON.stringify(data))
+      assert.match(await run('build', path), /까닭\(note\)이 비어 있어/)
+      login.note = '접속 권한 me@example.com 대기'
+      writeFileSync(path, JSON.stringify(data))
+      const built = await run('build', path, '--chat')
+      const file = /^보고서: (.+)$/m.exec(built)?.[1]
+      assert.ok(file && /::orca-visual\{file="work-report-/.test(built), built)
+      const html = readFileSync(file, 'utf8')
+      for (const text of ['검색 &lt;화면&gt;', '접속 권한 (메일 주소) 대기', 'far의 워커: 읽지 못함', '5시간 85% 사용', '<h2>example-app</h2>']) assert.ok(html.includes(text), text)
+      assert.ok(!html.includes('이 보고<'))
+
+      // 링크를 따라가 다른 폴더에 쓰지 않는다
+      const other = join(root, 'other')
+      mkdirSync(join(root, 'elsewhere'))
+      mkdirSync(other)
+      symlinkSync(join(root, 'elsewhere'), join(other, WORK_REPORT_DIR))
+      await assert.rejects(placeWorkReport({ from, dataDir: other, home: root }), /심볼릭 링크/)
+      assert.deepEqual(await readdir(join(root, 'elsewhere')), [])
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('업무 보고 요청 글: 봇의 컴퓨터에서 통하는 경로와 같은 버전의 주소를 적고, 한 컴퓨터에만 맞는 것은 적지 않는다', () => {
+  const ask = { botId: 'b1', all: false, here: '내 컴퓨터', away: false, version: '1.2.3' }
+  const text = workReportText(ask)
+  assert.ok(text.includes('~/.orca/hossam-orcaboard/work-report/guide.md'))
+  assert.ok(text.includes('%USERPROFILE%\\.orca\\hossam-orcaboard\\work-report\\guide.md'))
+  assert.ok(text.includes('https://raw.githubusercontent.com/leekh4232/hossam-orcaboard/v1.2.3/work-report/guide.md'))
+  assert.ok(text.includes('--bot b1') && text.includes('브라우저 창으로 바로'))
+  const far = workReportText({ ...ask, all: true, away: true })
+  assert.ok(!far.includes('--bot b1') && far.includes('다른 컴퓨터일 때'))
+  for (const one of [text, far]) assert.ok(!/Mac Studio|9909|\/Users\/|\.claude/.test(one), one)
+})

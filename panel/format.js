@@ -109,7 +109,7 @@ export function sentText({ queued, opened, note, computer }) {
 /** 0.9.53 업무 보고 요청을 보낸 뒤 보일 글 @param {import('../src/protocol').WorkReportSent} sent @param {boolean} all */
 export function reportText({ bot, computer, queued }, all) {
   const where = computer ? `${computer}의 ${bot}` : bot
-  return `${where} 봇의 Home 채팅에 ${all ? '전체 업무 보고' : '업무 보고'}를 요청했습니다.${queued ? ' 봇이 하던 차례가 끝나면 읽습니다.' : ''} 보고서가 완성되면 봇이 브라우저로 띄웁니다.`
+  return `${where} 봇의 Home 채팅에 ${all ? '전체 업무 보고' : '업무 보고'}를 요청했습니다.${queued ? ' 봇이 하던 차례가 끝나면 읽습니다.' : ''} 보고서가 완성되면 봇이 ${computer ? '그 채팅에 보입니다' : '브라우저로 띄웁니다'}.`
 }
 
 /** 0.9.11 종료 단추 이름. 둘이 한눈에 갈리게 「완료」·「취소」를 앞에 둔다 */

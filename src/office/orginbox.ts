@@ -48,20 +48,24 @@ export async function answerRequests(dir: string, handle: Handle, now: number): 
   }
 }
 
-type Launcher = { file: string; script: string; dataDir: string; home: string }
+/** dataDir는 스크립트의 첫 인자로 넘긴다. 없으면 부른 인자만 넘긴다 */
+type Launcher = { file: string; script: string; dataDir?: string; home: string }
 
-export function shLauncher({ file, script, dataDir }: Launcher): string {
+const wordsOf = ({ file, script, dataDir }: Launcher) => [file, script, ...(dataDir === undefined ? [] : [dataDir])]
+
+export function shLauncher(launcher: Launcher): string {
   const quote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`
-  return `#!/bin/sh\n# OrcaBoard가 켤 때마다 다시 씁니다. 고치지 마세요\nunset NODE_OPTIONS\nELECTRON_RUN_AS_NODE=1 exec ${[file, script, dataDir].map(quote).join(' ')} "$@"\n`
+  return `#!/bin/sh\n# OrcaBoard가 켤 때마다 다시 씁니다. 고치지 마세요\nunset NODE_OPTIONS\nELECTRON_RUN_AS_NODE=1 exec ${wordsOf(launcher).map(quote).join(' ')} "$@"\n`
 }
 
 /** 홈 폴더 이름에 한글이 있으면 cmd가 파일 글자를 잘못 읽어, 홈 경로는 환경 변수로 적는다 */
-export function cmdLauncher({ file, script, dataDir, home }: Launcher): string {
+export function cmdLauncher(launcher: Launcher): string {
+  const { home } = launcher
   const quote = (path: string) => {
     const inHome = path.toLowerCase().startsWith(`${home}\\`.toLowerCase())
     return `"${inHome ? '%USERPROFILE%' : ''}${(inHome ? path.slice(home.length) : path).replace(/%/g, '%%')}"`
   }
-  return ['@echo off', 'setlocal', 'set NODE_OPTIONS=', 'set ELECTRON_RUN_AS_NODE=1', `${[file, script, dataDir].map(quote).join(' ')} %*`, ''].join('\r\n')
+  return ['@echo off', 'setlocal', 'set NODE_OPTIONS=', 'set ELECTRON_RUN_AS_NODE=1', `${wordsOf(launcher).map(quote).join(' ')} %*`, ''].join('\r\n')
 }
 
 /** 명령 실행 파일을 두고 요청을 받기 시작한다. 돌려주는 함수를 부르면 멈춘다. active가 거짓이면(같은 컴퓨터의 다른 설치가 맡음) 받지 않는다 */

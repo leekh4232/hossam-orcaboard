@@ -479,7 +479,7 @@ function reportButton(bot) {
       class: 'report',
       disabled: state.busy,
       'aria-label': `업무 보고: ${bot.name}`,
-      title: '이 봇의 Home 채팅에 지금 맡은 업무의 보고를 요청합니다. 보고서는 봇이 만들어 브라우저로 띄웁니다',
+      title: '이 봇의 Home 채팅에 지금 맡은 업무의 보고를 요청합니다. 보고서는 봇이 만들어 브라우저로 띄우고, 다른 컴퓨터의 봇이면 그 채팅에 보입니다',
       onClick: press
     },
     state.reporting === bot.id ? '보내는 중' : '업무 보고'
