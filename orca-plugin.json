@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "hossam-orcaboard",
   "name": "Hossam OrcaBoard",
-  "version": "0.9.54",
-  "description": "이 컴퓨터와 연결된 컴퓨터의 모든 봇 작업을 한 화면에서 봅니다. 진행률, 예상 종료 시각, 내 답을 기다리는 일, 오늘 끝낸 작업을 보여 주고, 「대시보드」로 작업의 시간축과 워커 사용량을, 「흐름 보기」로 남은 작업의 선후관계를 봅니다. 「AI 사용량」 탭에서는 연결된 컴퓨터의 모든 AI 계정의 남은 사용량과 쓰는 컴퓨터를 보고 계정을 바꿉니다. 사무실 관리 탭(조직·프로젝트·워커·백업·복원)에서는 봇 모델·강도·지침·SOUL.md·MEMORY.md를 바꾸고, 프로젝트 숨김·등록 해제(파일은 그대로), 끝난 워커 정리, 사무실 백업과 복원을 합니다. AI를 부르지 않습니다.",
+  "version": "0.9.55",
+  "description": "이 컴퓨터와 연결된 컴퓨터의 모든 봇 작업을 한 화면에서 봅니다. 진행률, 예상 종료 시각, 내 답을 기다리는 일, 오늘 끝낸 작업을 보여 주고, 「대시보드」로 작업의 시간축과 워커 사용량을, 「흐름 보기」로 남은 작업의 선후관계를 봅니다. 「AI 사용량」 탭에서는 연결된 컴퓨터의 모든 AI 계정의 남은 사용량과 쓰는 컴퓨터를 보고 계정을 바꿉니다. 봇 관리 탭(조직·프로젝트·워커·백업·복원)에서는 봇 모델·강도·지침·SOUL.md·MEMORY.md를 바꾸고, 프로젝트 숨김·등록 해제(파일은 그대로), 끝난 워커 정리, 백업과 복원을 합니다. AI를 부르지 않습니다.",
   "author": { "name": "이광호", "url": "https://github.com/leekh4232" },
   "repository": "https://github.com/leekh4232/hossam-orcaboard",
   "homepage": "https://hossam.kr/apps/hossam-orcaboard/",
@@ -39,22 +39,22 @@
     ],
     "commands": [
       { "id": "open", "title": "Hossam OrcaBoard 열기" },
-      { "id": "office.open", "title": "사무실 관리 열기" }
+      { "id": "office.open", "title": "봇 관리 열기" }
     ],
     "statusBarItems": [
       {
         "id": "office",
-        "text": "사무실",
+        "text": "봇 관리",
         "icon": "layers",
-        "tooltip": "사무실 관리: 사용량·워커·미사용 프로젝트",
+        "tooltip": "봇 관리: 사용량·워커·미사용 프로젝트",
         "command": "office.open"
       }
     ],
     "settings": [
       {
         "key": "warn5h",
-        "title": "5시간 사용량 경고 기준(%)",
-        "description": "AI별 5시간 사용률이 이 값 이상이면 상태 표시줄과 알림으로 알립니다.",
+        "title": "짧은 기간 사용량 경고 기준(%)",
+        "description": "5시간처럼 하루가 안 되는 기간의 AI별 사용률이 이 값 이상이면 상태 표시줄과 알림으로 알립니다.",
         "type": "integer",
         "default": 80,
         "minimum": 1,
@@ -62,7 +62,7 @@
       },
       {
         "key": "warnWeekly",
-        "title": "주간 사용량 경고 기준(%)",
+        "title": "주간·월간 사용량 경고 기준(%)",
         "type": "integer",
         "default": 90,
         "minimum": 1,
@@ -104,7 +104,7 @@
       {
         "key": "autoRegister",
         "title": "새 폴더 자동 등록",
-        "description": "켜면 10분마다 ~/workspace 바로 아래에서 찾은 새 폴더를 등록하고 기록합니다(.git이 있으면 git, 없으면 폴더). 끄면 아무것도 하지 않습니다.",
+        "description": "켜면 10분마다 OrcaBoard 패널 「설정」의 「새 폴더를 찾을 곳」(기본 ~/workspace) 바로 아래에서 찾은 새 폴더를 등록하고 기록합니다(.git이 있으면 git, 없으면 폴더). 끄면 아무것도 하지 않습니다.",
         "type": "boolean",
         "default": false
       },
@@ -120,10 +120,10 @@
       {
         "key": "backupDir",
         "title": "백업 폴더",
-        "description": "사무실 백업을 내보내고 읽는 폴더(전체 경로). 여러 컴퓨터가 함께 보는 동기화 폴더(Dropbox 등) 안을 권장합니다. 비워 두면 처음 내보낼 때 고릅니다.",
+        "description": "백업을 내보내고 읽는 폴더(전체 경로). 여러 컴퓨터가 함께 보는 동기화 폴더 안을 권장합니다. 비워 두면 처음 내보낼 때 고릅니다.",
         "type": "string",
         "default": "",
-        "placeholder": "~/Dropbox/orcaboard-backups"
+        "placeholder": "~/orcaboard-backups"
       },
       {
         "key": "autoExportHours",
@@ -137,21 +137,21 @@
       {
         "key": "receiveGuides",
         "title": "다른 컴퓨터의 지침 다시 적용 받기",
-        "description": "기본 켜짐. 연결된 다른 컴퓨터의 OrcaBoard에서 「지침 다시 적용」을 누르면 그 요청을 받아, 받은 지침 문안으로 이 컴퓨터의 guides.json(sections만)과 봇의 사무실 지침 구간을 다시 씁니다. 바꾸기 전 파일은 backups/에 남깁니다. 끄면 요청을 받아도 쓰지 않고 「받기 꺼짐」으로 답합니다.",
+        "description": "새로 설치하면 꺼짐(0.9.54 이하에서 업데이트하면 쓰던 대로). 켜면 연결된 다른 컴퓨터가 이 컴퓨터 봇의 지침을 바꿀 수 있습니다. 그 컴퓨터의 OrcaBoard에서 「지침 다시 적용」을 누르면 그 요청을 받아, 받은 지침 문안으로 이 컴퓨터의 guides.json(sections만)과 봇의 봇 지침 구간을 다시 씁니다. 바꾸기 전 파일은 backups/에 남깁니다. 끄면 요청을 받아도 쓰지 않고 「받기 꺼짐」으로 답합니다.",
         "type": "boolean",
         "default": true
       },
       {
         "key": "receiveOrg",
         "title": "다른 컴퓨터의 조직 변경 받기",
-        "description": "기본 켜짐. 연결된 다른 컴퓨터의 총괄 팀장 봇이나 그 컴퓨터의 조직 탭이 보낸 요청을 받아, 이 컴퓨터 봇의 역할(팀원·지침 빼기)·하는 일·SOUL.md의 지침 구간 밖 글·모델·강도를 바꾸고, 요청이 있을 때 SOUL.md 글을 보냅니다. 총괄 팀장 역할은 바꾸지 않습니다. 바꾸기 전 SOUL.md는 backups/soul/에 남기고 결과를 알림으로 보입니다. 끄면 쓰지도 보내지도 않고 「받기 꺼짐」으로 답합니다.",
+        "description": "새로 설치하면 꺼짐(0.9.54 이하에서 업데이트하면 쓰던 대로). 켜면 연결된 다른 컴퓨터가 이 컴퓨터의 봇 설정과 SOUL.md 글을 읽고 바꿀 수 있습니다. 그 컴퓨터의 총괄 팀장 봇이나 그 컴퓨터의 조직 탭이 보낸 요청을 받아, 이 컴퓨터 봇의 역할(팀원·지침 빼기)·하는 일·SOUL.md의 지침 구간 밖 글·모델·강도를 바꾸고, 요청이 있을 때 SOUL.md 글을 보냅니다. 총괄 팀장 역할은 바꾸지 않습니다. 바꾸기 전 SOUL.md는 backups/soul/에 남기고 결과를 알림으로 보입니다. 끄면 쓰지도 보내지도 않고 「받기 꺼짐」으로 답합니다.",
         "type": "boolean",
         "default": true
       },
       {
         "key": "autoReapplyGuides",
         "title": "지침이 바뀌면 자동 다시 적용",
-        "description": "기본 켜짐. 이 컴퓨터의 guides.json 지침 문안(sections)이 바뀐 것을 30초 안에 알아채면, 이 컴퓨터 봇의 사무실 지침 구간을 역할 그대로 새 문안으로 스스로 다시 쓰고 결과를 알림으로 보입니다. 이미 같은 봇은 쓰지 않고, 바꾸기 전 원본은 backups/soul/에 남깁니다. 끄면 조직 탭의 「지침 다시 적용」 단추로만 다시 씁니다.",
+        "description": "기본 켜짐. 이 컴퓨터의 guides.json 지침 문안(sections)이 바뀐 것을 30초 안에 알아채면, 이 컴퓨터 봇의 봇 지침 구간을 역할 그대로 새 문안으로 스스로 다시 쓰고 결과를 알림으로 보입니다. 이미 같은 봇은 쓰지 않고, 바꾸기 전 원본은 backups/soul/에 남깁니다. 끄면 조직 탭의 「지침 다시 적용」 단추로만 다시 씁니다.",
         "type": "boolean",
         "default": true
       },

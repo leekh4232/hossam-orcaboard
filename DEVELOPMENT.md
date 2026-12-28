@@ -50,7 +50,7 @@
 - 백업 폴더 기억(0.8.7): 패널의 `backup.export`가 성공하면 쓴 폴더(`~`를 푼 전체 경로)를 설정 `backupDir`에 씀. 설정이 이미 같은 폴더를 가리키면(`~` 풀이 포함) 쓰지 않음. 바꿨으면 결과 둘째 줄에 「이 폴더를 백업 폴더로 저장했습니다」를 줌(그래서 출력이 `Outcome[]`). `backup.setDir`처럼 설정만 바꿈. `backup.previewExport`, `backup.browse`, 자동 내보내기는 설정을 바꾸지 않음. 0.8.6까지는 설정이 비어 있을 때만 처음 내보낸 폴더를 남겼음
 - 경로 칸 배치(0.8.7): 내보내기·가져오기의 경로 칸이 한 줄을 다 쓰고 「찾아보기」「미리보기」「비교」는 아래 줄에 둠. 좁은 패널에서 긴 경로 끝이 잘려 보였음
 - zip 백업(0.8.8): 내보내기(패널·자동)가 폴더 대신 zip 파일 하나를 만듦. 아래 「백업 zip」
-- 남은 HOM 이름 바꿈(0.8.9): 자료 폴더 `~/.orca/hossam-orcaboard/`(아래 「자료 폴더」), SOUL.md 구간 표시 `<!-- 사무실 지침 시작·끝 -->`(아래 「SOUL.md 지침 구간」), 설정 「백업 폴더」 예시 글 `~/Dropbox/orcaboard-backups`
+- 남은 HOM 이름 바꿈(0.8.9): 자료 폴더 `~/.orca/hossam-orcaboard/`(아래 「자료 폴더」), SOUL.md 구간 표시 `<!-- 사무실 지침 시작·끝 -->`(아래 「SOUL.md 지침 구간」), 설정 「백업 폴더」 예시 글
 - 차이 상자(0.8.7): 줄 앞 표시(`-`·`+`)와 본문 사이를 한 칸 띄움. 본문이 `- `로 시작하면 「--」「+-」처럼 붙어 보였음
 - 알 수 없는 값(0.8.2): 카드와 워커 줄은 「AI 확인 불가」, 「예상 시각 없음」, 「단계 기록 없음」 같은 자리 채움 글을 쓰지 않고 그 줄이나 칸을 뺌. 맨 위 요약의 설명 글은 그대로 둠
 - 옛 카드 누르기(0.7.0): 남은 작업과 답 대기의 상자는 어디를 눌러도 답 대기와 같은 `answer.open`을 부름. 항목이면 그 항목 카드(`orca://bot/<봇>?botItem=<번호>`)를 오른쪽 사이드바에 열고 패널을 다시 열지 않음. 항목 번호가 없는 카드, 곧 대화 작업(`chat:` id)과 확인이 필요한 대화는 그 대화를 열고 `plugin open --panel board`로 작업 현황을 다시 보임. 다른 컴퓨터의 항목(`chatAt`이 computer)과 봇 id나 번호의 모양이 맞지 않는 항목(`chatAt`이 none)은 열지 않고 어디서 볼지 알림. 0.6.x까지는 남은 작업 상자가 봇의 대화를 열었고 그 동작은 「채팅」 단추로 옮김. 패널은 화면에 보낸 id만 보내고, 명령과 주소에 넣는 값은 worker가 마지막으로 읽은 자료에서 꺼냄(`board.ts`의 `answering`에 이 컴퓨터의 남은 항목을 모두 넣음)
@@ -82,10 +82,10 @@
 
 ## 조직도(0.9.30)
 
-- 화면: `timeline/org.html`, `org.js`, `org.css`. 조직 탭 「봇 추가」 오른쪽 「조직도」가 `orgchart.open`을 부름. 0.9.31부터 흐름 보기와 같은 서버의 주소를 `openUrl`(`src/cli.ts`, macOS `open`, Windows `rundll32 url.dll,FileProtocolHandler`)로 시스템 기본 웹 브라우저에 엶. 열린 창을 앞으로 가져올 길이 없어 누를 때마다 새로 엶. 창을 닫으면 SSE 연결이 끊겨 다른 탭처럼 서버가 꺼짐
+- 화면: `timeline/org.html`, `org.js`, `org.css`. 조직 탭 「봇 추가」 오른쪽 「조직도」가 `orgchart.open`을 부름. 0.9.31부터 흐름 보기와 같은 서버의 주소를 `openUrl`(`src/cli.ts`, macOS `open`, Windows `rundll32 url.dll,FileProtocolHandler`, Linux `xdg-open`)로 시스템 기본 웹 브라우저에 엶. 열린 창을 앞으로 가져올 길이 없어 누를 때마다 새로 엶. 창을 닫으면 SSE 연결이 끊겨 다른 탭처럼 서버가 꺼짐
 - 디자인: 주인이 확정한 견본(`workspace-ai/조직도-참고/조직도-견본.html`)의 색·글꼴·간격을 `org.css`에 그대로 둠. `timeline.css`는 쓰지 않고, 밝기는 `prefers-color-scheme`만 따름
-- 자료: 직원은 `org.chart`(`src/orgchart.ts`의 `readChart`)가 `bot list`에서 읽음. `unreachable`에 든 컴퓨터의 봇은 빼고 그 이름만 `offline`으로 넘김. 컴퓨터는 0.9.31부터 시스템 설정 이름(`src/computer.ts`의 `systemComputerName`: macOS `scutil --get ComputerName`, 그 밖은 `os.hostname()`). 연결된 컴퓨터는 그 보드가 사용량 줄에 남긴 `name`(`usage.remote`의 `name`)을 쓰고, 없으면(0.9.30 이하이거나 사용량 줄을 남기지 않음) `server.name` 그대로. 역할·주요 담당 업무는 `specialty`(SOUL.md 첫 문단) 하나만 씀. 0.9.33부터 화면(`org.js`의 `roleLine`)이 짧은 명사형 한 줄로 보임. 첫 문장(`. ! ? 。` 뒤 공백 앞)의 첫 마디(「며」·「하고」·「맡고」·「이고」 뒤 공백 앞)만 남기고, 끝맺음 「을/를 ~하며·하고·합니다·함·한다」는 「 ~」로, 「을/를 맡으며·맡고·맡습니다·맡음·맡는다」는 「 담당」으로 바꾸고 「이며·이고·입니다」는 뺌. 그 밖의 모양은 첫 마디 그대로. 40자(`ROLE_CHARS`)를 넘으면 「…」. 요약하지 않고 자르기만 하며 전문은 `title`로 보임(0.9.32는 문장마다 나눈 4줄 블릿). 처음 읽는 동안 `#loading`(CSS 회전 고리)을 보이고 첫 읽기가 끝나면 숨김. 팀은 `teamOf`가 이름의 `[ ]`에서 읽음(없으면 「기타」). 0.9.34부터 `ㅣ` 뒤는 컴퓨터라 직책 상자를 두지 않음
-- 배치(0.9.34): `org.js`의 `TEAMS`(운영팀·개발팀·교무팀·기획팀) 순서, 그 밖의 팀은 뒤에 가나다순(`byTeam`). 맨 앞 운영팀(`LEAD`)은 직원 칸을 가로로 늘어놓은 맨 위 줄이고 나머지 팀이 그 아래로 이어짐. 운영팀이 없으면 팀들을 한 줄에 나란히 둠. 팀 안은 이름이 `ㅣ팀장`으로 끝나는 봇 먼저, 나머지 가나다순. 팀 상자에는 팀 이름과 인원·진행 건수만 보임
+- 자료: 직원은 `org.chart`(`src/orgchart.ts`의 `readChart`)가 `bot list`에서 읽음. `unreachable`에 든 컴퓨터의 봇은 빼고 그 이름만 `offline`으로 넘김. 컴퓨터는 0.9.31부터 시스템 설정 이름(`src/computer.ts`의 `systemComputerName`: macOS `scutil --get ComputerName`, 그 밖은 `os.hostname()`). 연결된 컴퓨터는 그 보드가 사용량 줄에 남긴 `name`(`usage.remote`의 `name`)을 쓰고, 없으면(0.9.30 이하이거나 사용량 줄을 남기지 않음) `server.name` 그대로. 역할·주요 담당 업무는 `specialty`(SOUL.md 첫 문단) 하나만 씀. 0.9.33부터 화면(`org.js`의 `roleLine`)이 짧은 명사형 한 줄로 보임. 첫 문장(`. ! ? 。` 뒤 공백 앞)의 첫 마디(「며」·「하고」·「맡고」·「이고」 뒤 공백 앞)만 남기고, 끝맺음 「을/를 ~하며·하고·합니다·함·한다」는 「 ~」로, 「을/를 맡으며·맡고·맡습니다·맡음·맡는다」는 「 담당」으로 바꾸고 「이며·이고·입니다」는 뺌. 그 밖의 모양은 첫 마디 그대로. 40자(`ROLE_CHARS`)를 넘으면 「…」. 요약하지 않고 자르기만 하며 전문은 `title`로 보임(0.9.32는 문장마다 나눈 4줄 블릿). 처음 읽는 동안 `#loading`(CSS 회전 고리)을 보이고 첫 읽기가 끝나면 숨김. 팀은 「설정」에 적은 것, 없으면 `teamOf`가 이름의 `[ ]`에서 읽은 것(둘 다 없으면 null). 0.9.34부터 `ㅣ` 뒤는 컴퓨터라 직책 상자를 두지 않음
+- 배치(0.9.34, 0.9.55부터 설정으로 정함): `chart.teamOrder` 순서, 그 밖의 팀은 뒤에 가나다순(`byTeam`). `chart.topTeam`은 봇 칸을 가로로 늘어놓은 맨 위 줄이고 나머지 팀이 그 아래로 이어짐. 없으면 팀들을 한 줄에 나란히 두고, 팀이 하나도 없으면 봇 칸만 늘어놓음. 팀 안은 `lead`(이름이 `ㅣ팀장`으로 끝나거나 이 컴퓨터에서 역할이 총괄 팀장인 봇) 먼저, 나머지 가나다순. 팀 상자에는 팀 이름과 인원·진행 건수만 보임
 - 작업: `board.read`를 조직 탭과 같은 `unfold`(`panel/office/view.js`, 서버가 함께 내보냄)로 봇마다 셈. 상태는 답 대기(답했음 아님) 결정 필요, 기다림 외부 대기, 시작 전, 늦어짐(`lateMinutes` > 0), 그 밖 진행 중
 - 접고 편 상태는 페이지 메모리에만 두어 30초마다 다시 그려도 남고, 탭을 닫으면 잊음
 
@@ -117,7 +117,7 @@
 
 ## 사용량과 추정 요금
 
-- 이 컴퓨터의 Claude Code 대화 기록(`~/.claude/projects`)에서 워커가 쓴 토큰을 셈. 꺼내는 것은 사용량 숫자, 모델 이름, 연결에 필요한 id뿐이고 대화 본문은 화면으로 보내거나 저장하지 않음
+- 이 컴퓨터의 Claude Code 대화 기록(`~/.claude/projects`와 `orca account list`가 알려 주는 Claude 계정 홈마다의 `projects`. `src/worker.ts`의 `claudeProjects`)에서 워커가 쓴 토큰을 셈. 꺼내는 것은 사용량 숫자, 모델 이름, 연결에 필요한 id뿐이고 대화 본문은 화면으로 보내거나 저장하지 않음
 - 워커의 작업 지시에 적힌 Orca 세션 id와 dispatch id로 어느 작업의 것인지 찾음. 응답 id로 한 번만 세고, 하위 에이전트도 넣음
 - 요금은 [Anthropic 공식 요금표](https://platform.claude.com/docs/en/about-claude/pricing)를 2026-12-26에 확인해 `src/spending.ts`에 적은 단가로 환산한 추정치이며 실제 청구액이 아님. 요금이 바뀌면 이 파일의 단가와 확인한 날을 함께 고침
 - 다른 컴퓨터의 워커, Claude가 아닌 워커, 기록을 찾지 못한 워커, 요금을 모르는 모델은 0으로 세지 않고 합계에서 빠졌다고 알림
@@ -197,6 +197,7 @@
 0.9.48에서 `src/office/secrets.ts` 한 곳으로 모았습니다. 이 컴퓨터 밖으로 나가는 자료(내보내기, 자동 내보내기, 연결된 컴퓨터가 읽는 기록)와 비교 화면은 모두 이 파일을 거칩니다. 새로 내보내는 길을 만들 때도 여기를 씁니다.
 
 - 글: `cleanText`가 비밀값처럼 보이는 줄을 뺌. 스킬의 스크립트는 뺀 자리에 `HIDDEN_LINE` 표시를 남김. 값이 환경 변수·함수·자리 표시뿐인 코드(`isCode`)는 남기고, 애매하면 뺌
+- 이름을 모르는 값(0.9.55): 이름은 한국어와 영어만 알아보므로, 대문자·소문자·숫자가 섞인 20자 이상의 긴 값은 이름이 없어도 뺌(`hasRandomValue`). 경로·주소·16진수 해시는 빼지 않음
 - JSON(`guides.json`): `cleanJson`이 값마다 거르고 JSON 모양은 유지
 - 도구: `cleanCommand`·`cleanUrl`이 값만 `<값 뺌>`으로 바꾸고 인자 이름은 남김. 두 번 걸러도 결과가 같음
 - UTF-8이 아닌 글(CP949, UTF-16): 바이트 그대로 담고, 비밀값 줄이 있으면 파일째 담지 않고 `skippedFiles`에 까닭을 적음
@@ -305,6 +306,16 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - 쓰기 요청(`WRITE_HANDLERS`)의 결과는 worker 메모리에 두고, 화면이 받았다고 `office.seen`으로 알리면 지움. 3초 안에 알리지 않으면(화면이 닫혔거나 기다리다 그만둠) `office.late`로 한 번 돌려줌. Orca는 화면이 닫혀도 요청의 `signal`을 끊지 않음(2026-12-26 확인)
 - 봇 모델·강도와 진행 중 항목 수는 CLI에 읽는 명령이 없어 Orca 자료 파일(`profile-state.db`, `bot-items.sqlite`)을 읽기 전용으로 읽음
 
+## 패널 「설정」(0.9.55)
+
+- `src/options.ts`가 플러그인 저장소의 `options`에 두고, 패널은 `options.read`·`options.write`로 읽고 씀(`panel/settings.js`)
+- 매니페스트의 `settings`에 두지 않은 까닭: Orca 1.4.324의 코드를 보면 업데이트할 때 옛 매니페스트에 없던 항목이 있으면 승인을 요구함. 설정은 `title`·`description`·`enumLabels`·`placeholder`를 뺀 나머지를 통째로 견주므로, 설정을 더하거나 `default`를 바꿔도 `approval_required`로 멈출 수 있음(코드로만 확인하고 재현하지 않음). 그래서 이미 있는 설정의 `key`와 `default`는 그대로 두고 설명만 고침
+- 전부터 쓰던 설치: `options`가 없을 때 업데이트 기록의 마지막으로 켜진 버전(`update.ran`)이 0.9.55보다 옛것이면 `KEPT_OPTIONS`(사용량 공유 켜짐, 0.9.54까지 고정이던 팀 순서와 맨 위 팀, 기본 지침 전부)를 저장하고 받기 설정은 건드리지 않음
+- 새 설치: 그 밖에는 모두 `NEW_OPTIONS`(꺼짐·빈 값)를 저장하고 `receiveGuides`·`receiveOrg`를 끔. 저장소를 읽지 못하면 정하지 않고, 정할 때까지 공유와 받기를 끈 것으로 봄
+- 사용량 공유를 끄면 `createUsagePublisher`가 줄을 남기지 않음. 앞서 남긴 줄에 계정이 있으면 빈 줄 하나로 가림
+- 다른 컴퓨터의 플러그인 key(`src/pluginkey.ts`): 설치 방법이 다르면 key의 앞부분이 달라, `orca plugin list --environment <서버>`에서 `*.hossam-orcaboard`를 찾아 그 key로 기록을 읽음. 10분 동안 기억하고, 읽지 못하면 자기 key를 씀
+- 연결된 컴퓨터의 이름은 Orca에 등록한 이름 그대로 보임. 0.9.54까지 `windows`·`mac`을 「윈도우」·「맥」으로 바꿔 저장한 봇 필터와 부탁할 봇은 `panel/format.js`의 `OLD_NAMES`로 이어 읽음
+
 ## 구조
 
 - `src/cli.ts`: Orca 안의 CLI를 실행하고, 항목 카드를 열 때 Orca 주소를 엶. 항목을 읽는 플러그인 API가 없어서임. 실행 방법은 `orcaCommand` 하나에서 정하고 `src/office/cli.ts`와 `src/update.ts`도 이것을 씀(0.9.38). worker가 Electron의 Node로 돌면 `<실행 파일> <CLI index.js> <명령>`, Orca 1.4.317에서 확인한 Bun 실행 파일(`orca-runtime`)로 돌면 `<실행 파일> --orca-internal-child cli <명령>`으로 부름. 윈도우에서 Electron의 Node로 돌 때는 `Orca.exe`를 Node로 켜는 데 명령마다 몇 초가 걸려, `orca.cmd`가 부르는 `resources\bin\orca.exe`가 있으면 그것을 씀(0.9.47, Orca 1.4.322에서 확인). 0.9.37까지는 앞의 방법만 써서 Bun 쪽이 `index.js` 경로를 명령 이름으로 읽고 `Unknown command`로 실패했음
@@ -320,7 +331,7 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
   - 끝과 성공: 끝은 `terminal wait --for exit`(20초씩, 모두 15분), 성공은 계정 목록에 새 id가 생겼는지로 판단. 주소와 코드가 있는 터미널 글은 읽지 않음
   - 다시 로그인: Orca 1.4.320에 전용 명령 없음. Claude는 같은 계정의 `add`를 거절해 `rm` 뒤 `add`, Codex는 같은 계정을 하나 더 만들고 바로 골라 `add` 뒤 옛 등록 `rm`과 쓰던 계정 복원
   - 상태는 패널 이벤트 `account.flow`로 알리고, 하는 동안은 `busy`로 세어 업데이트 설치를 미룸
-- `panel/help.js`: 「도움말」(0.9.44, 명령을 뺀 것은 0.9.45). 패널 단추(`help.open`)가 `src/worker.ts`의 `HELP_PAGE`를 `openUrl`로 엶. 매니페스트에 명령·패널·단축키를 더하면 권한이 그대로여도 `orca plugin update`가 `approval_required`로 멈춰(0.9.44의 Orca 명령 `help`에서 확인) 명령은 두지 않음
+- `panel/help.js`: 「도움말」(0.9.44, 명령을 뺀 것은 0.9.45). 패널 단추(`help.open`)가 `src/worker.ts`의 `HELP_PAGE`를 `openUrl`로 엶. 매니페스트에 명령·패널·단축키·설정을 더하면 권한이 그대로여도 `orca plugin update`가 `approval_required`로 멈춰(0.9.44의 Orca 명령 `help`에서 확인) 명령은 두지 않음
 - `src/feedback.ts`, `src/github.ts`, `src/credential.ts`: 「불편한 점 보내기」. 동작과 문구는 여러 Hossam 앱의 [공통 규격](https://github.com/leekh4232/hossam-repo-sync/blob/main/docs/feedback-spec.md)을 따름
   - `github.ts`: 기기 로그인, 토큰 갱신, 이슈 등록과 오류별 처리. 등록할 저장소는 코드에 고정. 리디렉션 미추적, 자동 재전송 없음
   - `credential.ts`: `Bun.secrets`로 macOS 키체인·윈도우 자격 증명 관리자 호출. 항목 이름은 서비스 `kr.hossam.orcaboard.feedback`, 계정은 설치 key. worker가 Bun이 아니면 켜 둔 동안만 기억. Orca의 `secrets:own` 권한은 더하면 기존 설치가 그 판으로 올릴 때 직접 승인해야 해서 쓰지 않음. 항목이 Orca 공용 실행 파일(`orca-runtime`) 이름으로 만들어져, 같은 Orca에서 도는 다른 trusted-worker 플러그인이 허용 창 없이 읽을 가능성 있음(미확인)
@@ -329,7 +340,7 @@ Orca 봇 설정 화면의 항목 가운데 공식 방법(orca CLI)이 있는 것
 - `src/remoteusage.ts`: 0.9.2 원격 사용량. `orca account list`는 `--environment`를 받지 않아 그림과 같은 플러그인 기록 통로를 씀. 남기는 쪽(`startPublishing`)은 1분마다 `usage.read`와 같은 값을 읽어 `orcaboard-usage/1 {"at","ais"}` 한 줄을 남김. 0.9.31부터 줄에 `name`(시스템 설정의 컴퓨터 이름, 63자 이하에 `<>"'&\`와 제어 문자 없음, 틀리면 그 칸만 버림)을 더함. ais는 AI마다 agent, updatedAt, failed, limits(name, kind, used는 정수로 반올림, resetsAt), extra(spent, limit, currency), account뿐임. 값이 바뀌어도 10분(`USAGE_MIN_MS`)에 한 번을 넘기지 않고, updatedAt만 바뀐 것은 바뀐 것으로 치지 않으며, 바뀌지 않아도 30분(`USAGE_BEAT_MS`)마다 남김. 자기 기록을 다시 맞출 때(켜고 20초 뒤와 10분마다) 줄이 없으면 바로 다시 남김. 하루 최대 144줄이라 그림 줄(봇마다 한 줄)이 200줄 밖으로 밀려나지 않음. 줄은 8000자를 넘으면 남기지 않음. 읽는 쪽(`usage.remote`)은 화면이 사용량을 읽을 때만 서버마다 기록을 읽고, 그림과 같은 캐시(`createLogCache`, 45초·실패 60초)를 함께 씀. 서버 목록은 `bot list`를 60초 캐시함. 받은 값은 agent `[a-z][a-z0-9-]{0,19}`, kind 네 가지, name 24자 이하, used 0~10000, 통화 대문자 세 글자, 계정 254자 이하에 공백과 `<>"'&\` 없음, AI 8개·기간 12개 이하로 검사하고 걸리면 그 줄을 버림. state는 ok, stale(받은 지 45분 넘음), none(받은 줄 없음, 0.9.1 이하이거나 아직 안 남김), offline(기록을 읽지 못함)이고 앞서 받은 값은 지우지 않음. 가장 늦은 반영은 10분 + 1분 + 45초 + 화면 새로고침
 - `src/pngsmall.ts`: 0.9.1 올린 사진(avatar.png)을 가운데 정사각형으로 잘라 56·48·40·32px 순으로 줄여 base64 7400자 안에 드는 첫 크기를 씀. 새 의존성 없이 `node:zlib`로 PNG를 풀고 만듦(겹침 없는 8·16비트와 팔레트만, 4096px·8MB까지). 받지 않는 형식이면 사진 없이 남겨 받는 쪽은 첫 글자
 - `src/usage.ts`: `account list`에서 AI마다 사용량 숫자와 그 숫자를 읽은 계정의 이메일(`accountOf`: `readingAccount` → `activeAccountIdsByRuntime.host`·`activeAccountId` → 시스템 기본 계정 순)을 고름. 이메일은 화면으로만 보내고 기록·백업·`org.json`에 저장하지 않음. 계정 id는 보내지 않음. 작업 목록과 따로 읽어 느리거나 실패해도 목록을 막지 않음
-- `src/workreport.ts`: 0.9.53 업무 보고 요청(`report.ask`). 보낼 글(`workReportText`)과 같은 요청을 3분(`REPORT_GAP_MS`) 동안 막는 일을 맡음. 막는 기록은 worker 메모리에만 두고, 확실히 보내지 못했으면 풀며 갔는지 모르면(`SentUnknown`) 그대로 둠. 보내기는 `src/accounts.ts`의 `sendToHome`(계정 부탁과 같은 길)을 씀. 총괄 팀장은 패널이 `org.read`의 `role`로 찾음. 0.9.54부터 글에는 봇의 컴퓨터에서 통하는 내장 문서의 위치(`~`, `%USERPROFILE%`)와, 없을 때 읽을 같은 버전 태그의 raw 주소만 적음. 그래서 태그 없이 버전만 올린 채 쓰면 raw 주소가 열리지 않음
+- `src/workreport.ts`: 0.9.53 업무 보고 요청(`report.ask`). 보낼 글(`workReportText`)과 같은 요청을 3분(`REPORT_GAP_MS`) 동안 막는 일을 맡음. 막는 기록은 worker 메모리에만 두고, 확실히 보내지 못했으면 풀며 갔는지 모르면(`SentUnknown`) 그대로 둠. 보내기는 `src/accounts.ts`의 `sendToHome`(계정 부탁과 같은 길)을 씀. 총괄 팀장은 패널이 `org.read`의 `role`로 찾고, 한 명이 아니면 받을 봇을 고르게 함(0.9.55). 0.9.54부터 글에는 봇의 컴퓨터에서 통하는 내장 문서의 위치(`~`, `%USERPROFILE%`)와, 없을 때 읽을 같은 버전 태그의 raw 주소만 적음. 그래서 태그 없이 버전만 올린 채 쓰면 raw 주소가 열리지 않음
 - `src/workreportfiles.ts`: 0.9.54 저장소의 `work-report/`를 켤 때 `~/.orca/hossam-orcaboard/work-report/`에 둠. 설치 폴더는 판마다 달라 봇이 알 수 없어서임. 버전 번호가 아니라 내용을 견줘 없거나 다른 파일만 `replaceFile`로 바꾸므로 반쪽이거나 고친 파일도 돌아옴. 폴더나 파일이 심볼릭 링크면 쓰지 않고 로그에 남김. 실행 파일은 `orcaboard-org`와 같은 방식(`shLauncher`·`cmdLauncher`)이라 Orca에 든 실행 파일로 돎
 - `work-report/`: 0.9.54 봇이 읽는 방법(`guide.md`), 자료를 모으고 보고서를 만드는 도구(`report.mjs`), 틀(`template.html`). 플러그인 없이도 `node report.mjs`로 돌아야 해서 `src/`의 코드를 가져다 쓰지 않음. 사용량 읽기를 바꾸면 `src/usage.ts`와 함께 봄. 봇이 만든 보고서는 이 폴더가 아니라 운영체제의 임시 폴더에 생김
 - `src/reply.ts`: 0.9.9 답글 보내기(`sendReply`, `replyHead`)
