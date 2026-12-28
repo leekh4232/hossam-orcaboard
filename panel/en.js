@@ -138,7 +138,7 @@ export const EN = {
   '이미 등록된 기록을 그대로 썼습니다.': 'Used the existing registration as is.',
   '등록했습니다({0}).': 'Registered ({0}).',
   // src/office/cleanup.ts
-  '일하는 워커': 'Worker running',
+  '일하는 워커': 'Running workers',
   '결과를 남기지 못하고 끝난 워커': 'Worker ended without leaving a result',
   '일하는 에이전트': 'Agent running',
   '답을 기다리는 에이전트': 'Agent waiting for an answer',
@@ -266,6 +266,7 @@ export const EN = {
   '열린 터미널 {0}개': '{0} open {0|terminal|terminals}',
   'Orca 워크트리 {0}개': '{0} Orca {0|worktree|worktrees}',
   '숨김': 'Hidden',
+  '숨김|동작': 'Hide',
   '보임': 'Visible',
   '이미 보임': 'Already visible',
   '이미 숨김': 'Already hidden',

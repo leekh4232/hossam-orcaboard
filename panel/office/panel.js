@@ -1228,7 +1228,7 @@ function projectsView() {
     el(
       'div',
       { class: 'row' },
-      button(tr`숨김`, () => run('hide', tr`숨김`), { disabled: none }),
+      button(say('숨김', '동작'), () => run('hide', say('숨김', '동작')), { disabled: none }),
       button(tr`숨김 해제`, () => run('unhide', tr`숨김 해제`), { disabled: none }),
       button(tr`삭제`, () => { state.confirmDelete = true; draw() }, { class: 'danger', disabled: none || !p.unregisterEnabled, title: tr`Orca 등록만 풀고 폴더와 파일은 그대로 둡니다` })
     ),
