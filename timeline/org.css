@@ -181,9 +181,15 @@ details:not([open]) > .node::before {
   padding-top: 22px;
   position: relative;
 }
-/* 운영팀 직원 칸은 가로로 늘어놓는다 */
+/* 맨 위 팀의 봇 칸은 가로로 늘어놓는다 */
 .stack.leads {
   flex-direction: row;
+}
+/* 팀이 하나도 없을 때의 봇 칸 */
+.plain {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 .stack::before {
   content: '';

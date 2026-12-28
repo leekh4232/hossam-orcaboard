@@ -1,8 +1,9 @@
-// 0.9.30 조직 탭 「조직도」. 팀 → 직원을 선으로 잇는다. 읽기만 한다. 0.9.31부터 시스템 기본 웹 브라우저로 열린다.
+// 0.9.30 조직 탭 「조직도」. 팀 → 봇을 선으로 잇는다. 읽기만 한다. 0.9.31부터 시스템 기본 웹 브라우저로 열린다.
 // 0.9.32 처음 읽는 동안 화면 가운데 도는 고리를 보이고, 역할은 문장마다 나눈 블릿으로 짧게 보인다.
-// 0.9.34 새 팀 체계: 운영팀 묶음을 맨 위 줄에 두고 그 아래로 다른 팀을 잇는다. 팀 상자는 팀 이름만 보이고 직책 상자는 없다.
+// 0.9.34 맨 위 팀을 첫 줄에 두고 그 아래로 다른 팀을 잇는다. 팀 상자는 팀 이름만 보이고 직책 상자는 없다.
+// 0.9.55 팀 순서와 맨 위 팀은 패널 「설정」에서 정한다(chart.teamOrder, chart.topTeam). 팀이 하나도 없으면 봇 칸만 늘어놓는다.
 // 밝기는 org.css가 브라우저의 색 설정(prefers-color-scheme)으로 정한다.
-// 직원 자료는 org.chart(지금 연결된 컴퓨터의 봇 목록), 진행 중인 작업은 흐름 보기와 같은 board.read로 읽는다.
+// 봇 자료는 org.chart(지금 연결된 컴퓨터의 봇 목록), 진행 중인 작업은 흐름 보기와 같은 board.read로 읽는다.
 // @ts-check
 import { connect, request } from './api.js'
 import { avatarStore, AVATAR_EVERY_MS, clock, stepPercent } from '../panel/format.js'
@@ -16,11 +17,8 @@ import { unfold } from '../panel/office/view.js'
 /** @typedef {import('../src/orgchart').ChartBot} ChartBot */
 
 const PERIOD = 30_000
-/** 팀 순서. 맨 앞 운영팀은 다른 모든 팀을 총괄해 맨 위 줄에 둔다. 여기 없는 팀은 그 뒤에 가나다순 */
-const TEAMS = ['운영팀', '개발팀', '교무팀', '기획팀']
-const LEAD = TEAMS[0]
-/** 팀 안에서 맨 앞에 두는 봇 */
-const CHIEF = /ㅣ\s*팀장$/
+/** 다른 봇에는 팀이 있는데 팀을 알 수 없는 봇을 묶는 이름 */
+const NO_TEAM = '기타'
 
 const get = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
 
@@ -32,7 +30,7 @@ let lastRead = 0
 let reading = false
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let timer
-/** 접은 팀 상자와 펼친 직원 칸. 30초마다 다시 그려도 남는다 */
+/** 접은 팀 상자와 펼친 봇 칸. 30초마다 다시 그려도 남는다 */
 const closed = new Set()
 const opened = new Set()
 
@@ -133,9 +131,9 @@ function drawCard(bot, tasks) {
     'article',
     'card',
     el('header', '', drawAvatar(bot), el('div', '', el('h3', '', bot.name), el('p', 'where', bot.computer))),
-    // 역할과 주요 담당 업무는 모두 SOUL.md 첫 문단(specialty)이라 한 번만 보인다
+    // 「설정」에 적은 짧은 소개가 있으면 그대로, 없으면 SOUL.md 첫 문단(specialty)을 줄여 보인다
     el('h4', '', '역할·주요 담당 업무'),
-    roleText(bot.role),
+    bot.intro ? el('p', 'role', bot.intro) : roleText(bot.role),
     fold(opened, false, bot.id, 'more', el('summary', '', '진행 중인 작업 ', el('span', '', `${working}건${others ? ` · 그 밖 ${others}건` : ''}`)), list)
   )
 }
@@ -143,48 +141,56 @@ function drawCard(bot, tasks) {
 /** @param {ChartBot[]} bots @param {Map<string, OpenTask[]>} work */
 const countText = (bots, work) => {
   const n = workingCount(bots.flatMap((b) => work.get(b.id) ?? []))
-  return `${bots.length}명 · ${n ? `진행 중 ${n}건` : '진행 중 없음'}`
+  return `봇 ${bots.length}개 · ${n ? `진행 중 ${n}건` : '진행 중 없음'}`
 }
 
-/** 팀 상자와 그 아래 직원 칸. 누르면 접히고 펼쳐진다. 운영팀은 직원 칸을 가로로 늘어놓고 below(다른 팀)를 그 아래에 잇는다
-    @param {string} team @param {ChartBot[]} bots @param {Map<string, OpenTask[]>} work @param {Node | null} below */
-function drawTeam(team, bots, work, below = null) {
-  const cards = el('div', team === LEAD ? 'stack leads' : 'stack', ...bots.map((b) => drawCard(b, work.get(b.id) ?? [])))
+/** @param {string} className @param {ChartBot[]} bots @param {Map<string, OpenTask[]>} work */
+const drawCards = (className, bots, work) => el('div', className, ...bots.map((b) => drawCard(b, work.get(b.id) ?? [])))
+
+/** 팀 상자와 그 아래 봇 칸. 누르면 접히고 펼쳐진다. 맨 위 팀은 봇 칸을 가로로 늘어놓고 below(다른 팀)를 그 아래에 잇는다
+    @param {string} team @param {ChartBot[]} bots @param {Map<string, OpenTask[]>} work @param {boolean} [top] @param {Node | null} [below] */
+function drawTeam(team, bots, work, top = false, below = null) {
+  const cards = drawCards(top ? 'stack leads' : 'stack', bots, work)
   return el('li', 't', fold(closed, true, `team:${team}`, '', el('summary', 'node team', team, el('span', '', countText(bots, work))), cards), below)
 }
 
-/** 팀마다 묶은 봇. 팀은 TEAMS 순서, 그 밖의 팀은 뒤에 가나다순. 팀 안은 팀장 먼저, 나머지 가나다순 @param {ChartBot[]} bots */
-function byTeam(bots) {
-  const rank = (/** @type {string} */ team) => (TEAMS.includes(team) ? TEAMS.indexOf(team) : TEAMS.length)
+/** 팀마다 묶은 봇. 팀은 정한 순서, 그 밖의 팀은 뒤에 가나다순. 팀 안은 팀장 먼저, 나머지 가나다순 @param {ChartBot[]} bots @param {string[]} order */
+function byTeam(bots, order) {
+  const rank = (/** @type {string} */ team) => (order.includes(team) ? order.indexOf(team) : order.length)
   /** @type {Map<string, ChartBot[]>} */
   const groups = new Map()
-  const sorted = [...bots].sort((x, y) => Number(CHIEF.test(y.name)) - Number(CHIEF.test(x.name)) || x.name.localeCompare(y.name, 'ko'))
-  for (const b of sorted) groups.set(b.team, [...(groups.get(b.team) ?? []), b])
+  const sorted = [...bots].sort((x, y) => Number(y.lead) - Number(x.lead) || x.name.localeCompare(y.name, 'ko'))
+  for (const b of sorted) {
+    const team = b.team ?? NO_TEAM
+    groups.set(team, [...(groups.get(team) ?? []), b])
+  }
   return [...groups.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b, 'ko'))
 }
 
 function draw() {
   if (!chart) return
   const work = tasksByBot()
-  const teams = byTeam(chart.bots)
+  const { topTeam } = chart
+  const teams = byTeam(chart.bots, chart.teamOrder)
+  const noTeams = chart.bots.every((b) => b.team === null)
   const all = chart.bots.flatMap((b) => work.get(b.id) ?? [])
   const words = all.map((task) => stateOf(task).word)
   const parts = teams.map(([team, bots]) => `${team} ${bots.length}`)
   const tiles = [
-    [`${chart.bots.length}명`, `직원 수(${parts.join(', ')})`],
+    [`${chart.bots.length}개`, noTeams ? '봇' : `봇(${parts.join(', ')})`],
     [`${workingCount(all)}건`, '진행 중인 작업'],
-    [`${words.filter((w) => w === '결정 필요').length}건`, '주인 결정 대기'],
+    [`${words.filter((w) => w === '결정 필요').length}건`, '내 결정 대기'],
     [`${words.filter((w) => w === '외부 대기').length}건`, '외부 대기']
   ]
   get('kpi').replaceChildren(...tiles.map(([value, label]) => el('div', '', el('b', '', value), label)))
   get('kpi').hidden = false
 
-  // 운영팀이 있으면 맨 위 줄에 두고 나머지 팀을 그 아래에 잇는다. 없으면 팀들을 한 줄에 나란히 둔다
-  const lead = teams.find(([team]) => team === LEAD)
-  const others = teams.filter(([team]) => team !== LEAD).map(([team, bots]) => drawTeam(team, bots, work))
+  // 맨 위 팀이 있으면 첫 줄에 두고 나머지 팀을 그 아래에 잇는다. 없으면 팀들을 한 줄에 나란히 둔다
+  const lead = teams.find(([team]) => team === topTeam)
+  const others = teams.filter(([team]) => team !== topTeam).map(([team, bots]) => drawTeam(team, bots, work))
   const below = others.length ? el('ul', 't', ...others) : null
   const restore = holdFocus(get('tree'))
-  get('tree').replaceChildren(lead ? el('ul', 't', drawTeam(LEAD, lead[1], work, below)) : below ?? '')
+  get('tree').replaceChildren(noTeams ? drawCards('plain', teams[0]?.[1] ?? [], work) : lead ? el('ul', 't', drawTeam(topTeam, lead[1], work, true, below)) : below ?? '')
   get('tree').hidden = false
   restore()
 
@@ -193,7 +199,7 @@ function draw() {
     // replaceChildren은 null을 「null」 글자로 넣어 빈 글자로 둔다
     board ? '' : el('span', '', '작업을 아직 읽지 못함'),
     chart.offline.length ? el('span', '', `연결 안 된 컴퓨터(${chart.offline.join(', ')})의 봇은 뺌`) : '',
-    el('span', '', '팀 상자를 누르면 접히고 펼쳐짐')
+    noTeams ? '' : el('span', '', '팀 상자를 누르면 접히고 펼쳐짐')
   )
 }
 
