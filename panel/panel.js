@@ -208,7 +208,8 @@ async function loadAvatars(data) {
     ...data.open.flatMap((task) => [task, ...task.members.map((member) => member.task)]),
     ...data.waitingChats,
     ...data.workingChats,
-    ...data.done
+    ...data.done,
+    ...(data.doneWorkers ?? [])
   ].map(({ labels }) => labels.botId)
   if (await avatars.load(ids)) draw()
 }
@@ -259,7 +260,8 @@ function drawSummary(data) {
   /** @param {string} value @param {string} label @param {string} [className] */
   const cell = (value, label, className = '') =>
     el('div', '', el('dt', '', label), el('dd', className, value))
-  const notes = [
+  const { busy } = all
+  const notes = busy ? [] : [
     all.withoutSteps ? tr`단계가 없는 ${all.withoutSteps}개는 진행률에서 뺐습니다.` : '',
     all.end && all.untimed ? tr`언제 끝날지 모르는 ${all.untimed}개는 종료 시각에서 뺐습니다.` : ''
   ].filter(Boolean)
@@ -267,12 +269,12 @@ function drawSummary(data) {
     el(
       'dl',
       '',
-      cell(
+      busy ? cell(tr`${busy.workers}개`, tr`일하는 워커`) : cell(
         all.percent === null ? '-' : `${all.percent}%`,
         all.percent === null ? tr`단계 기록 없음` : tr`전체 ${all.steps.length}단계 중 ${all.doneSteps}단계`
       ),
       cell(tr`${all.restCount}개`, tr`남은 작업`),
-      cell(all.end ?? '-', tr`모두 끝나는 예상 시각`),
+      busy ? cell(tr`${busy.bots}개`, tr`일하는 봇`) : cell(all.end ?? '-', tr`모두 끝나는 예상 시각`),
       cell(tr`${all.askingCount}개`, tr`내 답을 기다림`, all.askingCount ? 'warn' : '')
     ),
     all.steps.length ? bar([...all.steps].sort((a, b) => order[a.state] - order[b.state])) : '',
@@ -289,7 +291,6 @@ function drawAsking(task, now) {
     task.answerAt,
     'task asking',
     [el('span', '', opening?.id === task.id ? tr`여는 중` : waited)],
-    true,
     task.question ? el('p', 'question', task.question) : null,
     drawAsked(task, now),
     task.rep ? el('ul', 'facts', fact(tr`대표 카드`, `${numbered(task.rep, task.rep.title)} (${task.rep.bot})`)) : null,
@@ -310,7 +311,7 @@ function drawAsked(task, now) {
 function drawWaitingChat(chat) {
   const title = chat.title ? tr`대화: ${chat.title}` : tr`대화`
   const side = [el('span', '', opening?.id === chat.id ? tr`여는 중` : '')]
-  return taskBox(chat, title, chat.answerAt, 'task asking', side, false, el('p', 'question', tr`대화에서 확인이 필요합니다`))
+  return taskBox(chat, title, chat.answerAt, 'task asking', side, el('p', 'question', tr`대화에서 확인이 필요합니다`))
 }
 
 /**
@@ -318,10 +319,10 @@ function drawWaitingChat(chat) {
  * 둘째 줄 오른쪽 끝의 「대시보드」 단추는 타임라인을 연다. 제목이 키보드 초점을 받는 단추다
  * @param {{ id: string, labels: Labels, number?: number, status?: string, replyBlocked?: string | null, closed?: boolean, chatWork?: boolean, worker?: { id: string }, stopAsked?: 'done' | 'canceled' }} task @param {string} plain 제목. 항목 번호는 여기서 앞에 붙인다
  * @param {import('../src/protocol').AnswerAt | null} at 대화를 열 곳
- * @param {string} className @param {(Node | null)[]} side 제목 옆 @param {boolean} dashboard 「대시보드」 단추를 둘지
+ * @param {string} className @param {(Node | null)[]} side 제목 옆
  * @param {...(Node | null)} body
  */
-function taskBox(task, plain, at, className, side, dashboard, ...body) {
+function taskBox(task, plain, at, className, side, ...body) {
   const { id } = task
   const title = numbered(task, plain)
   const asking = className.split(' ').includes('asking')
@@ -342,8 +343,8 @@ function taskBox(task, plain, at, className, side, dashboard, ...body) {
         replyButton(task, title),
         stopButton(task, title, 'done'),
         stopButton(task, title, 'canceled'),
-        dashboard ? markButton(task, title) : null,
-        dashboard ? dashboardButton(id, title) : null
+        markButton(task, title),
+        dashboardButton(id, title)
       )
     ),
     ...body,
@@ -958,7 +959,6 @@ function drawTask(task, now) {
           : null,
       task.status === 'in_progress' ? spinner() : null
     ],
-    true,
     steps.length ? bar(steps) : null,
     el(
       'ul',
@@ -1018,7 +1018,7 @@ function drawMembers(task, now) {
               '',
               member.closedAt === null
                 ? drawTask(member.task, now)
-                : taskBox(member.task, member.task.title, null, 'task', [], true, el('ul', 'facts', fact('', tr`${clock(member.closedAt)} 완료`)))
+                : taskBox(member.task, member.task.title, null, 'task', [], el('ul', 'facts', fact('', tr`${clock(member.closedAt)} 완료`)))
             )
           )
         )
@@ -1143,7 +1143,7 @@ function drawWorker(task, worker, now) {
   return row
 }
 
-/** 항목 없이 대화에서 일하는 봇이나 항목 없이 도는 워커. 항목이 없어 대시보드는 없다 @param {WorkingChat} chat @param {number} now */
+/** 항목 없이 대화에서 일하는 봇이나 항목 없이 도는 워커. 대시보드에는 Orca가 주는 자료만 나온다 @param {WorkingChat} chat @param {number} now */
 function drawWorkingChat(chat, now) {
   const { worker } = chat
   return taskBox(
@@ -1154,7 +1154,6 @@ function drawWorkingChat(chat, now) {
     chat.replyBlocked ? null : chat.answerAt,
     'task',
     [opening?.id === chat.id ? el('span', '', tr`여는 중`) : null, isIdle(worker) ? null : spinner()],
-    false,
     worker
       ? el(
           'ul',
@@ -1190,9 +1189,29 @@ function drawDone(data) {
     )
     return onPress(row, () => void open(task.id, 'timeline', openedText(task.id, 'timeline')))
   })
+  const workers = (data.doneWorkers ?? []).filter((worker) => wholeWeek || worker.closedAt >= today)
+  const unread = data.doneWorkersUnread ?? []
   redraw(doneList, [
-    items.length ? el('ul', 'finished', ...items) : el('p', 'muted', tr`아직 없습니다`)
+    items.length ? el('ul', 'finished', ...items) : el('p', 'muted', tr`아직 없습니다`),
+    ...(workers.length ? [el('h3', 'done-workers', tr`항목 없이 끝낸 워커 ${workers.length}개`), el('ul', 'finished', ...workers.map((worker) => drawDoneWorker(worker, today)))] : []),
+    ...(unread.length ? [el('p', 'muted', tr`${unread.join(', ')}: 항목 없이 끝낸 워커를 아직 다 읽지 못했습니다.`)] : [])
   ])
+}
+
+/** 항목 없이 맡긴 워커가 끝난 줄. 누르면 대시보드를 연다 @param {import('../src/protocol').DoneWorker} worker @param {number} today */
+function drawDoneWorker({ id, title, labels, startedAt, closedAt }, today) {
+  const day = closedAt < today ? `${WEEKDAYS[new Date(closedAt).getDay()]} ` : ''
+  // 쉬거나 답을 기다린 시간도 들어 있어 「걸림」이라 적지 않는다
+  const took = startedAt === null ? '' : tr` · 맡긴 지 ${duration((closedAt - startedAt) / 60_000)} 만`
+  const when = tr`${day}${clock(closedAt)} 완료${took}`
+  const row = el(
+    'li',
+    '',
+    titleButton(id, title, 'timeline', tr`타임라인`),
+    el('div', 'labels', ...drawLabels(labels), el('small', '', openingTimeline(id) ? tr`여는 중` : when)),
+    drawOpened(id)
+  )
+  return onPress(row, () => void open(id, 'timeline', openedText(id, 'timeline')))
 }
 
 /** 선택지가 달라졌을 때만 바꾼다. 펼쳐 둔 선택 칸이 갱신 때 닫히지 않게 한다.

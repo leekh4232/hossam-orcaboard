@@ -165,6 +165,9 @@ export type LooseWorker = {
   chatBusy: boolean
 }
 
+/** 항목 없이 맡긴 워커가 잘 끝난 일. 끝낸 항목과 따로 세고 따로 보인다 */
+export type DoneWorker = { id: string; title: string; labels: Labels; startedAt: number | null; closedAt: number }
+
 /** 0.9.53 업무 보고 요청을 보낸 결과. computer는 다른 컴퓨터의 봇이면 그 이름 */
 export type WorkReportSent = { bot: string; computer: string | null; queued: boolean }
 
@@ -186,6 +189,10 @@ export type Board = {
   workersUnread?: string[]
   /** 이번 주(월요일 0시부터) 끝낸 작업, 최근 순 */
   done: DoneTask[]
+  /** 이번 주에 끝난, 항목 없이 맡긴 워커. 최근 순. 항목에 이어진 워커는 넣지 않는다 */
+  doneWorkers?: DoneWorker[]
+  /** doneWorkers를 아직 다 읽지 못한 컴퓨터. 다음 읽기가 이어 읽는다 */
+  doneWorkersUnread?: string[]
   /** 연결되지 않아 읽지 못한 컴퓨터 */
   offline: OfflineComputer[]
 }
@@ -315,7 +322,29 @@ export type Issue = { at: number; title: string } & (
   | { kind: 'question'; open: boolean; answer: string | null; minutes: number }
 )
 
+/** 항목 없는 일의 대시보드가 항목 대신 보이는 값. Orca가 준 것만 담고 모르면 null이다 */
+export type LooseDetail = {
+  kind: 'worker' | 'chat'
+  /**
+   * working: 지금 차례를 도는 중 / check: 사람을 기다림 / idle: 차례를 마치고 쉼(일이 끝났다는 뜻은 아님) /
+   * ended: 워커가 끝났거나 대화가 닫힘 / unknown: Orca가 알려 주지 않음
+   */
+  state: 'working' | 'check' | 'idle' | 'ended' | 'unknown'
+  /** 끝난 워커의 결과 */
+  outcome: Outcome | null
+  /** 마지막으로 활동한 시각. 일이나 지금 상태를 시작한 시각이 아니다 */
+  activeAt: number | null
+  /** 마지막으로 한 말 */
+  said: string | null
+  /** 워커가 스스로 남긴 진행 메모와 그 시각 */
+  note: { text: string; at: number | null } | null
+  /** 새로 읽지 못해 마지막으로 읽은 내용을 그대로 준 것 */
+  stale: boolean
+}
+
 export type TaskDetail = {
+  /** 항목 없는 대화나 워커의 것일 때만 있음. 그때 startedAt은 워커를 맡긴 시각이고, 대화면 null이다 */
+  loose?: LooseDetail
   /** 이 자료를 계산한 시각. 상자와 값이 같도록 마지막으로 읽은 현황의 시각을 쓴다 */
   readAt: number
   task: OpenTask

@@ -995,6 +995,10 @@ nav#tabs {
 #board-root .finished {
   list-style: none;
 }
+#board-root .done-workers {
+  margin: 14px 0 6px;
+  color: var(--orca-muted-foreground);
+}
 #board-root .finished li {
   position: relative;
   margin: 0 -8px;

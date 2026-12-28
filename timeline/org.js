@@ -6,10 +6,10 @@
 // 봇 자료는 org.chart(지금 연결된 컴퓨터의 봇 목록), 진행 중인 작업은 흐름 보기와 같은 board.read로 읽는다.
 // @ts-check
 import { connect, request } from './api.js'
-import { avatarStore, AVATAR_EVERY_MS, clock, stepPercent } from '../panel/format.js'
+import { avatarStore, AVATAR_EVERY_MS, clock, numbered, stepPercent } from '../panel/format.js'
 import { stateOf, workingCount } from './format.js'
 import { holdFocus } from '../panel/screen.js'
-import { unfold } from '../panel/office/view.js'
+import { looseTasks, unfold } from '../panel/office/view.js'
 import { say, tr } from '../panel/i18n.js'
 /** @typedef {import('../src/protocol').Board} Board */
 /** @typedef {import('../src/protocol').OpenTask} OpenTask */
@@ -43,11 +43,11 @@ function el(tag, className, ...children) {
   return node
 }
 
-/** 봇 id마다 그 봇의 열린 항목(대표 카드는 펼쳐 실제 항목으로 셈) */
+/** 봇 id마다 그 봇의 열린 항목(대표 카드는 펼쳐 실제 항목으로 셈). 열린 항목이 없는 봇은 항목 없는 대화와 워커 */
 function tasksByBot() {
   /** @type {Map<string, OpenTask[]>} */
   const map = new Map()
-  for (const task of unfold(board?.open)) {
+  for (const task of board ? [...unfold(board.open), ...looseTasks(board)] : []) {
     const id = task.labels?.botId
     if (id) map.set(id, [...(map.get(id) ?? []), task])
   }
@@ -122,7 +122,7 @@ function drawCard(bot, tasks) {
         ...tasks.map((task) => {
           const { tone, word } = stateOf(task)
           const percent = stepPercent(task.steps ?? [])
-          return el('li', `st-${tone}`, el('b', '', word), ` #${task.number} ${task.title}${percent === null ? '' : ` · ${percent}%`}`)
+          return el('li', `st-${tone}`, el('b', '', word), ` ${numbered(task, task.title)}${percent === null ? '' : ` · ${percent}%`}`)
         })
       )
     : el('ul', 'list', el('li', 'none', tr`열린 작업 없음`))

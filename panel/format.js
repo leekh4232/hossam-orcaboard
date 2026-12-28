@@ -15,7 +15,7 @@ export function clock(at) {
 }
 
 /** @param {number} at @param {number} now */
-function dayClock(at, now) {
+export function dayClock(at, now) {
   const days = Math.round((startOfDay(at) - startOfDay(now)) / (24 * 60 * MINUTE))
   if (days === 0) return clock(at)
   if (days === 1) return tr`내일 ${clock(at)}`
@@ -381,6 +381,15 @@ export function columnTitle(index, count) {
   return index === count - 1 ? tr`마지막` : tr`그다음`
 }
 
+/** 일하는 워커와 일하는 봇(자기 대화나 맡긴 워커가 일함)의 수. 쉬는 워커는 세지 않고, 맡긴 봇을 모르면 봇 수에서 뺀다 @param {Board['workingChats']} chats */
+function busyCounts(chats) {
+  const busy = chats.filter(({ worker }) => !isIdle(worker) || worker?.chatBusy)
+  return {
+    workers: chats.filter(({ worker }) => worker && !isIdle(worker)).length,
+    bots: new Set(busy.flatMap(({ labels }) => labels.botId ?? [])).size
+  }
+}
+
 /** @param {Board} board */
 export function summary(board) {
   // 대표 카드에 묶인 실행 항목이 답을 기다려 따로 나온 카드(rep)는 대표 카드가 이미 센 단계를 다시 세지 않는다
@@ -401,6 +410,8 @@ export function summary(board) {
     percent: steps.length ? Math.floor((doneSteps / steps.length) * 100) : null,
     steps,
     doneSteps,
+    /** 열린 항목이 하나도 없고 항목 없는 일만 있을 때 진행률과 종료 시각 대신 보인다. 항목이 있으면 null */
+    busy: !board.open.length && (board.workingChats.length || board.waitingChats.length) ? busyCounts(board.workingChats) : null,
     withoutSteps: counted.filter((task) => !task.steps.length).length + board.workingChats.length,
     asking,
     waitingChats: board.waitingChats,
@@ -481,7 +492,8 @@ export function filterBoard(board, view) {
     open: board.open.filter(chosen),
     waitingChats: board.waitingChats.filter(chosen),
     workingChats: board.workingChats.filter(chosen),
-    done: board.done.filter(chosen)
+    done: board.done.filter(chosen),
+    doneWorkers: (board.doneWorkers ?? []).filter(chosen)
   }
 }
 
@@ -493,7 +505,7 @@ export function filterBoard(board, view) {
 export function choices(board, view) {
   const labels = [
     ...board.open.flatMap((task) => [task.labels, ...(task.members ?? []).map((member) => member.task.labels)]),
-    ...[...board.waitingChats, ...board.workingChats, ...board.done].map((task) => task.labels)
+    ...[...board.waitingChats, ...board.workingChats, ...board.done, ...(board.doneWorkers ?? [])].map((task) => task.labels)
   ]
   /** @param {string} name */
   const nameOf = (name) => (name === OTHER_PROJECT ? tr`기타` : name || tr`프로젝트 없음`)

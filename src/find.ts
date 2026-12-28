@@ -6,6 +6,7 @@ import { say, tr } from '../panel/i18n.js'
 const STALE = 25_000
 
 const GONE = '작업을 찾지 못했습니다. 취소했거나, 지난주에 끝났거나, 연결이 끊긴 컴퓨터의 작업일 수 있습니다.'
+const LOOSE_GONE = '대화나 워커를 찾지 못했습니다. 이미 끝났거나 닫혔거나, 연결이 끊긴 컴퓨터의 것일 수 있습니다.'
 
 export function createFinder(
   readBoard: (now: number, signal?: AbortSignal) => Promise<unknown>,
@@ -20,11 +21,19 @@ export function createFinder(
       computer ? tr`${computer} 연결이 끊겨 타임라인을 읽을 수 없습니다. 연결된 뒤 새로고침하고 다시 눌러 주세요.` : say(GONE)
     )
   }
+  const loaded = (id: string) => known.tasks.has(id) || known.away.has(id) || !!known.loose?.has(id)
   return {
+    /** 항목 없는 대화나 워커. 끝나서 현황에서 빠진 뒤에도 앞서 읽은 것이면 찾는다 */
+    async loose(id: string, signal?: AbortSignal) {
+      if (!loaded(id)) await readBoard(clock(), signal)
+      const found = known.loose?.get(id)
+      if (!found) throw new Error(say(LOOSE_GONE))
+      return found
+    },
     /** 탭을 열기 전에, 열 수 있는 작업인지 본다. Orca나 worker가 다시 켜진 뒤에는 읽은 것이 없어 한 번 읽는다 */
     async check(id: string): Promise<void> {
-      if (!known.tasks.has(id) && !known.away.has(id)) await readBoard(clock())
-      pick(id)
+      if (!loaded(id)) await readBoard(clock())
+      if (!known.loose?.has(id)) pick(id)
     },
     /** 사이드바가 닫혀 있으면 현황이 낡는다. 그때는 여기서 읽는다 */
     async find(id: string, signal?: AbortSignal) {

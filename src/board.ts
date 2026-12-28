@@ -1,7 +1,7 @@
 // 모든 봇의 항목을 읽어 화면에 보낼 자료로 정리한다. 읽기 명령만 쓰고, 봇의 대화를 여는 openChat만 예외다.
 import type { RunOrca } from './cli'
 import type { Replying } from './reply'
-import type { Ai, AnswerAt, Board, CardWorker, DoneTask, Labels, OpenTask, Runner, WaitingChat, WorkingChat } from './protocol'
+import type { Ai, AnswerAt, Board, CardWorker, DoneTask, DoneWorker, Labels, OpenTask, Runner, WaitingChat, WorkingChat } from './protocol'
 import { createWorkerReader, type DispatchLink, type Owners, type WorkerRun } from './detail'
 import { applyGroups, createHandoffReader, mentionedMessages, planGroups, type LinkItem, type Plan } from './represent'
 import { estimate, firstLine, minutesIn, parseSteps, WORKING, type ItemEvent } from './steps'
@@ -33,7 +33,7 @@ export type Item = {
   closeNote?: string | null
 }
 
-type Worker = { dispatchId: string; taskId?: string | null; workspace: string | null; liveness?: string; agent?: string | null }
+type Worker = { dispatchId: string; taskId?: string | null; workspace: string | null; state?: string; liveness?: string; agent?: string | null }
 
 /** `orchestration worker-show`의 settings. runtime이 실제 실행값, configured가 설정값이다 */
 type Settings = {
@@ -43,6 +43,15 @@ type Settings = {
 
 /** 살아 있는 워커 하나 */
 type LiveWorker = { dispatchId: string; taskId: string | null; agent: string | null; workspace: string | null }
+
+/**
+ * 항목 없는 대화(chat:)나 워커(worker:). 대시보드가 현황에서 빠진 뒤에도 읽을 수 있게 남긴다.
+ * chatId는 대화면 그 대화, 워커면 맡긴 대화다
+ */
+export type LooseTask = { id: string; title: string; labels: Labels; ai: Ai; on: string[]; botId: string | null; chatId: string | null }
+
+/** 남겨 둘 항목 없는 일의 수. 넘으면 오래전에 본 것부터 지운다 */
+const LOOSE_KEPT = 1000
 
 type Ask = { questions?: { prompt?: string }[] }
 
@@ -55,6 +64,8 @@ export type Known = {
   owners: Owners
   /** 꺼진 컴퓨터의 끝낸 작업 id와 컴퓨터 이름. 목록에는 보이지만 타임라인은 읽을 수 없다 */
   away: Map<string, string>
+  /** 지금까지 읽은 항목 없는 일 */
+  loose?: Map<string, LooseTask>
 }
 
 /**
@@ -233,6 +244,11 @@ function askedAt(events: ItemEvent[], questionId: string | null = null): { at: n
  */
 export const EVENTS_BUDGET_MS = 15_000
 
+/** 한 번 읽을 때 끝난 워커를 새로 찾는 데 쓰는 시간. 남은 것은 다음 읽기가 이어 찾는다 */
+const DONE_BUDGET_MS = 4_000
+/** 이번 주 전에 끝난 워커가 이만큼 이어지면 더 오래된 것은 보지 않는다 */
+const DONE_OLD_RUN = 30
+
 /**
  * 항목의 사건을 모두 읽는다. bot item show는 한 번에 앞의 50건만 주고 nextCursor를 남기므로 --after로 이어 읽는다.
  * 첫 쪽만 읽으면 사건이 많은 항목에서 마지막 needs_you를 못 봐 질문 열쇠가 비고 「답했음」 단추가 사라진다
@@ -381,16 +397,22 @@ function openTask(
   }
 }
 
-/** 한 컴퓨터에서 지금 일하는 워커의 dispatch id, task id, worker-list의 agent와 작업 공간. 대화 카드 종료(src/stop.ts)는 task id로 맡긴 대화를 찾는다 */
-export async function readLiveWorkers(runOrca: RunOrca, on: string[], signal?: AbortSignal) {
+/** 한 컴퓨터에서 지금 일하는 워커(live)와 잘 끝난 워커(succeeded, 최근에 맡긴 순) */
+async function readWorkerList(runOrca: RunOrca, on: string[], signal?: AbortSignal) {
   const live: LiveWorker[] = []
+  const succeeded: LiveWorker[] = []
   for await (const workers of workerPages<Worker>(runOrca, on, signal)) {
-    for (const { dispatchId, taskId, liveness, agent, workspace } of workers) {
-      if (liveness === 'live') live.push({ dispatchId, taskId: taskId ?? null, agent: agent ?? null, workspace: workspace ?? null })
+    for (const { dispatchId, taskId, state, liveness, agent, workspace } of workers) {
+      const worker = { dispatchId, taskId: taskId ?? null, agent: agent ?? null, workspace: workspace ?? null }
+      if (liveness === 'live') live.push(worker)
+      if (state === 'succeeded') succeeded.push(worker)
     }
   }
-  return live
+  return { live, succeeded }
 }
+
+/** 한 컴퓨터에서 지금 일하는 워커의 dispatch id, task id, worker-list의 agent와 작업 공간. 대화 카드 종료(src/stop.ts)는 task id로 맡긴 대화를 찾는다 */
+export const readLiveWorkers = async (runOrca: RunOrca, on: string[], signal?: AbortSignal) => (await readWorkerList(runOrca, on, signal)).live
 
 /** dispatch-show의 dispatch 가운데 쓰는 값. 이름은 Orca가 준 그대로다 */
 type Dispatched = { id?: string; creator_orca_session_id?: string | null; origin_ref?: string | null }
@@ -461,6 +483,11 @@ export function createBoardReader(
   // 워커를 맡긴 대화와 그 대화의 봇도 바뀌지 않는다. 찾은 것만 남긴다
   const originOf = new Map<string, NonNullable<Awaited<ReturnType<typeof readOrigin>>>>()
   const botOfChat = new Map<string, string>()
+
+  // 잘 끝난 워커도 바뀌지 않는다. 항목에 이어진 워커는 card가 null이다
+  const endedOf = new Map<string, { closedAt: number; card: DoneWorker | null; task: LooseTask | null }>()
+  // 읽지 못한 횟수. 지워진 기록 때문에 읽을 때마다 되풀이하지 않게 세 번이면 그만둔다
+  const endedTries = new Map<string, number>()
 
   // 실제 실행값은 워커가 끝날 때까지 바뀌지 않으므로 한 번 읽으면 다시 묻지 않는다.
   const ranWith = new Map<string, Runner>()
@@ -637,12 +664,13 @@ export function createBoardReader(
     const numbered = new Map<string, string>()
     const afterOf = new Map<string, { computer: string | null; numbers: number[] }>()
     // 일하는 워커는 컴퓨터마다 한 번만 읽는다. 읽지 못하면 null
-    const liveOn = new Map<string, Promise<LiveWorker[] | null>>()
-    function liveWorkers(on: string[]) {
+    const listOn = new Map<string, Promise<Awaited<ReturnType<typeof readWorkerList>> | null>>()
+    function workerList(on: string[]) {
       const key = on.join(' ')
-      if (!liveOn.has(key)) liveOn.set(key, readLiveWorkers(runOrca, on, signal).catch(() => null))
-      return liveOn.get(key)!
+      if (!listOn.has(key)) listOn.set(key, readWorkerList(runOrca, on, signal).catch(() => null))
+      return listOn.get(key)!
     }
+    const liveWorkers = async (on: string[]) => (await workerList(on))?.live ?? null
 
     /** 열린 항목마다 일하는 AI. 워커 기록이 없는 항목에는 묻지 않는다 */
     async function learnAis(items: Item[], on: string[], computer: string | null) {
@@ -765,6 +793,99 @@ export function createBoardReader(
       )
     }
 
+    async function learnOrigins(workers: LiveWorker[], on: string[]) {
+      await Promise.all(
+        workers.map(async (worker) => {
+          if (originOf.has(worker.dispatchId)) return
+          const origin = await readOrigin(runOrca, worker, on, signal).catch(() => null)
+          if (origin) originOf.set(worker.dispatchId, origin)
+        })
+      )
+    }
+
+    /** 항목 없는 워커를 맡긴 봇과 대화, 카드의 라벨 */
+    function ownerOf({ dispatchId, workspace }: LiveWorker, computer: string | null, bots: Bot[], repos: Repo[] | null) {
+      const chatId = originOf.get(dispatchId)?.chatId ?? null
+      const bot = chatId === null ? undefined : bots.find(({ id }) => id === botOfChat.get(chatId))
+      const project = repos && projectAt(workspace, repos)
+      const labels: Labels = {
+        bot: botLabel(bot?.name ?? tr`봇 모름`, computer),
+        botId: bot?.id ?? null,
+        projects: project ? [project] : [],
+        listed: project && repos.some(({ displayName }) => displayName === project) ? [project] : []
+      }
+      return { chatId, bot, labels }
+    }
+
+    /**
+     * 이번 주에 잘 끝난, 항목 없이 맡긴 워커. 목록에는 시각이 없어 워커마다 한 번씩 읽고 기억한다.
+     * 최근에 맡긴 것부터 정한 시간만큼만 찾고, 남으면 complete가 거짓이다
+     */
+    async function readDoneWorkers(computer: string | null, bots: Bot[], linked: Set<string>) {
+      const on = bots[0].server ? ['--environment', bots[0].server.on] : []
+      const list = await workerList(on)
+      if (!list) return { cards: [], complete: false }
+      const until = Date.now() + Math.min(DONE_BUDGET_MS, budgetMs)
+      const found = new Map<string, NonNullable<ReturnType<typeof endedOf.get>>>()
+      let old = 0
+      let complete = true
+      for (let at = 0; at < list.succeeded.length && old < DONE_OLD_RUN; at += 20) {
+        const batch = list.succeeded.slice(at, at + 20)
+        const fresh = batch.filter(({ dispatchId }) => !endedOf.has(dispatchId))
+        if (fresh.length) {
+          if (Date.now() >= until) {
+            complete = false
+            break
+          }
+          await learnEnded(fresh, on, computer, bots)
+        }
+        for (const { dispatchId } of batch) {
+          const ended = endedOf.get(dispatchId)
+          if (!ended) complete = false
+          else if (ended.closedAt < since) old++
+          else {
+            old = 0
+            if (!linked.has(dispatchId)) found.set(dispatchId, ended)
+          }
+        }
+      }
+      return { cards: [...found.values()].flatMap(({ card, task }) => (card && task ? [{ card, task }] : [])), complete }
+    }
+
+    async function learnEnded(workers: LiveWorker[], on: string[], computer: string | null, bots: Bot[]) {
+      const groups = [0, 1, 2, 3].map((turn) => workers.filter((_, index) => index % 4 === turn)).filter(({ length }) => length)
+      const read = await Promise.all(
+        groups.map((group) => readRuns('', group.map(({ dispatchId }) => ({ kind: 'dispatch', ref: dispatchId })), new Map(), on, !computer, signal))
+      )
+      const runs = new Map(read.flatMap(({ runs }) => runs.map((run) => [run.id, run] as const)))
+      const recent = workers.filter(({ dispatchId }) => (runs.get(dispatchId)?.endedAt ?? 0) >= since)
+      await learnOrigins(recent, on)
+      const [repos] = await Promise.all([reposOf(on), learnBots(recent.flatMap(({ dispatchId }) => originOf.get(dispatchId)?.chatId ?? []), bots, on)])
+      for (const worker of workers) {
+        const ref = worker.dispatchId
+        const run = runs.get(ref)
+        const origin = originOf.get(ref)
+        const closedAt = run?.endedAt ?? 0
+        // 항목에 이어졌는지 모르면 항목과 두 번 셀 수 있어 넣지 않는다
+        if (!run || !closedAt || (closedAt >= since && !origin)) {
+          const tries = (endedTries.get(ref) ?? 0) + 1
+          endedTries.set(ref, tries)
+          if (tries >= 3) endedOf.set(ref, { closedAt, card: null, task: null })
+          continue
+        }
+        if (closedAt < since || origin?.itemed) {
+          endedOf.set(ref, { closedAt, card: null, task: null })
+          continue
+        }
+        const { title, startedAt } = run
+        const { bot, chatId, labels } = ownerOf(worker, computer, bots, repos)
+        const id = `worker:${ref}`
+        const runners = run.agent ? [{ agent: run.agent, model: run.model, effort: null, configured: false }] : []
+        const task = { id, title, labels, ai: { computer, runners, unread: false }, on, botId: bot?.id ?? null, chatId }
+        endedOf.set(ref, { closedAt, card: { id, title, labels, startedAt, closedAt }, task })
+      }
+    }
+
     /**
      * 0.9.52 항목에 이어지지 않은, 한 컴퓨터의 일하는 워커 카드. 봇이 차례를 마쳐 대화 작업 카드가 없어도 워커가 일하면 보인다.
      * 항목에 이어진 워커(항목의 dispatch 링크나 워커의 origin_ref)는 항목 카드의 것이라 뺀다. 워커 목록을 읽지 못하면 null
@@ -774,13 +895,7 @@ export function createBoardReader(
       const on = bots[0].server ? ['--environment', bots[0].server.on] : []
       const live = await liveWorkers(on)
       if (!live) return null
-      await Promise.all(
-        live.map(async (worker) => {
-          if (linked.has(worker.dispatchId) || originOf.has(worker.dispatchId)) return
-          const origin = await readOrigin(runOrca, worker, on, signal).catch(() => null)
-          if (origin) originOf.set(worker.dispatchId, origin)
-        })
-      )
+      await learnOrigins(live.filter(({ dispatchId }) => !linked.has(dispatchId)), on)
       const loose = new Map(
         live.flatMap((worker) => (linked.has(worker.dispatchId) || originOf.get(worker.dispatchId)?.itemed ? [] : [[worker.dispatchId, worker] as const]))
       )
@@ -794,20 +909,13 @@ export function createBoardReader(
       return Promise.all(
         // 일을 마치고 열려만 있는 워커도 live다
         runs.filter(({ outcome }) => outcome === 'running').map(async (run) => {
-          const { agent, workspace } = loose.get(run.id)!
-          const chatId = originOf.get(run.id)?.chatId ?? null
-          const bot = chatId === null ? undefined : bots.find(({ id }) => id === botOfChat.get(chatId))
-          const project = repos && projectAt(workspace, repos)
-          const runner = await readRunner(run.id, agent, on, signal)
+          const worker = loose.get(run.id)!
+          const { chatId, bot, labels } = ownerOf(worker, computer, bots, repos)
+          const runner = await readRunner(run.id, worker.agent, on, signal)
           const card: WorkingChat = {
             id: `worker:${run.id}`,
             title: run.title,
-            labels: {
-              bot: botLabel(bot?.name ?? tr`봇 모름`, computer),
-              botId: bot?.id ?? null,
-              projects: project ? [project] : [],
-              listed: project && repos.some(({ displayName }) => displayName === project) ? [project] : []
-            },
+            labels,
             answerAt: !bot ? { kind: 'none' } : computer ? { kind: 'computer', name: computer } : { kind: 'chat' },
             ai: { computer, runners: runner ? [runner] : [], unread: !runner },
             worker: {
@@ -953,14 +1061,36 @@ export function createBoardReader(
     const linked = new Set([...tasks.values()].flatMap(({ item }) => workingDispatches(item)))
     // 다른 컴퓨터에 맡긴 워커는 두 컴퓨터의 목록에 같은 dispatch id로 나올 수 있어 한 번만 넣는다
     const workerCards = new Map<string, WorkingChat>()
+    const doneWorkers = new Map<string, DoneWorker>()
+    const doneWorkersUnread: string[] = []
     const seen = await Promise.all(
       (await chats).map(async (read) => {
         const { computer, states } = read
+        const bots = computers.get(computer)!
         const off = computer !== null && offline.has(computer)
-        return { ...read, cards: off ? [] : await readWorkerCards(computer, computers.get(computer)!, linked, states).catch(() => null) }
+        const [cards, ended] = off
+          ? [[], null]
+          : await Promise.all([
+              readWorkerCards(computer, bots, linked, states).catch(() => null),
+              readDoneWorkers(computer, bots, linked).catch(() => ({ cards: [], complete: false }))
+            ])
+        return { ...read, cards, ended }
       })
     )
-    for (const { computer, found, complete, cards } of seen) {
+    const loose = (known.loose ??= new Map())
+    // 다시 본 것은 맨 뒤로 옮겨, 오래 보지 못한 것부터 지워지게 한다
+    const remember = (task: LooseTask) => {
+      loose.delete(task.id)
+      loose.set(task.id, task)
+    }
+    for (const { computer, found, complete, cards, ended } of seen) {
+      for (const { card, task } of ended?.cards ?? []) {
+        if (doneWorkers.has(card.id)) continue
+        doneWorkers.set(card.id, card)
+        remember(task)
+      }
+      // 워커 목록부터 읽지 못한 컴퓨터는 workersUnread가 알린다
+      if (cards && ended && !ended.complete) doneWorkersUnread.push(computer ?? tr`이 컴퓨터`)
       if (!cards) workersUnread.push(computer ?? tr`이 컴퓨터`)
       // 워커 카드가 있는 대화는 같은 일을 대화 작업으로 한 번 더 세지 않는다. 대화도 일하는 중이면 워커 카드에 적는다
       const shownChats = new Set<string>()
@@ -968,9 +1098,11 @@ export function createBoardReader(
         if (from) shownChats.add(from.chatId)
         if (workerCards.has(card.id)) continue
         workerCards.set(card.id, card)
+        const on = computers.get(computer)![0].server?.on ?? null
+        const { id, title, labels, ai } = card
+        remember({ id, title, labels, ai, on: on ? ['--environment', on] : [], botId: from?.botId ?? null, chatId: from?.chatId ?? null })
         if (!from) continue
         if (!computer) talkable.set(card.id, from)
-        const on = computers.get(computer)![0].server?.on ?? null
         replyable.set(card.id, { number: null, ...from, computer, on, chatWork: true, worker: { id: card.worker!.id, title: card.title } })
       }
       if (!complete && !(computer && offline.has(computer))) {
@@ -988,9 +1120,14 @@ export function createBoardReader(
         // 대화는 Orca가 AI 이름만 알려 준다. 모델과 추론 강도는 모른다.
         const runners = agent ? [{ agent, model: null, effort: null, configured: false }] : []
         const ai = { computer, runners, unread: false }
+        remember({ id, title: chatWorkTitle(chat), labels, ai, on: bot.server ? ['--environment', bot.server.on] : [], botId: bot.id, chatId: chat.id })
         if (working) workingChats.push({ id, title: chatWorkTitle(chat), labels, answerAt, ai })
         else waitingChats.push({ id, title: chat.title, labels, answerAt })
       }
+    }
+    for (const id of loose.keys()) {
+      if (loose.size <= LOOSE_KEPT) break
+      loose.delete(id)
     }
     cache = kept
     talking.clear()
@@ -1025,6 +1162,8 @@ export function createBoardReader(
       chatsUnread,
       workersUnread,
       done: [...done.values()].sort((a, b) => b.closedAt - a.closedAt),
+      doneWorkers: [...doneWorkers.values()].sort((a, b) => b.closedAt - a.closedAt),
+      doneWorkersUnread,
       offline: [...offline].map((name) => ({
         name,
         doneReadAt: lastDone.get(name)?.readAt ?? null

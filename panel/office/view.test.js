@@ -163,6 +163,7 @@ const LOAD_BOARD = {
     { status: 'in_progress', labels: { botId: null }, workers: [w('running')] }
   ],
   waitingChats: [],
+  // l4: 열린 항목 없이 대화만 일함
   workingChats: [{ labels: { botId: 'l4' } }],
   // 맥은 연결되지 않아 읽지 못함
   offline: [{ name: '맥' }],
@@ -172,7 +173,7 @@ const LOAD_BOARD = {
 test('봇 카드 라벨: 일하는 워커가 있으면 바쁨, 진행 중 항목만 있으면 보통, 둘 다 없으면 한가함, 읽지 못하면 넣지 않음', () => {
   assert.deepEqual(BOT_LOADS.map((s) => s.label), ['바쁨', '보통', '한가함'])
   const loads = botLoads(LOAD_BOARD, SORT_BOTS)
-  assert.deepEqual(Object.fromEntries(loads), { r1: 'busy', l1: 'busy', l2: 'normal', r2: 'idle', l3: 'idle', l4: 'idle' })
+  assert.deepEqual(Object.fromEntries(loads), { r1: 'busy', l1: 'busy', l2: 'normal', r2: 'idle', l3: 'idle', l4: 'normal' })
   assert.equal(loads.has('m1'), false)
   // 작업 현황을 읽지 못했으면 아무 봇에도 라벨이 없다
   assert.equal(botLoads(null, SORT_BOTS).size, 0)
@@ -274,8 +275,8 @@ test('정렬: 이름은 이름 전체 문자열을 그대로 비교하고 ↓는
 
 test('정렬: 작업 상태는 글자가 아니라 바쁨·보통·한가함 순서, 같으면 이름 ↑, 라벨 없는 봇은 어느 방향이든 맨 뒤', () => {
   const loads = botLoads(LOAD_BOARD, SORT_BOTS)
-  assert.deepEqual(names(sortBots(SORT_BOTS, 'load-asc', loads)), ['[3팀] 기획', '비서실장', '[1팀] 팀장', '[10팀] 가나', '[1팀] 개발', '[2팀] 디자인', '[2팀] 다라'])
-  assert.deepEqual(names(sortBots(SORT_BOTS, 'load-desc', loads)), ['[10팀] 가나', '[1팀] 개발', '[2팀] 디자인', '[1팀] 팀장', '[3팀] 기획', '비서실장', '[2팀] 다라'])
+  assert.deepEqual(names(sortBots(SORT_BOTS, 'load-asc', loads)), ['[3팀] 기획', '비서실장', '[10팀] 가나', '[1팀] 팀장', '[1팀] 개발', '[2팀] 디자인', '[2팀] 다라'])
+  assert.deepEqual(names(sortBots(SORT_BOTS, 'load-desc', loads)), ['[1팀] 개발', '[2팀] 디자인', '[10팀] 가나', '[1팀] 팀장', '[3팀] 기획', '비서실장', '[2팀] 다라'])
   // 작업 현황을 아직 읽지 못했으면 모두 라벨이 없어 이름 ↑이고, 카드는 하나도 빠지지 않는다
   const none = botLoads(null, SORT_BOTS)
   assert.deepEqual(names(sortBots(SORT_BOTS, 'load-desc', none)), names(sortBots(SORT_BOTS, 'name-asc')))

@@ -25,6 +25,8 @@ export type WorkerRun = {
   endedAt: number | null
   outcome: Outcome
   report: { subject: string; body: string } | null
+  /** 워커가 스스로 남긴 진행 메모(task-update --note) */
+  note?: { text: string; at: number | null } | null
 }
 
 export type DispatchLink = { kind: string; ref: string; latest?: string | null; title?: string | null }
@@ -201,6 +203,8 @@ type Shown = {
     hostScope: { kind: string } | null
     createdAt: string
     completedAt: string | null
+    progressNote?: string | null
+    progressUpdatedAt?: string | null
   }
   worker: {
     state: string
@@ -320,7 +324,8 @@ export function createWorkerReader(runOrca: RunOrca) {
         startedAt: utc(dispatch?.createdAt ?? null),
         endedAt,
         outcome: outcomeOf(shown),
-        report
+        report,
+        note: dispatch?.progressNote ? { text: dispatch.progressNote, at: utc(dispatch.progressUpdatedAt ?? null) } : null
       }
     })
     return { runs: runs.sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0)), unread }

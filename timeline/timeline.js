@@ -2,7 +2,8 @@
 // @ts-check
 import { connect, request } from './api.js'
 import { startAppBar } from '../panel/appbar.js'
-import { avatarStore, AVATAR_EVERY_MS, clock, colorOf, duration, etaText, startOfDay } from '../panel/format.js'
+import { avatarStore, AVATAR_EVERY_MS, clock, colorOf, dayClock, duration, etaText, startOfDay } from '../panel/format.js'
+import { aiName } from '../panel/usage.js'
 import {
   costParts,
   dollars,
@@ -11,6 +12,8 @@ import {
   groupAt,
   groups,
   lanes,
+  looseFacts,
+  looseState,
   modelText,
   outcomeText,
   spendingNotes,
@@ -117,14 +120,30 @@ function drawRing(percent) {
   return el('div', 'ring', svg, text)
 }
 
+/** @param {string} label @param {string | Node} value @param {string} [className] */
+const fact = (label, value, className = '') => el('div', `fact ${className}`, el('span', 'muted', label), el('strong', '', value))
+
+/** 항목 없는 대화나 워커의 요약. 모르는 값은 칸째로 뺀다 @param {TaskDetail} data @param {import('../src/protocol').LooseDetail} loose */
+function drawLoose(data, loose) {
+  const { ok, text } = verdict(data)
+  /** @param {string} label @param {string} body */
+  const line = (label, body) => el('p', 'wide said', el('span', 'muted', `${label} `), body)
+  const nodes = [
+    ...looseFacts(data, loose, aiName).map(({ label, value, className }) => fact(label, value, className)),
+    ok ? null : fact(tr`확인할 것`, el('span', 'icon warn', text), 'long'),
+    loose.note ? line(loose.note.at === null ? tr`워커가 남긴 메모` : tr`워커가 남긴 메모 (${dayClock(loose.note.at, data.readAt)})`, loose.note.text) : null,
+    loose.said ? line(tr`마지막 말`, loose.said) : null,
+    el('p', 'wide muted', loose.kind === 'chat'
+      ? tr`업무 항목이 없는 대화입니다. 언제 시작한 일인지는 Orca가 알려 주지 않습니다. 마지막 활동은 대화가 마지막으로 움직인 시각입니다. 워커는 오늘 이 대화가 맡겼거나 아직 일하는 것이고, 최근에 맡긴 워커 100개 안에서 찾습니다.`
+      : tr`업무 항목 없이 맡긴 워커입니다. 맡긴 뒤 지난 시간에는 쉬거나 답을 기다린 시간도 들어 있습니다. 실제로 일한 시간은 Orca가 알려 주지 않습니다.`)
+  ]
+  return nodes.filter((node) => node !== null)
+}
+
 /** @param {TaskDetail} data */
 function drawSummary({ task, closedAt, startedAt, readAt, waitedMinutes, ...data }) {
   const done = task.steps.filter(({ state }) => state === 'done').length
   const now = task.steps.filter(({ state }) => state === 'now').map(({ name }) => name)
-  /** @param {string} label @param {string | Node} value @param {string} [className] */
-  const fact = (label, value, className = '') =>
-    el('div', `fact ${className}`, el('span', 'muted', label), el('strong', '', value))
-
   const count = task.steps.length ? tr`${task.steps.length}단계 중 ${done}단계 끝남` : closedAt ? tr`상태` : tr`지금`
   // 언제 끝날지 모르면 예상 종료 칸을 뺀다(0.8.2)
   const eta = etaText(task, readAt)
@@ -464,7 +483,7 @@ function drawSpending() {
 
 function draw() {
   if (!detail) return
-  const { task, readAt, closedAt, workersUnread } = detail
+  const { task, readAt, closedAt, workersUnread, loose } = detail
   // 다시 그려도 초점을 잃지 않게 같은 자리를 찾아 돌려준다.
   const active = document.activeElement
   const box = active?.closest('[data-group]')
@@ -484,13 +503,19 @@ function draw() {
   const date = new Date(closedAt ?? readAt)
   const facts = [
     task.labels.projects.join(', '),
-    closedAt ? tr`${date.getMonth() + 1}월 ${date.getDate()}일 끝남` : STATUS[task.status],
+    closedAt ? tr`${date.getMonth() + 1}월 ${date.getDate()}일 끝남` : loose ? looseState(loose) : STATUS[task.status],
     closedAt ? '' : tr`${clock(readAt)} 기준`
   ]
   const bot = el('span', `bot color-${colorOf(task.labels.bot)}`, drawAvatar(task.labels), task.labels.bot)
   get('meta').replaceChildren(bot, ...facts.filter(Boolean).map((text) => el('span', '', text)))
-  get('summary').replaceChildren(...drawSummary(detail))
-  get('chart').replaceChildren(...drawChart(detail))
+  get('summary').classList.toggle('loose', !!loose)
+  get('summary').replaceChildren(...(loose ? drawLoose(detail, loose) : drawSummary(detail)))
+  get('stale').hidden = !loose?.stale
+  get('stale').textContent = loose?.stale ? tr`${dayClock(readAt, Date.now())}에 마지막으로 읽은 내용입니다. 지금은 새로 읽지 못했습니다.` : ''
+  // 맡긴 워커가 없는 대화에는 그릴 시간축도 셀 사용량도 없다
+  const empty = !!loose && !detail.workers.length
+  for (const name of ['chart', 'log', 'spending']) get(name).hidden = empty
+  get('chart').replaceChildren(...(empty ? [] : drawChart(detail)))
   const issues = drawIssues(detail)
   if (workersUnread) issues.push(el('li', 'warn', tr`워커 기록 일부를 읽지 못해 타임라인에서 빠졌을 수 있습니다.`))
   get('issues').hidden = !issues.length

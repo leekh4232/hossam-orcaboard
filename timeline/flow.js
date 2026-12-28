@@ -4,7 +4,7 @@
 // 0.9.39 주소에 computer가 있으면 그 컴퓨터 봇의 작업만 보인다(작업 현황의 「서버 대시보드」).
 // @ts-check
 import { connect, request } from './api.js'
-import { avatarStore, AVATAR_EVERY_MS, cardPress, clock, colorOf, columnTitle, duration, flowColumns, flowLinked, flowLoose, itemless, nowText, workerLines } from '../panel/format.js'
+import { avatarStore, AVATAR_EVERY_MS, cardPress, clock, colorOf, columnTitle, duration, flowColumns, flowLinked, flowLoose, nowText, workerLines } from '../panel/format.js'
 import { aiName } from '../panel/usage.js'
 import { holdFocus } from '../panel/screen.js'
 import { unfold } from '../panel/office/view.js'
@@ -193,7 +193,7 @@ function drawDetail(task) {
 
 const OPENS = { chat: tr`채팅`, task: tr`대시보드` }
 
-/** 작업의 타임라인과 맡은 봇의 대화를 여는 단추. 「대시보드」는 항목이 있는 작업에만, 「채팅」은 패널 카드처럼 이 컴퓨터에서 열 수 있는 작업에만 둔다 @param {OpenTask} task */
+/** 작업의 타임라인과 맡은 봇의 대화를 여는 단추. 「채팅」은 패널 카드처럼 이 컴퓨터에서 열 수 있는 작업에만 둔다 @param {OpenTask} task */
 function drawActions(task) {
   const mine = opened?.id === task.id ? opened : null
   /** @param {Opens} what */
@@ -208,7 +208,7 @@ function drawActions(task) {
   return el(
     'div',
     'actions',
-    itemless(task.id) ? null : button('task'),
+    button('task'),
     cardPress(undefined, task.chatAt) === 'chat' ? button('chat') : null,
     mine && !mine.busy ? el('p', 'muted said', mine.text) : null
   )

@@ -621,9 +621,9 @@ function workList(tasks) {
   return el(
     'span',
     { class: 'work' },
-    el('span', { class: 'work-count' }, tr`열린 항목 ${tasks.length}개`),
+    el('span', { class: 'work-count' }, tasks[0]?.loose ? tr`항목 없는 일 ${tasks.length}개` : tr`열린 항목 ${tasks.length}개`),
     tasks.map((t) =>
-      el('span', { class: 'work-row' }, el('span', { class: 'work-title', title: t.title }, t.title), el('span', { class: 'work-percent' }, t.percent === null ? '-' : `${t.percent}%`))
+      el('span', { class: 'work-row' }, el('span', { class: 'work-title', title: t.title }, t.title), t.loose ? null : el('span', { class: 'work-percent' }, t.percent === null ? '-' : `${t.percent}%`))
     )
   )
 }

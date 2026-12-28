@@ -63,6 +63,7 @@ export const EN = {
   '브라우저를 열지 못했습니다. 이 주소를 직접 열어 주세요: {0}': "Couldn't open the browser. Open this address yourself: {0}",
   // src/find.ts
   '{0} 연결이 끊겨 타임라인을 읽을 수 없습니다. 연결된 뒤 새로고침하고 다시 눌러 주세요.': "{0} is disconnected, so its timeline can't be read. Once it reconnects, refresh and try again.",
+  '대화나 워커를 찾지 못했습니다. 이미 끝났거나 닫혔거나, 연결이 끊긴 컴퓨터의 것일 수 있습니다.': 'Chat or worker not found. It may have finished or been closed, or it may be on a computer that is disconnected.',
   // src/github.ts
   '응답 없음': 'no response',
   'GitHub에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 보내세요.': "Couldn't connect to GitHub. Check your internet connection and send again.",
@@ -79,6 +80,8 @@ export const EN = {
   '이 설치가': 'This installation',
   '다른 설치가': 'Another installation',
   '이 컴퓨터에 Hossam OrcaBoard가 {0}개 켜져 있습니다({1}). 자동 업데이트·자동 내보내기는 {2} 맡습니다. 하나만 남기려면 터미널에서 orca plugin disable {3}를 실행하세요.': '{0} copies of Hossam OrcaBoard are on in this computer ({1}). {2} handles automatic updates and exports. To keep only one, run orca plugin disable {3} in a terminal.',
+  // src/loose.ts
+  '(메일 주소)': '(email address)',
   // src/office/backup.ts
   '「{0}」과 이름이 같은 봇이 이 백업에 더 있습니다. {1}': 'This backup has more bots named “{0}”. {1}',
   '나머지는 백업 안의 폴더 이름({0})으로 보입니다.': 'The others are shown by their folder names in the backup ({0}).',
@@ -1068,6 +1071,7 @@ export const EN = {
   '복원': 'Restore',
   '봇마다 처리 방법을 고르고 「봇 선택 확인」을 먼저 눌러 주세요': 'Choose what to do with each bot and press “Confirm bot choices” first',
   '적용 직전 상태를 이 컴퓨터에만 복구 지점으로 남깁니다. 비밀값도 원본 그대로 들어 있습니다. 되돌리려면 결과에 적힌 복구 지점 폴더를 「가져오기」로 고릅니다. 새 자동화는 꺼진 채로 만듭니다.': 'Keeps the state right before applying as a restore point on this computer only. It includes secrets as they are. To undo, choose the restore point folder shown in the result under “Import”. New automations are created turned off.',
+  '항목 없는 일 {0}개': '{0} {0|task|tasks} without an item',
   // panel/office/view.js
   '워커': 'Workers',
   '백업·복원': 'Backup & restore',
@@ -1278,6 +1282,10 @@ export const EN = {
   '작업을 읽지 못했습니다.{0} ({1})': "Couldn't read the tasks.{0} ({1})",
   '다른 화면을 여는 중입니다. 다 열린 뒤 다시 눌러 주세요.': 'Another page is opening. Try again once it has opened.',
   '화면에 띄우지 못했습니다.': "Couldn't show it on the screen.",
+  '일하는 봇': 'Working bots',
+  '항목 없이 끝낸 워커 {0}개': '{0} finished {0|worker|workers} without an item',
+  '{0}: 항목 없이 끝낸 워커를 아직 다 읽지 못했습니다.': '{0}: not all finished workers without an item have been read yet.',
+  ' · 맡긴 지 {0} 만': ' · {0} after it was started',
   // panel/screen.js
   '1분 안에 읽지 못했습니다. 다시 읽습니다': "Couldn't read it within 1 minute. Reading again",
   '글이 너무 길어 Orca가 받지 않았습니다. 한 번에 한글로 약 2만 자까지 넘길 수 있으니 나누거나 줄여 주세요.': 'The text is too long for Orca. It accepts about 60,000 English characters at a time, so split or shorten it.',
@@ -1412,6 +1420,21 @@ export const EN = {
   '걸린 시간 (답 대기 {0} 뺌)': 'Time taken (without {0} waiting for answers)',
   '걸린 시간': 'Time taken',
   '기록 없음': 'No record',
+  '차례를 마치고 쉬는 중': 'Idle after its turn',
+  '닫힌 대화': 'Closed chat',
+  '지금 상태': 'Status now',
+  '맡긴 시각': 'Started at',
+  '맡긴 뒤 지난 시간': 'Time since it was started',
+  '맡겨서 끝날 때까지': 'From start to finish',
+  '맡긴 워커': 'Workers started',
+  '{0}개 ({1}개 진행 중)': '{0} ({1} running)',
+  '마지막 활동': 'Last activity',
+  '워커가 남긴 메모': "Worker's note",
+  '워커가 남긴 메모 ({0})': "Worker's note ({0})",
+  '마지막 말': 'Last message',
+  '업무 항목이 없는 대화입니다. 언제 시작한 일인지는 Orca가 알려 주지 않습니다. 마지막 활동은 대화가 마지막으로 움직인 시각입니다. 워커는 오늘 이 대화가 맡겼거나 아직 일하는 것이고, 최근에 맡긴 워커 100개 안에서 찾습니다.': 'This chat has no work item. Orca does not say when the work began. Last activity is when the chat last did anything. Workers are the ones this chat started today or that are still running, found among the 100 most recently started.',
+  '업무 항목 없이 맡긴 워커입니다. 맡긴 뒤 지난 시간에는 쉬거나 답을 기다린 시간도 들어 있습니다. 실제로 일한 시간은 Orca가 알려 주지 않습니다.': 'This worker was started without a work item. The time since it was started includes time spent idle or waiting for an answer. Orca does not say how long it actually worked.',
+  '{0}에 마지막으로 읽은 내용입니다. 지금은 새로 읽지 못했습니다.': 'This was last read at {0}. It could not be read again just now.',
   '확인할 것': 'To check',
   '기다리는 것 ': 'Waiting for ',
   '{0}. 기록 펼치기': '{0}. Show the record',

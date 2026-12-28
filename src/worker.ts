@@ -13,6 +13,7 @@ import { applyStopAsked, stopTask, type StopKind } from './stop'
 import { findAssets, openUrl, runOrca } from './cli'
 import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { createFinder } from './find'
+import { createLooseReader } from './loose'
 import { startDashboard, type Api, type Dashboard } from './server'
 import { findPluginKey } from './tab'
 import { createUsageReader } from './usage'
@@ -43,6 +44,7 @@ import { createLanguage, LANG_FILE, systemLocale, type Language } from './langua
 import { createOptions, type OptionsStore } from './options'
 import { findBotHome, GUIDE_EXTRAS, guideRoleOf, readSoul } from './office/soul'
 import { appInfo, autoUpdateOn, createUpdater, emptyState, fetchLatestRelease, installedKey, readInstall, spawnUpdate, updateRunDir, type Updater } from './update'
+import { itemless } from '../panel/format.js'
 import { langNow, say, tr } from '../panel/i18n.js'
 
 // 대시보드 서버가 내보낼 파일이 있는 플러그인 폴더(src의 위)
@@ -432,6 +434,8 @@ export function activateAll(
 
   const readWorkers = createWorkerReader(runOrca)
   const finder = createFinder(readBoard, known)
+  // 항목 없는 대화와 워커의 대시보드(src/loose.ts)
+  const looseReader = createLooseReader(runOrca, readWorkers)
   async function find(id: string, signal: AbortSignal) {
     const found = await finder.find(id, signal)
     const { item, on } = found
@@ -442,6 +446,7 @@ export function activateAll(
     return { ...found, ...workers }
   }
   async function taskRead({ id }: { id: string }, signal: AbortSignal) {
+    if (itemless(id)) return looseReader.read(await finder.loose(id, signal), Date.now(), signal)
     const { task, item, events, readAt, runs, unread } = await find(id, signal)
     const open = item.question?.eventId ?? null
     const closedAt = item.status === 'done' ? (item.closedAt ?? item.updatedAt) : null
@@ -449,7 +454,7 @@ export function activateAll(
     return { ...detail, workersUnread: unread }
   }
   async function taskUsage({ id }: { id: string }, signal: AbortSignal) {
-    const { runs } = await find(id, signal)
+    const { runs } = itemless(id) ? await looseReader.runs(await finder.loose(id, signal), Date.now(), signal) : await find(id, signal)
     return countSpending(runs, await claudeProjects(), FILES, signal)
   }
   orca.panels.handle('task.read', (input, { signal }) => taskRead(input, signal))

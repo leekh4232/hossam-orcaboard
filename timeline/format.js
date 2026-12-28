@@ -1,6 +1,6 @@
 // 타임라인 화면에 쓸 글자와 위치를 계산한다. DOM을 쓰지 않아 Node에서 시험할 수 있다.
 // @ts-check
-import { clock, duration } from '../panel/format.js'
+import { clock, dayClock, duration, itemless } from '../panel/format.js'
 import { langNow, locale, tr } from '../panel/i18n.js'
 /** @typedef {import('../src/protocol').TaskDetail} TaskDetail */
 /** @typedef {import('../src/protocol').Entry} Entry */
@@ -214,6 +214,41 @@ export function verdict({ issues, workersUnread }) {
   return workersUnread ? { ok: false, text: tr`워커 기록을 읽지 못함` } : { ok: true, text: tr`실패·지연 없음` }
 }
 
+const WORKER_STATE = { working: tr`작업 중`, check: tr`확인 필요`, idle: tr`쉬는 중`, ended: tr`끝남`, unknown: tr`상태 모름` }
+const CHAT_STATE = { ...WORKER_STATE, idle: tr`차례를 마치고 쉬는 중`, ended: tr`닫힌 대화` }
+
+/** 항목 없는 일의 지금 상태. 끝난 워커는 결과를 적는다 @param {import('../src/protocol').LooseDetail} loose */
+export const looseState = ({ kind, state, outcome }) => (outcome ? OUTCOME[outcome] : (kind === 'chat' ? CHAT_STATE : WORKER_STATE)[state])
+
+/**
+ * 항목 없는 일의 요약 칸. Orca가 주지 않은 값은 칸을 만들지 않는다.
+ * 대화에는 시작 시각이 없고, 워커의 시간은 맡긴 때부터의 지난 시간이다
+ * @param {TaskDetail} detail @param {import('../src/protocol').LooseDetail} loose @param {(agent: string) => string} aiName
+ * @returns {{ label: string, value: string, className: string }[]}
+ */
+export function looseFacts({ readAt, startedAt, closedAt, workers, task }, loose, aiName) {
+  const { kind, state, activeAt } = loose
+  const now = closedAt ?? readAt
+  /** @type {[label: string, value: string | null, className?: string][]} */
+  const facts = [[state === 'ended' ? tr`결과` : tr`지금 상태`, looseState(loose), 'long']]
+  if (kind === 'worker') {
+    facts.push([tr`맡긴 시각`, startedAt === null ? null : dayClock(startedAt, now)])
+    if (closedAt !== null) facts.push([tr`끝난 시각`, dayClock(closedAt, now)])
+    // 끝난 시각을 모르는 워커는 얼마나 걸렸는지도 모른다
+    if (startedAt !== null && (closedAt !== null || state !== 'ended')) {
+      facts.push([closedAt === null ? tr`맡긴 뒤 지난 시간` : tr`맡겨서 끝날 때까지`, duration((now - startedAt) / MINUTE)])
+    }
+  } else if (workers.length) {
+    const running = workers.filter(({ outcome }) => outcome === 'running').length
+    facts.push([tr`맡긴 워커`, running ? tr`${workers.length}개 (${running}개 진행 중)` : tr`${workers.length}개`])
+  }
+  facts.push([tr`마지막 활동`, activeAt === null ? null : dayClock(activeAt, now)])
+  const runner = task.ai.runners[0]
+  const ai = runner && [runner.model ? modelText(runner.model) : runner.agent && aiName(runner.agent), runner.effort].filter(Boolean).join(' · ')
+  facts.push([tr`AI`, ai || null, 'long'])
+  return facts.flatMap(([label, value, className = 'time']) => (value === null ? [] : [{ label, value, className }]))
+}
+
 /** 「claude-opus-5-5」를 「Claude Opus 5.5」로. 모르는 모양이면 그대로 둔다 @param {string} name */
 export function modelText(name) {
   return name.replace(/^claude-([a-z])([a-z]+)-(\d+)(?:-(\d{1,2}))?(?=$|\s)/, (_, first, rest, major, minor) =>
@@ -282,6 +317,8 @@ export function spendingNotes({ workers, missing, partial, unread, shared, model
 /** 작업의 상태 색과 낱말. 색만으로 뜻을 전하지 않게 낱말을 늘 함께 보인다 @param {import('../src/protocol').OpenTask} task */
 export function stateOf(task) {
   if (task.status === 'needs_you' && !task.answered) return { tone: 'bad', word: tr`결정 필요` }
+  // 항목 없는 일의 waiting은 차례를 마치고 쉬는 워커다
+  if (task.status === 'waiting' && itemless(task.id)) return { tone: 'idle', word: tr`쉬는 중` }
   if (task.status === 'waiting') return { tone: 'idle', word: tr`외부 대기` }
   if (task.status === 'planned') return { tone: 'idle', word: tr`시작 전` }
   if ((task.lateMinutes ?? 0) > 0) return { tone: 'warn', word: tr`늦어짐` }

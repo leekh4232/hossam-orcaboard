@@ -1,5 +1,5 @@
 // 패널이 쓰는 순수 계산. DOM을 만지지 않아 단위 시험으로 확인한다.
-import { stepPercent } from '../format.js'
+import { flowLoose, isIdle, stepPercent } from '../format.js'
 import { say, tr } from '../i18n.js'
 // 타입 표기만 한다. 패널이 워커에서 받는 자료(src/office/protocol.ts)는 그대로 넘겨받아 any로 둔다
 /** @typedef {{ value: string, label: string }} Option */
@@ -378,6 +378,18 @@ export function unfold(open) {
   })
 }
 
+/** 열린 항목이 하나도 없는 봇인지. 항목이 있는 봇은 항목으로만 센다(같은 일을 두 번 세지 않게) @param {any} board */
+function withoutItems(board) {
+  const itemed = new Set(unfold(board.open).map((task) => task.labels?.botId))
+  return (/** @type {{ labels?: { botId?: string | null } }} */ { labels }) => !!labels?.botId && !itemed.has(labels.botId)
+}
+
+/** 열린 항목이 없는 봇의, 항목 없이 도는 대화와 워커(흐름 보기의 카드와 같음) @param {any} board */
+export function looseTasks(board) {
+  const mine = withoutItems(board)
+  return flowLoose({ ...board, waitingChats: (board.waitingChats ?? []).filter(mine), workingChats: (board.workingChats ?? []).filter(mine) })
+}
+
 /** 조직도 봇 카드 왼쪽 위 라벨(0.9.5) */
 export const BOT_LOADS = [
   { value: 'busy', label: tr`바쁨` },
@@ -390,8 +402,9 @@ export const BOT_LOADS = [
  * - 그 봇의 남은 항목에 일하는 워커(outcome running)가 하나라도 있으면 바쁨
  * - 일하는 워커는 없고 진행 중(in_progress) 항목만 있으면 보통
  * - 둘 다 없으면 한가함(주인 확인 필요·기다림·시작 전 항목만 있어도 한가함)
+ * - 열린 항목이 하나도 없는 봇은 항목 없는 일로 본다: 맡긴 워커가 일하면 바쁨, 대화만 일하면 보통
  * 작업 현황 자료가 없거나 그 봇의 컴퓨터가 연결되지 않아 읽지 못했으면 그 봇은 넣지 않는다(라벨을 그리지 않음)
- * @param {{ open: { status: string, labels: { botId: string | null }, workers?: { outcome: string }[] }[], offline: { name: string }[] } | null} board
+ * @param {{ open: { status: string, labels: { botId: string | null }, workers?: { outcome: string }[] }[], workingChats?: any[], offline: { name: string }[] } | null} board
  * @param {{ id: string, computer?: string | null }[]} bots
  * @returns {Map<string, string>}
  */
@@ -406,6 +419,10 @@ export function botLoads(board, bots) {
     if ((task.workers ?? []).some((/** @type {any} */ w) => w.outcome === 'running')) working.add(id)
     if (task.status === 'in_progress') going.add(id)
   }
+  for (const { labels, worker } of (board.workingChats ?? []).filter(withoutItems(board))) {
+    if (worker && !isIdle(worker)) working.add(labels.botId)
+    else if (!worker || worker.chatBusy) going.add(labels.botId)
+  }
   for (const b of bots.filter(readOn(board))) loads.set(b.id, working.has(b.id) ? 'busy' : going.has(b.id) ? 'normal' : 'idle')
   return loads
 }
@@ -419,16 +436,17 @@ function readOn(board) {
 /**
  * 조직 탭 봇 카드의 맡은 일. 봇 id마다 그 봇의 열린 항목(시작 전·진행 중·기다림·주인 확인 필요) 제목과 진행률(%, 단계가 없으면 null).
  * 대표 카드는 botLoads처럼 펼쳐 묶인 실행 항목을 각 봇에 넣고, 대표 항목 자신은 작업 현황 카드와 같은 진행률로 넣는다.
- * 항목 없는 대화 작업은 넣지 않는다. 작업 현황 자료가 없거나 그 봇의 컴퓨터를 읽지 못했으면 그 봇은 넣지 않는다(목록을 그리지 않음)
+ * 열린 항목이 없는 봇은 항목 없는 대화와 워커를 넣고 loose를 붙인다. 작업 현황 자료가 없거나 그 봇의 컴퓨터를 읽지 못했으면 그 봇은 넣지 않는다(목록을 그리지 않음)
  * @param {{ open: { title: string, labels: { botId: string | null }, steps: { state: string }[] }[], offline: { name: string }[] } | null} board
  * @param {{ id: string, computer?: string | null }[]} bots
- * @returns {Map<string, { title: string, percent: number | null }[]>}
+ * @returns {Map<string, { title: string, percent: number | null, loose?: boolean }[]>}
  */
 export function botWork(board, bots) {
   const work = new Map()
   if (!board) return work
   for (const b of bots.filter(readOn(board))) work.set(b.id, [])
   for (const task of unfold(board.open)) work.get(task.labels?.botId)?.push({ title: task.title, percent: stepPercent(task.steps ?? []) })
+  for (const { title, labels } of looseTasks(board)) work.get(labels.botId)?.push({ title, percent: null, loose: true })
   return work
 }
 
