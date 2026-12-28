@@ -1273,7 +1273,7 @@ nav#tabs {
   border-top: 1.5px solid var(--tree-line);
 }
 
-/* 0.9.55 업무 보고를 받을 봇 고르기, 단계 형식 안내 */
+/* 0.9.55 업무 보고를 받을 봇 고르기 */
 #board-root .report-pick {
   display: flex;
   flex-wrap: wrap;
@@ -1282,13 +1282,6 @@ nav#tabs {
 }
 #board-root .report-pick p {
   flex-basis: 100%;
-}
-#format-help {
-  margin-top: 12px;
-}
-#format-help pre {
-  overflow-x: auto;
-  user-select: text;
 }
 /* 0.9.56 영어는 글이 길어 줄임표로 자르지 않고 줄을 넘긴다 */
 :lang(en) #usage-root :is(.provider-head, .machines .act) {

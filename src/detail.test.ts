@@ -64,6 +64,8 @@ test('생성, 단계, 워커, 질문과 답, 댓글을 시간순으로 늘어놓
   assert.equal(find('comment')?.text, '첫 줄\n둘째 줄')
   assert.equal((find('answer') as { by: string }).by, '사용자')
   assert.equal((find('worker_end') as { result: string }).result, '끝남')
+  // 시작과 끝은 제목이 아니라 속한 일로 짝짓는다
+  assert.deepEqual(['step_start', 'step_done', 'worker_start', 'worker_end', 'question', 'answer', 'comment'].map((kind) => find(kind)?.of), ['조사#0', '조사#0', 'ctx_1', 'ctx_1', 'e3', 'e3', undefined])
 })
 
 test('일한 시간과 답을 기다린 시간을 나눈다', () => {
@@ -134,7 +136,7 @@ test('시작 기록 없이 끝난 단계는 걸린 시간을 모른다고 하고
   ]
   const done = buildDetail(task, null, events, [], at(5)).timeline.filter(({ kind }) => kind === 'step_done')
   assert.deepEqual(done, [
-    { kind: 'step_done', at: at(3), title: '다음', text: null, estimate: 5, minutes: null }
+    { kind: 'step_done', of: '다음#0', at: at(3), title: '다음', text: null, estimate: 5, minutes: null }
   ])
 })
 

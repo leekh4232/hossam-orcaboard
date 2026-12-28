@@ -1,6 +1,6 @@
 // @ts-check
 import { assert, test } from 'orca/testing'
-import { costParts, dollars, forecast, groupAt, groups, lanes, modelText, spendingNotes, ticks, timeScale, tokenText, verdict, workerEnd, workingCount } from './format.js'
+import { clusters, costParts, dollars, forecast, ganttRows, groups, modelText, spendingNotes, ticks, timeScale, tokenText, verdict, workerEnd, workingCount } from './format.js'
 
 const MIN = 60_000
 const T0 = new Date(2026, 11, 14, 9, 0).getTime()
@@ -66,17 +66,61 @@ test('끝난 작업은 끝난 때에 표시하고, 끝난 뒤의 댓글도 축 �
   assert.equal(timeScale({ ...closed, timeline: timeline.slice(0, 1) }, at(20)).end, at(20))
 })
 
-test('겹치는 워커만 다른 줄에 놓는다', () => {
+/** @param {string} kind @param {number} minute @param {Record<string, unknown>} [more] */
+const entry = (kind, minute, more = {}) => ({ kind, at: at(minute), title: kind, text: null, ...more })
+
+test('간트차트: 시작과 끝을 속한 일로 짝짓고, 짝이 없으면 막대를 지어내지 않는다', () => {
+  const timeline = [
+    entry('made', 0), entry('step_start', 0, { of: '구현#0', estimate: 40 }),
+    // 제목과 시작 시각이 같아도 id로 나눈다
+    entry('worker_start', 1, { of: 'a', title: '조사' }), entry('worker_start', 1, { of: 'b', title: '조사' }),
+    entry('question', 2, { of: 'q1', open: false }), entry('question', 3, { of: 'q2', open: false }),
+    entry('worker_end', 4, { of: 'b', title: '조사', outcome: 'failed', minutes: 3, result: null }),
+    entry('answer', 5, { of: 'q1', by: '사용자' }), entry('step_done', 6, { of: '정리#0', estimate: null, minutes: null }), entry('comment', 7, { by: '봇' })
+  ]
+  const workers = [
+    { id: 'a', title: '조사', from: at(1), to: null, outcome: 'running' },
+    { id: 'b', title: '조사', from: at(1), to: at(4), outcome: 'failed' },
+    { id: 'c', title: '끊김', from: at(8), to: null, outcome: 'stopped' }
+  ]
+  const spans = [{ key: '구현#0', name: '구현', estimate: 40, from: T0, to: null, end: 'now', minutes: 20 }]
+  const { rows, rest } = ganttRows(detail({ timeline, workers, spans }))
+  assert.deepEqual(rows.map(({ title, from, to, tone, entries }) => [title, (from - T0) / MIN, to && (to - T0) / MIN, tone, entries.length]), [
+    ['구현', 0, 20, 'now', 1],
+    ['조사', 1, 20, 'now', 1],
+    ['조사', 1, 4, 'bad', 2],
+    ['question', 2, 5, 'done', 2],
+    ['question', 3, null, 'off', 1],
+    ['step_done', 6, null, 'done', 1],
+    ['끊김', 8, null, 'off', 0]
+  ])
+  assert.deepEqual(rest.map(({ kind }) => kind), ['made', 'comment'])
+  // 모든 기록이 한 번씩 어딘가에 있다
+  assert.equal(rows.reduce((sum, { entries }) => sum + entries.length, rest.length), timeline.length)
+})
+
+test('간트차트: 워커 하나의 대시보드는 사람을 기다리면 확인 필요로 보인다', () => {
+  const workers = [{ id: 'a', title: '일', from: T0, to: null, outcome: 'running' }]
+  const of = (/** @type {string} */ state) => ganttRows(detail({ spans: [], timeline: [], workers, loose: { kind: 'worker', state, outcome: null } })).rows[0]
+  assert.deepEqual([of('check').tone, of('check').word, of('idle').tone, of('idle').word], ['warn', '확인 필요', 'now', '쉬는 중'])
+})
+
+test('가까운 기록은 한 점으로 묶는다', () => {
   /** @type {any[]} */
-  const workers = [[0, 5], [5, 9], [7, null]].map(([from, to]) => ({ from, to }))
-  assert.deepEqual(lanes(workers).map((row) => row.length), [2, 1])
+  const list = [0, 1, 5].map((minute) => entry('comment', minute))
+  assert.deepEqual(clusters(list, (time) => (time - T0) / MIN, 2).map(({ length }) => length), [2, 1])
+})
+
+test('여러 날에 걸친 축은 눈금에 날짜를 적는다', () => {
+  const quiet = detail({ readAt: at(1500), spans: [], workers: [{ from: T0, to: null, outcome: 'running' }] })
+  const labels = ticks(timeScale(quiet, at(1500)), at(1500), 8).map(({ label }) => label)
+  assert.deepEqual([labels[0], labels[labels.length - 1]], ['12/14 09:00', '12/15 10:00'])
 })
 
 test('끝난 시각을 모르는 워커의 막대는 지금까지 자라지 않는다', () => {
   /** @type {any[]} */
   const [lost, busy] = ['stopped', 'running'].map((outcome) => ({ from: at(1), to: null, outcome }))
   assert.deepEqual([workerEnd(lost, at(9)), workerEnd(busy, at(9))], [at(1), at(9)])
-  assert.deepEqual(lanes([lost, { ...busy, from: at(2) }]).map((row) => row.length), [2])
   const timeline = [T0, at(500)].map((time) => ({ kind: 'comment', at: time, title: '', text: null, by: '봇' }))
   assert.equal(timeScale(detail({ readAt: at(510), spans: [], timeline, workers: [lost] }), at(510)).folds.length, 1)
 })
@@ -86,7 +130,6 @@ test('1분 안의 기록을 묶고 중요한 것을 앞에 세운다', () => {
   const timeline = [
     { kind: 'status', at: T0 }, { kind: 'worker_end', at: T0 + 30_000 }, { kind: 'comment', at: at(2) }
   ]
-  assert.deepEqual([T0 - 900, at(1), at(5)].map((time) => groupAt(groups(timeline), time)), [0, 0, 1])
   assert.deepEqual(groups(timeline).map(({ top, list }) => [top.kind, list.length]), [['worker_end', 2], ['comment', 1]])
 })
 

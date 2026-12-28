@@ -303,7 +303,8 @@ export type Ai = { computer: string | null; runners: Runner[]; unread: boolean }
 export type Outcome = 'running' | 'succeeded' | 'failed' | 'stopped'
 
 /** 타임라인 한 줄. title은 한 줄짜리 글, text는 펼쳐야 보이는 전문(title과 같으면 null) */
-export type Entry = { at: number; title: string; text: string | null } & (
+/** of는 이 기록이 속한 일(워커의 dispatch id, 단계의 key, 질문의 사건 id). 시작과 끝을 이것으로 짝짓는다. 속한 일이 없으면 없음 */
+export type Entry = { at: number; title: string; text: string | null; of?: string } & (
   | { kind: 'made' | 'status' }
   | { kind: 'comment' | 'answer'; by: string }
   | { kind: 'question'; open: boolean }

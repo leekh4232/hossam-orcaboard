@@ -1,18 +1,20 @@
 // 타임라인 화면에 쓸 글자와 위치를 계산한다. DOM을 쓰지 않아 Node에서 시험할 수 있다.
 // @ts-check
-import { clock, dayClock, duration, itemless } from '../panel/format.js'
-import { langNow, locale, tr } from '../panel/i18n.js'
+import { clock, dayClock, duration, itemless, startOfDay } from '../panel/format.js'
+import { langNow, locale, say, tr } from '../panel/i18n.js'
 /** @typedef {import('../src/protocol').TaskDetail} TaskDetail */
 /** @typedef {import('../src/protocol').Entry} Entry */
 /** @typedef {import('../src/protocol').Spending} Spending */
 /** @typedef {{ from: number, to: number, size: number, folded: boolean }} Piece */
+/** 상태 색의 갈래. now 진행 중 / done 끝남 / bad 실패 / warn 확인 필요 / off 멈췄거나 끝을 모름 / left 시작 전 @typedef {'now' | 'done' | 'bad' | 'warn' | 'off' | 'left'} Tone */
+/**
+ * 간트차트의 한 줄. to가 null이면 막대가 아니라 from에 점 하나로 그린다(끝이나 시작을 모름)
+ * @typedef {{ key: string, kind: string, title: string, from: number, to: number | null, tone: Tone, word: string, note: string, plan: string, late: boolean, entries: Entry[] }} GanttRow
+ */
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const OUTCOME = { succeeded: tr`완료`, failed: tr`실패`, stopped: tr`중단`, running: tr`진행 중` }
-
-/** @param {import('../src/protocol').Outcome} outcome */
-export const outcomeText = (outcome) => OUTCOME[outcome]
 
 /**
  * 지금부터의 예상. 막대 길이는 처음 예상 시간의 비율을 따르되, 끝은 예상 종료 범위의 가운데에 맞춘다.
@@ -108,7 +110,11 @@ export function timeScale(detail, end) {
  * @param {string} [name] now에 적을 글
  */
 export function ticks({ start, end, x, open, folds }, now, most, name = tr`지금`) {
-  const gap = 70 / most
+  // 여러 날에 걸치면 눈금에 날짜도 적는다. 글자가 길어 그만큼 띄운다
+  const days = startOfDay(start) !== startOfDay(end)
+  const gap = (days ? 140 : 70) / most
+  /** @param {number} at */
+  const stamp = (at) => (days ? `${new Date(at).getMonth() + 1}/${new Date(at).getDate()} ${clock(at)}` : clock(at))
   const future = end > now
   /** @type {{ at: number, label: string, now: boolean }[]} */
   const marks = []
@@ -117,29 +123,107 @@ export function ticks({ start, end, x, open, folds }, now, most, name = tr`지�
     if (marks.every((mark) => Math.abs(x(mark.at) - x(at)) >= gap)) marks.push({ at, label, now: isNow })
   }
   if (future) add(now, name, true)
-  add(start, clock(start))
-  if (!future) add(end, clock(end))
+  add(start, stamp(start))
+  if (!future) add(end, stamp(end))
   const step =
     [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440].find((size) => open / MINUTE / size <= most) ??
     1440
   // 정각에 맞추려고 그날 0시부터 센다.
   const day = new Date(start).setHours(0, 0, 0, 0)
   for (let at = day + Math.ceil((start - day) / (step * MINUTE)) * step * MINUTE; at < end; at += step * MINUTE) {
-    if (folds.every(({ from, to }) => at < from || at > to)) add(at, clock(at))
+    if (folds.every(({ from, to }) => at < from || at > to)) add(at, stamp(at))
   }
   return marks.sort((a, b) => a.at - b.at)
 }
 
-/** 겹치지 않는 워커는 한 줄에 놓는다 @param {TaskDetail['workers']} workers */
-export function lanes(workers) {
-  /** @type {TaskDetail['workers'][]} */
-  const rows = []
-  for (const worker of workers) {
-    const row = rows.find((list) => workerEnd(list[list.length - 1], Infinity) <= worker.from)
-    if (row) row.push(worker)
-    else rows.push([worker])
+/** 펼친 것을 새로 읽은 뒤에도 찾는 열쇠 @param {Entry} entry */
+export const entryKey = ({ at, kind }) => `${kind}:${at}`
+
+/** 가로로 겹칠 만큼 가까운 기록을 한 점으로 묶는다 @param {Entry[]} entries @param {(at: number) => number} x @param {number} gap 점 하나의 폭(%) */
+export function clusters(entries, x, gap) {
+  /** @type {Entry[][]} */
+  const found = []
+  for (const entry of entries) {
+    const last = found[found.length - 1]
+    if (last && x(entry.at) - x(last[0].at) < gap) last.push(entry)
+    else found.push([entry])
   }
-  return rows
+  return found
+}
+
+/** @type {Record<import('../src/protocol').Outcome, Tone>} */
+const OUTCOME_TONE = { succeeded: 'done', failed: 'bad', stopped: 'off', running: 'now' }
+
+/**
+ * 간트차트의 줄. 단계, 워커, 질문마다 하나이고 시작한 순서다. 기록은 속한 일(of)로만 짝짓고, 어느 줄에도 들지 않은 것은 rest로 준다.
+ * 아직 시작하지 않은 단계는 기록이 없어 넣지 않는다(left)
+ * @param {TaskDetail} detail @returns {{ rows: GanttRow[], rest: Entry[] }}
+ */
+export function ganttRows({ readAt, closedAt, spans, workers, timeline, loose }) {
+  let rest = timeline
+  /** @param {(entry: Entry) => boolean} test */
+  const take = (test) => {
+    const found = rest.filter(test)
+    rest = rest.filter((entry) => !found.includes(entry))
+    return found
+  }
+  /** @type {GanttRow[]} */
+  const rows = []
+  /** @param {Pick<GanttRow, 'key' | 'kind' | 'title' | 'from' | 'to' | 'tone' | 'word' | 'note' | 'entries'> & Partial<GanttRow>} row */
+  const add = (row) => rows.push({ plan: '', late: false, ...row })
+  /** @param {number} minutes @param {boolean} running */
+  const took = (minutes, running) => (running ? tr`지금까지 ${duration(minutes)}` : duration(minutes))
+
+  for (const { key, name, estimate, from, to, end, minutes } of spans) {
+    const running = end === 'now' && !closedAt
+    /** @type {[Tone, string]} */
+    const [tone, word] = running
+      ? ['now', tr`진행 중`]
+      : end === 'done' ? ['done', tr`끝남`] : end === 'changed' ? ['off', tr`미뤄졌거나 이름이 바뀜`] : ['warn', tr`끝남 표시 없음`]
+    add({
+      key: `step:${key}:${from}`, kind: say('단계', '한 줄'), title: name, from, to: to ?? readAt, tone, word, note: took(minutes, running),
+      plan: estimate ? tr` / 예상 ${duration(estimate)}` : '',
+      late: estimate !== null && minutes - estimate >= 1,
+      entries: take((entry) => entry.kind.startsWith('step_') && entry.of === key && entry.at >= from && entry.at <= (to ?? readAt))
+    })
+  }
+  for (const worker of workers) {
+    const { id, title, from, to, outcome } = worker
+    const running = outcome === 'running'
+    // 워커 하나의 대시보드는 그 워커가 사람을 기다리는지, 쉬는지까지 안다
+    const own = running && loose?.kind === 'worker' ? loose : null
+    const lost = to === null && !running
+    const end = workerEnd(worker, readAt)
+    add({
+      key: `worker:${id}`, kind: say('워커', '한 줄'), title, from, to: lost ? null : end,
+      tone: own?.state === 'check' ? 'warn' : OUTCOME_TONE[outcome],
+      word: own ? looseState(own) : OUTCOME[outcome],
+      note: lost ? tr`끝난 시각 모름` : took((end - from) / MINUTE, running),
+      entries: take((entry) => entry.kind.startsWith('worker_') && entry.of === id)
+    })
+  }
+  for (const question of timeline) {
+    if (question.kind !== 'question') continue
+    const { of, at: from, title, open } = question
+    const answer = timeline.find((entry) => entry.kind === 'answer' && entry.of === of)
+    const to = answer?.at ?? (open ? readAt : null)
+    /** @type {[Tone, string]} */
+    const [tone, word] = open ? ['warn', tr`답을 기다림`] : answer ? ['done', tr`답 받음`] : ['off', tr`답 기록 없음`]
+    add({
+      key: `question:${of}`, kind: tr`질문`, title, from, to, tone, word, note: to === null ? tr`끝난 시각 모름` : took((to - from) / MINUTE, open),
+      entries: take((entry) => entry === question || (entry.kind === 'answer' && entry.of === of))
+    })
+  }
+  // 시작 기록 없이 끝난 단계처럼 짝이 없는 기록. 막대를 지어내지 않고 그때에 점만 둔다
+  for (const entry of take(({ kind }) => /^(step|worker)_/.test(kind))) {
+    const ended = entry.kind === 'step_done' || entry.kind === 'worker_end'
+    add({
+      key: entryKey(entry) + entry.of, kind: entry.kind.startsWith('step_') ? say('단계', '한 줄') : say('워커', '한 줄'), title: entry.title, from: entry.at, to: null,
+      tone: entry.kind === 'step_done' ? 'done' : entry.kind === 'worker_end' ? OUTCOME_TONE[entry.outcome] : 'off',
+      word: entryText(entry)[0], note: ended ? tr`시작 기록 없음` : tr`끝난 시각 모름`, entries: [entry]
+    })
+  }
+  return { rows: rows.sort((a, b) => a.from - b.from), rest }
 }
 
 /** 묶음에서 앞에 세울 차례 @type {Entry['kind'][]} */
@@ -161,14 +245,6 @@ export function groups(timeline) {
     group.top = [...group.list].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))[0]
   }
   return found
-}
-
-/**
- * 막대의 시각이 든 묶음의 자리. 워커 시각은 초 단위로 버린 값이라 1초까지는 앞서도 같은 때로 본다.
- * @param {ReturnType<typeof groups>} list @param {number} at
- */
-export function groupAt(list, at) {
-  return Math.max(0, list.filter((group) => group.at < at + 1000).length - 1)
 }
 
 /** @param {Entry} entry @returns {[what: string, title: string]} */

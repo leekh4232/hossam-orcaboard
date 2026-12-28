@@ -94,6 +94,8 @@ function writtenIn({ kind, data }: ItemEvent): string | null {
 
 /** 한 단계가 「진행 중」으로 적혀 있던 구간. 멈췄다 다시 한 단계는 구간이 여럿이다 */
 export type Span = {
+  /** 단계의 key */
+  key: string
   name: string
   estimate: number | null
   from: number
@@ -122,7 +124,7 @@ export function stepSpans(events: ItemEvent[]): Span[] {
     }
     for (const [key, { name, estimate, state }] of steps) {
       if (state !== 'now' || running.has(key)) continue
-      const span: Span = { name, estimate, from: event.at, to: null, end: 'now' }
+      const span: Span = { key, name, estimate, from: event.at, to: null, end: 'now' }
       spans.push(span)
       running.set(key, span)
     }

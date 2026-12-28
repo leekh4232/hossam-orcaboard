@@ -121,7 +121,7 @@ When one bot hands your request to another, both items are grouped under one mai
 
 ### Timeline
 
-The timeline draws a task's steps, its workers and the time spent waiting for you. It marks steps that ran over their estimate and workers that failed. It also shows the tokens used by this computer's Claude workers and an [estimated cost](#limits-of-the-cost-estimate).
+The timeline draws a task's steps, its workers and its questions as a Gantt chart, one row each, with the time spent waiting for you. Click a row to open its records and the worker's report right below it. A worker bar runs from when it was started until it ended, which is not the time actually worked. It marks steps that ran over their estimate and workers that failed. It also shows the tokens used by this computer's Claude workers and an [estimated cost](#limits-of-the-cost-estimate).
 
 ### Work Reports
 

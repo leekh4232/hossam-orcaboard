@@ -13,9 +13,7 @@
   --orca-font-sans: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Segoe UI', 'Malgun Gothic', system-ui, sans-serif;
   --done: #15803d;
   --now: #2563eb;
-  --now-soft: #93b4f5;
-  --work: #6b7280;
-  --left: #d4d4d4;
+  --off: #7c3aed;
   --warn: #a13d05;
   --bad: #b91c1c;
   --cost-1: #5b21b6;
@@ -32,9 +30,7 @@
   --orca-border: #2e2e2e;
   --done: #4ade80;
   --now: #60a5fa;
-  --now-soft: #1e40af;
-  --work: #9ca3af;
-  --left: #3f3f3f;
+  --off: #a78bfa;
   --warn: #fbbf24;
   --bad: #f87171;
   --cost-1: #c4b5fd;
@@ -265,10 +261,13 @@ header .app-bar {
   overflow-wrap: anywhere;
 }
 
-/* ---------- 시간축 ---------- */
+/* ---------- 간트차트 ---------- */
 #chart {
-  --names: 250px;
-  --row: 42px;
+  --names: 270px;
+  --row: 44px;
+}
+#chart > p {
+  margin-bottom: 10px;
 }
 .plot {
   position: relative;
@@ -276,8 +275,12 @@ header .app-bar {
 #chart.few {
   --row: 52px;
 }
+/* 줄이 많아도 시각이 보이게 위에 붙는다 */
 .axis {
-  position: relative;
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--orca-background);
   height: 24px;
   margin-left: var(--names);
   font-size: 12px;
@@ -348,18 +351,36 @@ header .app-bar {
   align-items: center;
   min-height: var(--row);
 }
-.row.slim {
-  min-height: 34px;
+.row:not(.rest) {
+  cursor: pointer;
 }
-.row.packed {
-  min-height: 22px;
+.row:not(.rest):hover {
+  background: color-mix(in srgb, var(--line) 9%, transparent);
+}
+/* 카드의 워커 줄에서 고른 워커 */
+.row.focus {
+  border-radius: 6px;
+  outline: 2px solid var(--now);
 }
 .name {
-  padding-right: 18px;
+  padding: 3px 14px 3px 6px;
+  border: 0;
+  background: none;
   line-height: 1.35;
+  text-align: left;
 }
-.row.gap {
-  margin-top: 12px;
+.name > * {
+  display: block;
+}
+.name .title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-weight: 600;
+}
+.name .title + * {
+  font-size: 12px;
 }
 .track {
   position: relative;
@@ -378,43 +399,106 @@ header .app-bar {
   border: 0;
   background: none;
 }
-.bar::before {
+/* 막대 색은 봇 색과 같은 밝은 계열이고, 테두리는 글자에 쓰는 상태 색이라 흰 바탕에서도 끝이 보인다 */
+.bar::before,
+.point::before {
   content: '';
   position: absolute;
-  inset: 1px 1px 1px 0;
-  border-radius: 4px;
+  inset: 2px 1px 2px 0;
+  border: 1px solid var(--line);
+  border-radius: 5px;
   background: var(--fill);
 }
-.bar.worker::before {
-  inset: 7px 1px 7px 0;
-  border-radius: 3px;
+/* 시작과 끝 가운데 하나만 아는 일 */
+.point {
+  top: 6px;
+  left: min(var(--from), calc(100% - 12px));
+  width: 12px;
+  height: 12px;
 }
-button.bar:hover::before {
-  filter: brightness(1.15);
+.point::before {
+  inset: 1px;
+  border-radius: 2px;
+  transform: rotate(45deg);
 }
-.fill-done {
-  --fill: var(--done);
+.t-now {
+  --fill: repeating-linear-gradient(135deg, #3b82f6 0 7px, #60a5fa 7px 14px);
+  --line: var(--now);
 }
-.fill-changed {
-  --fill: color-mix(in srgb, var(--done) 42%, var(--orca-background));
+.t-done {
+  --fill: #22c55e;
+  --line: var(--done);
 }
-.fill-now {
-  --fill: repeating-linear-gradient(135deg, var(--now) 0 5px, var(--now-soft) 5px 10px);
+.t-bad {
+  --fill: #ef4444;
+  --line: var(--bad);
+}
+.t-warn {
+  --fill: #f59e0b;
+  --line: var(--warn);
+}
+/* 파랑과 헷갈리지 않게 속을 옅게 비운다 */
+.t-off {
+  --fill: color-mix(in srgb, #a855f7 28%, var(--orca-background));
+  --line: var(--off);
+}
+.t-left {
+  --fill: color-mix(in srgb, #3b82f6 18%, var(--orca-background));
+  --line: color-mix(in srgb, var(--now) 55%, transparent);
 }
 .fill-rest {
-  --fill: color-mix(in srgb, var(--now) 24%, var(--orca-background));
+  --fill: color-mix(in srgb, #3b82f6 40%, var(--orca-background));
+  --line: var(--now);
 }
-.fill-left {
-  --fill: var(--left);
+.t-left .bar::before,
+.key.t-left {
+  border-style: dashed;
 }
-.fill-work {
-  --fill: var(--work);
+/* 상태 낱말은 본문 색이고, 앞의 그림만 상태 색이다 */
+.state .icon::before {
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  background: var(--line);
 }
-.fill-stopped {
-  --fill: color-mix(in srgb, var(--work) 45%, var(--orca-background));
+.t-now .state .icon {
+  --shape: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></svg>');
 }
-.fill-failed {
-  --fill: var(--bad);
+.t-done .state .icon {
+  --shape: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>');
+}
+.t-bad .state .icon {
+  --shape: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="2.4" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>');
+}
+.t-warn .state .icon {
+  --shape: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2L14.5 13.5h-13zM8 6.5v3.2M8 11.6v.1"/></svg>');
+}
+.t-off .state .icon {
+  --shape: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M4 3h3v10H4zM9 3h3v10H9z"/></svg>');
+}
+.t-left .state .icon {
+  --shape: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="2"><circle cx="8" cy="8" r="5.5"/></svg>');
+}
+.row:hover .bar::before {
+  filter: brightness(1.08);
+}
+/* 누른 줄 바로 아래에 펼치는 상세 */
+.pane {
+  margin: 2px 0 10px;
+  padding: 10px 14px 0;
+  border: 1px solid var(--orca-border);
+  border-left: 4px solid var(--line);
+  border-radius: 8px;
+  background: var(--orca-card);
+}
+.pane .inside-log {
+  padding: 8px 0 12px;
+}
+.pane > p:last-child {
+  padding-bottom: 10px;
+}
+.rest {
+  --line: #06b6d4;
 }
 .note {
   top: 2px;
@@ -430,32 +514,35 @@ button.bar:hover::before {
   background: var(--orca-background);
 }
 .dot {
+  z-index: 0;
   top: 0;
-  left: var(--from);
+  left: clamp(0px, calc(var(--from) - 12px), calc(100% - 24px));
   width: 24px;
   height: 24px;
-  margin-left: -12px;
   padding: 0;
   border: 0;
   background: none;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 24px;
 }
 .dot::before {
   content: '';
   position: absolute;
-  inset: 5px;
-  border: 2px solid var(--orca-muted-foreground);
+  z-index: -1;
+  inset: 3px;
+  border: 2px solid var(--line);
   border-radius: 50%;
-  background: var(--orca-background);
+  background: color-mix(in srgb, var(--line) 22%, var(--orca-background));
 }
-.dot.many::before {
-  background: var(--orca-muted-foreground);
+.dot:empty::before {
+  inset: 6px;
 }
-.dot:hover::before,
-.dot.open::before {
-  border-color: var(--orca-foreground);
+.dot:is(:hover, [aria-expanded='true'])::before {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--line) 35%, transparent);
 }
-.dot.open::before {
-  background: var(--orca-foreground);
+.dot:empty[aria-expanded='true']::before {
+  background: var(--line);
 }
 .legend {
   display: flex;
@@ -472,9 +559,11 @@ button.bar:hover::before {
   margin-right: 6px;
   border-radius: 3px;
   vertical-align: -1px;
+  border: 1px solid var(--line);
   background: var(--fill);
 }
 .key.hatch {
+  border: 0;
   background: repeating-linear-gradient(135deg, var(--orca-muted-foreground) 0 1.5px, transparent 1.5px 5px);
 }
 .key.end {
@@ -661,8 +750,7 @@ tr.model th {
     grid-template-columns: auto minmax(0, 1fr);
     gap: 18px 22px;
   }
-  #chart,
-  #chart.few {
+  #chart {
     --names: 0px;
   }
   .row {
@@ -670,24 +758,12 @@ tr.model th {
     gap: 3px;
     padding: 5px 0;
   }
-  .row.packed {
-    padding-top: 0;
-  }
   .name {
     width: fit-content;
     padding-right: 6px;
     background: var(--orca-background);
   }
-  .name:empty {
-    display: none;
-  }
   .columns {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-/* 카드의 워커 줄에서 고른 워커 */
-.bar.worker.focus::before {
-  inset: 4px 1px 4px 0;
-  outline: 2px solid var(--orca-foreground);
-  outline-offset: 1px;
 }

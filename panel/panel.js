@@ -1272,8 +1272,6 @@ function draw(force = false) {
     ...restCards,
     ...(rest.length || workingChats.length ? [] : [el('p', 'muted', tr`남은 작업이 없습니다`)])
   ])
-  // 0.9.55 단계를 적은 작업이 하나도 없으면 적는 형식을 알린다
-  get('format-help', HTMLElement).hidden = [...board.open, ...board.done].some((task) => 'steps' in task && Array.isArray(task.steps) && task.steps.length > 0)
   drawDone(shown)
   get('board', HTMLElement).hidden = false
 }
