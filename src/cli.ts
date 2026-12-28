@@ -1,5 +1,5 @@
 // Orca 명령 실행. 플러그인 host API에는 봇 항목을 읽는 기능이 없어 CLI의 --json 출력을 읽는다.
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
@@ -133,7 +133,8 @@ export function openCommand(url: string, platform: string): [file: string, args:
     const root = process.env.SystemRoot ?? 'C:\\Windows'
     return [`${root}\\System32\\rundll32.exe`, ['url.dll,FileProtocolHandler', url]]
   }
-  throw new Error('이 운영체제에서는 원격 항목을 바로 열 수 없습니다.')
+  // 리눅스 배포판마다 자리가 달라 PATH에서 찾는다
+  return ['xdg-open', [url]]
 }
 
 export async function openUrl(url: string): Promise<void> {
@@ -141,9 +142,24 @@ export async function openUrl(url: string): Promise<void> {
   // 이 값이 남아 있으면 주소를 받아 켜지는 Orca가 앱이 아니라 Node로 실행된다.
   const env = { ...process.env }
   delete env.ELECTRON_RUN_AS_NODE
+  if (file === 'xdg-open') return openDetached(file, args, env)
   await new Promise<void>((resolve, reject) => {
     execFile(file, args, { env, timeout: 15_000, windowsHide: true }, (error, _stdout, stderr) =>
       error ? reject(new Error(stderr.trim() || error.message)) : resolve()
     )
   })
 }
+
+/** xdg-open은 브라우저를 직접 띄워 그 창이 닫힐 때까지 끝나지 않기도 한다. 바로 실패하지 않으면 연 것으로 보고, 끄지 않는다 */
+function openDetached(file: string, args: string[], env: Record<string, string | undefined>): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, args, { env, detached: true, stdio: 'ignore' })
+    child.on('error', (error) => reject(missing(error) ? new Error('xdg-open이 없어 브라우저를 열지 못했습니다. xdg-utils를 설치해 주세요.') : error))
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`브라우저를 열지 못했습니다(xdg-open, ${code}).`))))
+    setTimeout(resolve, 3_000)
+    child.unref()
+  })
+}
+
+/** 실행 파일이 없음 */
+export const missing = (error: unknown) => (error as { code?: unknown } | null)?.code === 'ENOENT'

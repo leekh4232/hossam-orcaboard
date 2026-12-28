@@ -13,6 +13,17 @@ declare module 'node:child_process' {
     },
     callback: (error: Error | null, stdout: string, stderr: string) => void
   ): { stdin: { end(text: string, encoding: 'utf8'): void } | null }
+  /** 0.9.55 리눅스의 브라우저 열기와 클립보드: 출력을 받지 않음 */
+  export function spawn(
+    file: string,
+    args: readonly string[],
+    options: { detached?: boolean; stdio: 'ignore' | ['pipe', 'ignore', 'ignore']; env?: Record<string, string | undefined>; timeout?: number; windowsHide?: boolean }
+  ): {
+    stdin: { on(event: 'error', listener: (error: Error) => void): void; end(text: string, encoding: 'utf8'): void }
+    unref(): void
+    on(event: 'exit', listener: (code: number | null) => void): void
+    on(event: 'error', listener: (error: Error) => void): void
+  }
   /** 0.9.0 자동 업데이트: 워커와 떨어진 프로세스로 설치 명령을 실행 */
   export function spawn(
     file: string,
