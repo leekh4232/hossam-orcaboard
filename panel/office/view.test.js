@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { BOT_LOADS, BOT_STATES, ORG_SORTS, botLoads, botStates, botWork, orgSortOf, sortBots, afterSave, agoText, changedLabels, draftOf, editOf, memoryLines, restoreDraft, splitSoul, keepEol, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, newFailures, orNull, projectGuard, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle, workerCount } from './view.js'
+import { BOT_LOADS, BOT_STATES, ORG_SORTS, botLoads, botStates, botWork, orgSortOf, sortBots, afterSave, agoText, changedLabels, draftOf, editOf, memoryLines, restoreDraft, splitSoul, keepEol, patchBots, effortChoices, effortOptions, exportSummary, guideChoices, initial, KEEP, modelChoices, modelLine, modelOptions, newFailures, orNull, projectGuard, projectMarks, projectMeta, projectState, projectTags, resultLines, saveRequest, toggle, workerCount } from './view.js'
 
 const CATALOG = {
   agents: {
@@ -85,7 +85,9 @@ test('봇 상세: 정해 둔 모델과 강도를 Orca 기본값으로 되돌려 
 
 test('프로젝트 두 줄', () => {
   const row = { name: 'a', path: '/home/me/w/a', home: '~/w/a', kind: 'folder', hidden: true, candidate: false, idleHours: 1, lastUsedAt: 0, protections: ['일하는 워커 1개'], unregisterBlocks: [] }
-  assert.deepEqual(projectTags(row), ['숨김', '보호'])
+  assert.deepEqual(projectTags(row), ['보호'])
+  assert.deepEqual(projectMarks({ missing: true, protections: [], unregisterBlocks: ['열린 터미널 1개'] }), [{ mark: '⚠️', text: '폴더를 찾을 수 없음' }, { mark: '🚫', text: '삭제할 수 없음: 열린 터미널 1개' }])
+  assert.deepEqual(projectMarks({ missing: false, protections: [], unregisterBlocks: [] }), [])
   assert.equal(projectMeta(row, 1), '~/w/a · 폴더 · 쓴 적 없음')
   assert.equal(projectMeta({ ...row, lastUsedAt: 1 }, 1 + 3 * 86_400_000), '~/w/a · 폴더 · 3일 전')
   assert.equal(agoText(90 * 60_000), '1시간 전')

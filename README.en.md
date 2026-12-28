@@ -192,7 +192,9 @@ orcaboard-org result [request number]           # result from another computer
 
 ### Projects and Workers
 
-- Projects: hide, unhide or delete. Deleting only removes the project from Orca. The folder and its files stay
+- Projects: listed as **Active projects** and **Hidden projects** (0.9.59). Press a heading to collapse or expand it. Collapsing clears the selections inside. The panel remembers which sections are collapsed
+- Marks before a project name (0.9.59): ⚠️ means the folder wasn't found, 🚫 means it can't be deleted. Hover to see why
+- Project buttons: hide, unhide or delete. Deleting only removes the project from Orca. The folder and its files stay
 - Workers: running workers, usage per AI, and cleanup of finished workers. Cleanup releases their terminals and doesn't delete files
 
 ### Backup and Restore
@@ -246,7 +248,7 @@ OrcaBoard doesn't call any AI itself. It sends only two things to the internet:
 
 - Through Orca's command line: bots, items, workers, repositories, chat lists, accounts and usage, on this computer and connected ones
 - Claude Code chat records on this computer: only token counts, model names and ids. The text isn't shown or saved
-- For the bot tabs: files in the bots' home folders, automations, the plugin and MCP lists, and Orca's data files (read-only)
+- For the bot tabs: files in the bots' home folders, automations, the plugin and MCP lists, whether each registered project's folder exists, and Orca's data files (read-only)
 - From connected computers: the lines their OrcaBoard writes to the plugin log
 
 ### What It Saves

@@ -37,6 +37,7 @@ import {
   newFailures,
   orNull,
   projectGuard,
+  projectMarks,
   resultLines,
   roleText,
   STATUS_LABEL,
@@ -117,6 +118,8 @@ const state = {
   auto: { agent: '', model: KEEP, effort: KEEP },
   changePlan: null,
   picked: [],
+  /** 0.9.59 접은 프로젝트 섹션(active|hidden). 플러그인 저장소 projectsFolded에 둠 */
+  projectsFolded: ['hidden'],
   confirmDelete: false,
   cleanupSel: [],
   dir: '',
@@ -1166,7 +1169,9 @@ function autosView() {
 function projectsView() {
   const p = state.projects
   if (!p) return pending('projects')
-  const picked = state.picked
+  // 접힌 섹션에 든 것과 목록에서 사라진 것은 고르기를 푼다. 보이지 않는 채로 삭제되지 않게 한다
+  const picked = state.picked.filter((id) => p.rows.some((r) => r.id === id && !state.projectsFolded.includes(r.hidden ? 'hidden' : 'active')))
+  if (picked.length < state.picked.length) Object.assign(state, { picked, confirmDelete: false })
   const run = (action, title) =>
     act(title, () => orca.plugin.request('projects.act', { action, ids: picked }, LONG), async () => {
       state.picked = []
@@ -1193,31 +1198,50 @@ function projectsView() {
           el('div', { class: 'row' }, button(tr`삭제(파일은 그대로 둠)`, () => run('unregister', tr`삭제(등록 해제)`), { class: 'danger' }), button(tr`취소`, () => { state.confirmDelete = false; draw() }, { class: 'link' }))
         )
       : null,
-    p.rows.length === 0
-      ? el('p', { class: 'muted' }, tr`등록된 프로젝트가 없습니다`)
-      : el(
-          'ul',
-          { class: 'plist', 'aria-label': tr`등록 프로젝트` },
-          p.rows.map((r) => {
-            const guard = projectGuard(r)
-            return el(
-              'li',
-              {},
-              el('input', {
-                type: 'checkbox',
-                'aria-label': tr`${r.name} 고르기`,
-                checked: picked.includes(r.id),
-                onChange: (ev) => { state.picked = toggle(picked, r.id, ev.target.checked); state.confirmDelete = false; draw() }
-              }),
-              el(
-                'div',
-                { class: 'pbody' },
-                el('div', { class: 'pline' }, el('span', { class: 'pname' }, r.name), ...projectTags(r).map((t) => el('span', { class: `badge${t === tr`보호` || t === tr`삭제 불가` ? ' warn' : ''}`, title: guard || undefined }, t))),
-                el('div', { class: 'pmeta small muted', title: `${r.path}${guard ? `\n${guard}` : ''}` }, projectMeta(r, Date.now()))
-              )
-            )
-          })
-        )
+    p.rows.length === 0 ? el('p', { class: 'muted' }, tr`등록된 프로젝트가 없습니다`) : [el('p', { class: 'small muted' }, tr`⚠️ 폴더를 찾을 수 없음 · 🚫 삭제할 수 없음`), projectSection('active'), projectSection('hidden')]
+  )
+}
+
+/** 0.9.59 접었다 펴는 프로젝트 섹션 @param {'active' | 'hidden'} id */
+function projectSection(id) {
+  const hidden = id === 'hidden'
+  const rows = state.projects.rows.filter((r) => r.hidden === hidden)
+  const folded = state.projectsFolded.includes(id)
+  const title = hidden ? tr`숨김 프로젝트 ${rows.length}` : tr`활성 프로젝트 ${rows.length}`
+  const flip = () => {
+    state.projectsFolded = toggle(state.projectsFolded, id, !folded)
+    orca.storage.set('projectsFolded', state.projectsFolded).catch(() => undefined)
+    draw()
+  }
+  return el(
+    'section',
+    {},
+    el(
+      'h3',
+      {},
+      el('button', { type: 'button', class: 'fold', 'aria-expanded': String(!folded), 'data-focus': `fold:${id}`, title: folded ? tr`펴기` : tr`접기`, onClick: flip }, el('span', { class: 'chev' }), title)
+    ),
+    folded ? null : rows.length === 0 ? el('p', { class: 'small muted' }, hidden ? tr`숨김 프로젝트가 없습니다` : tr`활성 프로젝트가 없습니다`) : el('ul', { class: 'plist', 'aria-label': title }, rows.map(projectRow))
+  )
+}
+
+function projectRow(r) {
+  const guard = projectGuard(r)
+  return el(
+    'li',
+    {},
+    el('input', {
+      type: 'checkbox',
+      'aria-label': tr`${r.name} 고르기`,
+      checked: state.picked.includes(r.id),
+      onChange: (ev) => { state.picked = toggle(state.picked, r.id, ev.target.checked); state.confirmDelete = false; draw() }
+    }),
+    el(
+      'div',
+      { class: 'pbody' },
+      el('div', { class: 'pline' }, projectMarks(r).map(({ mark, text }) => el('span', { class: 'pmark', role: 'img', 'aria-label': text, title: text }, mark)), el('span', { class: 'pname' }, r.name), ...projectTags(r).map((t) => el('span', { class: `badge${t === tr`보호` || t === tr`삭제 불가` ? ' warn' : ''}`, title: guard || undefined }, t))),
+      el('div', { class: 'pmeta small muted', title: `${r.path}${guard ? `\n${guard}` : ''}` }, projectMeta(r, Date.now()))
+    )
   )
 }
 
@@ -1626,6 +1650,7 @@ orca.storage
   .finally(async () => {
     // 조직 탭 정렬 기준(0.9.2). 처음 그리기 전에 읽어 순서가 한 번 바뀌어 보이지 않게
     state.orgSort = orgSortOf(await orca.storage.get('orgSort').catch(() => null))
+    state.projectsFolded = (await orca.storage.get('projectsFolded').catch(() => null)) ?? state.projectsFolded
     state.told = await orca.storage.get('toldFailures').catch(() => null)
     draw()
     void loaders[state.tab]()

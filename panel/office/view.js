@@ -237,14 +237,22 @@ export function projectMeta(row, now) {
   return `${row.home || row.path} · ${kind} · ${used}`
 }
 
-/** 프로젝트 첫 줄의 상태 표시 @param {any} row */
+/** 프로젝트 첫 줄의 상태 표시. 숨김은 섹션으로 나뉘어 적지 않는다(0.9.59) @param {any} row */
 export function projectTags(row) {
   const tags = []
-  if (row.hidden) tags.push(tr`숨김`)
   if (row.candidate) tags.push(tr`${Math.floor(row.idleHours)}시간 안 씀`)
   if (row.protections.length) tags.push(tr`보호`)
   else if (row.unregisterBlocks.length) tags.push(tr`삭제 불가`)
   return tags
+}
+
+/** 0.9.59 프로젝트 이름 앞의 이모지와 그 뜻 @param {any} row */
+export function projectMarks(row) {
+  const reasons = row.protections.length ? row.protections : row.unregisterBlocks
+  const marks = []
+  if (row.missing) marks.push({ mark: '⚠️', text: tr`폴더를 찾을 수 없음` })
+  if (reasons.length) marks.push({ mark: '🚫', text: tr`삭제할 수 없음: ${reasons.join(', ')}` })
+  return marks
 }
 
 /** @param {number} ms */
@@ -295,10 +303,10 @@ export function newFailures(asks, auto, told) {
     key: `${a.id}:${a.state}`,
     list: ASK_FAILED[a.state]
       ? [{ name: `${a.computer} · ${a.bot ?? tr`지침 다시 적용`}`, ok: false, message: ASK_FAILED[a.state] }]
-      : a.outcomes.filter((o) => !o.ok).map((o) => ({ ...o, name: `${a.computer} · ${o.name}` }))
+      : a.outcomes.filter((/** @type {any} */ o) => !o.ok).map((/** @type {any} */ o) => ({ ...o, name: `${a.computer} · ${o.name}` }))
   }))
   const autoKey = `auto:${auto?.at}`
-  found.push({ key: autoKey, list: (auto?.rows ?? []).filter((r) => r.status === 'failed').map((r) => ({ name: r.name, ok: false, message: r.reason })) })
+  found.push({ key: autoKey, list: (auto?.rows ?? []).filter((/** @type {any} */ r) => r.status === 'failed').map((/** @type {any} */ r) => ({ name: r.name, ok: false, message: r.reason })) })
   const failed = found.filter((f) => f.list.length > 0)
   const known = told ?? [autoKey]
   return { told: failed.map((f) => f.key), list: failed.filter((f) => !known.includes(f.key)).flatMap((f) => f.list) }

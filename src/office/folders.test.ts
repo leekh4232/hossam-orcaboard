@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { candidatesOf, type ScanInput } from './folders'
+import { candidatesOf, missingFolders, type ScanInput } from './folders'
 import { pathKey } from './projects'
 import { slash } from './testdata'
 
@@ -53,4 +53,10 @@ test('윈도우 경로: 이름은 마지막 폴더만, 대소문자가 달라도
     candidatesOf(input({ home: 'C:\\Users\\홍길동', root: 'C:/Users/홍길동/workspace', realOf: (path) => pathKey(path, ''), registered: new Set(['c:/users/홍길동/workspace/old']), ...over })).map((c) => [c.name, c.home])
   assert.deepEqual(windows(), [['app', '~/workspace/app'], ['notes', '~/workspace/notes']])
   assert.deepEqual(windows({ dismissed: ['C:\\Users\\홍길동\\Workspace\\App'], protectedPaths: ['~\\workspace\\Notes'] }), [])
+})
+
+test('0.9.59 없는 폴더: ENOENT·ENOTDIR만 넣고, 답하지 않는 경로가 있으면 그때까지 찾은 것만 준다', async () => {
+  const look = (path: string) => (path === '/ok' ? Promise.resolve() : path === '/slow' ? new Promise(() => {}) : Promise.reject(Object.assign(new Error(path), { code: path.slice(1) })))
+  assert.deepEqual([...(await missingFolders(['/ok', '/ENOENT', '/EACCES', '/ENOTDIR'], look))], ['/ENOENT', '/ENOTDIR'])
+  assert.deepEqual([...(await missingFolders(['/ENOENT', '/slow', '/ENOTDIR'], look, 20))], ['/ENOENT'])
 })

@@ -554,6 +554,20 @@ nav#tabs button[aria-selected='true'] {
 #office-root ul.plist input {
   margin-top: 3px;
 }
+/* 0.9.59 섹션 제목 전체가 접기·펴기 단추. 꺾쇠는 작업 현황 카드의 것(../panel.css)을 함께 쓴다 */
+#office-root button.fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  font-weight: 600;
+  background: none;
+  border: 0;
+}
+/* 화면 왼쪽 끝에 붙어 있어 초점 테두리가 잘리지 않게 안쪽에 그린다 */
+#office-root button.fold:focus-visible {
+  outline-offset: -2px;
+}
 #office-root .pbody {
   flex: 1;
   min-width: 0;
@@ -564,6 +578,9 @@ nav#tabs button[aria-selected='true'] {
   align-items: center;
   white-space: nowrap;
   overflow: hidden;
+}
+#office-root .pmark {
+  flex: none;
 }
 #office-root .pname {
   font-weight: 600;
