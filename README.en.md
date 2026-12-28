@@ -101,7 +101,7 @@ Work without an item appears too, as a **Chat task** when a bot works in a chat,
 ### Task Cards
 
 - Pressing a card: opens the bot's chat in Orca. For a task on another computer, OrcaBoard tells you which computer to use
-- **Dashboard**: opens the task's timeline in your default browser. Chat tasks and worker tasks have it too (0.9.58)
+- **Dashboard**: opens the task's timeline in an Orca browser tab, or in your default browser if the tab can't be opened (0.9.59). Chat tasks and worker tasks have it too (0.9.58)
 - Reply icon: opens a text box in the card. Your text goes to the task's chat with `[Continuing item #N]` in front, so the bot continues that item instead of making a new one. It is delivered right away, even while the bot is working
 - **Answered**: for questions you already answered in the chat. The card moves down to **Remaining tasks**. This mark is kept only on this computer and doesn't change the item in Orca
 - **End as done** and **End as canceled**: stop the running workers linked to the task, then ask the bot to stop and close the item. You confirm first. Workspaces, branches and uncommitted changes are kept
@@ -112,7 +112,7 @@ When one bot hands your request to another, both items are grouped under one mai
 
 ### Flow View
 
-**Flow view** opens all remaining tasks in your browser, ordered from left to right: **Do now** first, then the tasks waiting for them. Press a card to highlight what comes before and after it and to see its steps, workers and questions.
+**Flow view** opens all remaining tasks in an Orca browser tab, ordered from left to right: **Do now** first, then the tasks waiting for them. Press a card to highlight what comes before and after it and to see its steps, workers and questions.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/flow-dark.webp">
@@ -164,7 +164,7 @@ Usage from another computer appears only if **Share AI usage** is on in that com
 - Bot page: model, effort, bot instructions, SOUL.md and MEMORY.md. Nothing changes until you save
 - Roles: **Lead bot** (one per computer) and **Member**. Choosing one writes a marked section into the bot's SOUL.md. Text outside that section is kept
 - **Reapply instructions**: rewrites that section after you edit `guides.json`. You see which bots will change first. The original is saved in `backups/soul/`
-- **Org chart**: opens a read-only chart of teams and bots in your browser
+- **Org chart**: opens a read-only chart of teams and bots in an Orca browser tab
 - Bots on other computers: changes are sent as a request to the bot or to that computer's OrcaBoard. That computer must allow it (see [Orca settings](#orca-settings))
 - Failed changes: shown once at the top of the Org tab, including requests that timed out or weren't allowed. Past results aren't listed (0.9.59)
 

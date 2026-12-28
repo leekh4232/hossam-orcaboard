@@ -474,13 +474,13 @@ declare module 'orca' {
     'task.read': { input: { id: string }; output: TaskDetail }
     /** 대화 기록 파일을 훑으므로 대시보드를 열 때와 누를 때만 부른다 */
     'task.usage': { input: { id: string }; output: Spending }
-    /** 작업의 대시보드를 시스템 기본 브라우저에 연다(0.9.39). 실패하면 까닭을 던진다 */
+    /** 작업의 대시보드를 Orca 브라우저 탭에 연다(0.9.59. 열지 못하면 기본 브라우저). 실패하면 까닭을 던진다 */
     'task.open': { input: { id: string; worker?: string }; output: null }
-    /** 「남은 작업」 옆 「흐름 보기」. 모든 봇의 남은 작업을 선행 순서의 열로 놓은 화면을 시스템 기본 브라우저에 연다. 0.9.39 computer를 주면 그 컴퓨터 봇의 작업만 보인다(서버 대시보드) */
+    /** 「남은 작업」 옆 「흐름 보기」. 모든 봇의 남은 작업을 선행 순서의 열로 놓은 화면을 Orca 브라우저 탭에 연다. 0.9.39 computer를 주면 그 컴퓨터 봇의 작업만 보인다(서버 대시보드) */
     'flow.open': { input: { computer: string } | null; output: null }
     /** 0.9.39 이 컴퓨터의 Orca에 페어링된 서버의 화면 이름. 주소와 페어링 값은 넘기지 않는다 */
     'servers.read': { input: null; output: string[] }
-    /** 0.9.30 조직 탭 「조직도」. 팀·직책·직원을 선으로 이은 화면을 내장 브라우저 탭에 연다. 이미 연 탭이 있으면 앞으로 보인다 */
+    /** 0.9.30 조직 탭 「조직도」. 팀·직책·직원을 선으로 이은 화면을 Orca 브라우저 탭에 연다. 누를 때마다 새로 연다 */
     'orgchart.open': { input: null; output: null }
     /** 0.9.30 조직도가 읽는 직원 자료(src/orgchart.ts). 연결되지 않은 컴퓨터의 봇은 뺀다 */
     'org.chart': { input: null; output: import('./orgchart').Chart }

@@ -689,7 +689,7 @@ export const EN = {
   '설치 key 없음': 'no installation key',
   '대화를 찾지 못했습니다.': "Couldn't find the chat.",
   '지금 답을 기다리는 다른 컴퓨터의 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.': "This isn't work on another computer that is waiting for an answer. Refresh and try again.",
-  '브라우저에 화면이 뜬 것을 {0}초 안에 확인하지 못했습니다. 창이 없으면 다시 눌러 주세요.': "OrcaBoard couldn't confirm within {0} seconds that the page opened in the browser. If there is no window, try again.",
+  '화면이 열린 것을 {0}초 안에 확인하지 못했습니다. 탭이나 창이 없으면 다시 눌러 주세요.': "OrcaBoard couldn't confirm within {0} seconds that the page opened. If there is no tab or window, try again.",
   // src/workers.ts
   'Orca가 목록의 같은 자리를 다시 주어 끝까지 읽지 못했습니다.': "Orca returned the same part of the list again, so it couldn't be read to the end.",
   // src/workreport.ts
@@ -1117,8 +1117,8 @@ export const EN = {
   '금': 'Fri',
   '토': 'Sat',
   '답이 오지 않아 표시됐는지 확인하지 못했습니다. 새로고침한 뒤 확인해 주세요.': "No answer came back, so OrcaBoard couldn't confirm whether it was marked. Refresh and check.",
-  '기본 브라우저에 대시보드를 열었습니다': 'Opened the dashboard in your default browser',
-  '기본 브라우저에 흐름 보기를 열었습니다': 'Opened the flow view in your default browser',
+  '대시보드를 열었습니다': 'Opened the dashboard',
+  '흐름 보기를 열었습니다': 'Opened the flow view',
   '워커의 작업 공간을 열었습니다': "Opened the worker's workspace",
   'Orca에 항목을 열었습니다. 답은 거기서 답 단추로 합니다': 'Opened the item in Orca. Answer there with the answer button',
   '대화를 열었습니다': 'Opened the chat',
@@ -1176,7 +1176,7 @@ export const EN = {
   '업무 보고를 받을 봇이 없습니다. Orca에서 봇을 먼저 만들어 주세요.': 'There is no bot to ask for a work report. Create a bot in Orca first.',
   '업무 보고를 요청하지 못했습니다.': "Couldn't ask for the work report.",
   '{0}의 남은 작업': 'Remaining tasks on {0}',
-  '기본 브라우저에 {0} 대시보드를 열었습니다': 'Opened the dashboard of {0} in your default browser',
+  '{0} 대시보드를 열었습니다': 'Opened the dashboard of {0}',
   '서버 대시보드': 'Server dashboards',
   '모두 접기': 'Collapse all',
   '모두 펼치기': 'Expand all',

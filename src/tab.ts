@@ -1,4 +1,4 @@
-// 플러그인 목록에서 실행 중인 자기 항목을 찾는다. 작업 현황을 다시 열 때와 자동 업데이트가 쓴다.
+// 플러그인 목록에서 실행 중인 자기 항목을 찾고(작업 현황을 다시 열 때와 자동 업데이트), 로컬 화면을 Orca 브라우저 탭에 연다.
 import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { RunOrca } from './cli'
@@ -31,4 +31,33 @@ export function findSelf<T extends ListedPlugin>(plugins: T[], root = ROOT): T |
     plugins.find(({ source }) => source?.contentHash === hash) ??
     plugins.find(({ source }) => source?.reference != null && trimSlash(source.reference) === here)
   )
+}
+
+/** 지금 보고 있는 작업 공간에 브라우저 탭을 앞으로 보이게 연다. 플러그인 API에는 탭을 여는 기능이 없어 CLI를 쓴다 */
+async function openTab(runOrca: RunOrca, url: string) {
+  const { worktrees } = (await runOrca(['worktree', 'ps', '--limit', '500'])) as { worktrees: { worktreeId: string; isActive: boolean }[] }
+  const id = worktrees.find(({ isActive }) => isActive)?.worktreeId
+  if (!id) throw new Error('보고 있는 작업 공간이 없음')
+  // 봇의 홈 같은 묶음 폴더는 id가 이미 folder:로 시작하는 선택자다
+  await runOrca(['tab', 'create', '--url', url, '--worktree', id.startsWith('folder:') ? id : `id:${id}`, '--focus'])
+}
+
+/**
+ * 0.9.59 로컬 화면을 Orca 브라우저 탭에 열고, 열지 못하면 시스템 기본 브라우저에 연다. 둘 다 못 열면 던진다.
+ * 답이 늦은 명령이 뒤늦게 주소를 쓸 수 있으므로 기본 브라우저에는 새 한 번짜리 주소를 준다
+ */
+export async function openLocal(link: () => string, { runOrca, openUrl, openBoard, log }: {
+  runOrca: RunOrca
+  openUrl: (url: string) => Promise<void>
+  /** 탭을 열며 오른쪽 사이드바가 바뀌어도 이 플러그인의 패널을 다시 보인다 */
+  openBoard: () => Promise<void>
+  log: (text: string) => void
+}) {
+  try {
+    await openTab(runOrca, link())
+  } catch (error) {
+    log(`Orca 탭을 열지 못해 기본 브라우저로 엶: ${error}`)
+    return openUrl(link())
+  }
+  await openBoard().catch((error) => log(`패널을 다시 보이지 못함: ${error}`))
 }

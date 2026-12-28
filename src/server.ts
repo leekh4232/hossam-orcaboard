@@ -1,4 +1,4 @@
-// 대시보드를 시스템 기본 브라우저에 띄우는 로컬 웹 서버. 대시보드를 열 때만 켜고, 탭이 닫히면 끈다.
+// 대시보드를 Orca 브라우저 탭(열지 못하면 기본 브라우저)에 띄우는 로컬 웹 서버. 대시보드를 열 때만 켜고, 탭이 닫히면 끈다.
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'

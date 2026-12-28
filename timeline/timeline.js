@@ -1,4 +1,4 @@
-// 시스템 기본 브라우저의 대시보드(타임라인) 화면. 읽기만 하고, 보고 있는 작업의 id는 주소로 받는다.
+// Orca 브라우저 탭의 대시보드(타임라인) 화면. 읽기만 하고, 보고 있는 작업의 id는 주소로 받는다.
 // @ts-check
 import { connect, request } from './api.js'
 import { startAppBar } from '../panel/appbar.js'
