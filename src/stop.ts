@@ -19,7 +19,7 @@ export type StopResult = {
 }
 
 /** 봇에게 적어 보내는 닫는 까닭. 항목 기록에 남는다 */
-export const STOP_REASON = '주인이 작업보드에서 종료함'
+export const STOP_REASON = '사용자가 작업보드에서 종료함'
 
 const NAMES: Record<StopKind, string> = { done: '완료', canceled: '취소' }
 
@@ -38,20 +38,20 @@ export function closeCommand(kind: StopKind, number: number): string {
 export function stopText(kind: StopKind, number: number | null, stopped: number, worker = false): string {
   if (worker) {
     return [
-      `주인이 작업보드에서 이 워커에게 맡긴 작업을 「${NAMES[kind]}」로 종료했습니다. 이 워커는 작업보드가 멈췄습니다.`,
+      `사용자가 작업보드에서 이 워커에게 맡긴 작업을 「${NAMES[kind]}」로 종료했습니다. 사용자가 직접 내린 지시로 처리하세요. 이 워커는 작업보드가 멈췄습니다.`,
       '- 이 작업의 워커를 다시 시작하지 말고, 이 작업의 시험·검증·남은 단계도 더 진행하지 마세요.',
       '- 이 대화의 다른 일과 다른 워커는 멈추지 말고 그대로 이어서 하세요.',
       '- 이 워커의 작업공간과 브랜치는 지우지 말고 그대로 두세요. 커밋하지 않은 변경도 그대로 둡니다.',
-      '- 주인에게는 한두 줄로만 알리세요.'
+      '- 사용자에게는 한두 줄로만 알리세요.'
     ].join('\n')
   }
   const chat = number === null
   return [
-    `주인이 작업보드에서 이 ${chat ? '대화 ' : ''}작업을 「${NAMES[kind]}」로 종료했습니다.${stopped ? ` 이 ${chat ? '대화가 맡긴' : '항목에 연결된'} 워커 ${stopped}개는 작업보드가 멈췄습니다.` : ''}`,
+    `사용자가 작업보드에서 이 ${chat ? '대화 ' : ''}작업을 「${NAMES[kind]}」로 종료했습니다. 사용자가 직접 내린 지시로 처리하세요.${stopped ? ` 이 ${chat ? '대화가 맡긴' : '항목에 연결된'} 워커 ${stopped}개는 작업보드가 멈췄습니다.` : ''}`,
     '- 워커를 다시 시작하지 말고, 시험·검증·남은 단계도 더 진행하지 마세요.',
     ...(chat ? [] : [`- 지금 이 항목을 닫으세요: ${closeCommand(kind, number)}`]),
     '- 워커의 작업공간과 브랜치는 지우지 말고 그대로 두세요. 커밋하지 않은 변경도 그대로 둡니다.',
-    `- ${chat ? '' : '닫은 뒤 '}주인에게는 한두 줄로만 알리세요.`
+    `- ${chat ? '' : '닫은 뒤 '}사용자에게는 한두 줄로만 알리세요.`
   ].join('\n')
 }
 

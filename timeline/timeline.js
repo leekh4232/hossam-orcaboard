@@ -310,7 +310,7 @@ function drawIssues({ issues }) {
     return el(
       'li',
       '',
-      el('b', '', '주인에게 물은 것 '),
+      el('b', '', '나에게 물은 것 '),
       at,
       el('span', 'muted', `, ${waited}`),
       el('p', '', issue.title),
@@ -453,7 +453,7 @@ function drawSpending() {
     el(
       'p',
       'muted small',
-      `API 요금으로 환산한 추정치이며 실제 청구액이 아닙니다. 워커 사용량만 셌고, 봇이 대화에서 쓴 양과 Claude Code의 보조 호출은 빠져 있습니다. 요금표는 Anthropic 공식 문서에서 ${spending.pricedOn}에 확인한 것입니다.`
+      `API 요금으로 환산한 추정치이며 실제 청구액이 아닙니다. 요금은 Claude만 계산합니다. 워커 사용량만 셌고, 봇이 대화에서 쓴 양과 Claude Code의 보조 호출은 빠져 있습니다. 요금표는 Anthropic 공식 문서에서 ${spending.pricedOn}에 확인한 것입니다.`
     ),
     el('p', '', again)
   ]

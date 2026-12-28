@@ -447,13 +447,18 @@ export const PERIODS = [
  * @typedef {{ bot: string | null, project: string | null, every: number }} View
  */
 
+/** 0.9.54까지 화면에 다르게 적던 이름. 저장해 둔 필터와 고른 봇을 이어 쓴다 @type {Record<string, string>} */
+export const OLD_NAMES = { windows: '윈도우', mac: '맥' }
+const newBotName = (/** @type {string} */ bot) =>
+  Object.entries(OLD_NAMES).reduce((name, [now, old]) => (name.endsWith(`(${old})`) ? `${name.slice(0, -old.length - 2)}(${now})` : name), bot === '주인' ? '사용자' : bot)
+
 /** 저장된 값이 없거나 깨졌으면 그 값만 기본값으로 둔다 @param {unknown} stored @returns {View} */
 export function parseView(stored) {
   const saved = /** @type {Record<string, unknown>} */ (
     typeof stored === 'object' && stored ? stored : {}
   )
   return {
-    bot: typeof saved.bot === 'string' ? saved.bot : null,
+    bot: typeof saved.bot === 'string' ? newBotName(saved.bot) : null,
     project: typeof saved.project === 'string' ? saved.project : null,
     // 저장된 주기가 없거나 선택지에 없을 때만 기본 10초를 쓴다.
     every: PERIODS.find(({ value }) => value === saved.every)?.value ?? 10

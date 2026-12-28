@@ -75,9 +75,9 @@ test('부탁할 봇은 연결된 컴퓨터마다 이름순이고 이 컴퓨터 �
   })
 })
 
-test('0.9.16 부탁 글은 주인의 직접 지시임을 밝히고, 받는 컴퓨터의 계정 id로 바꾸는 명령을 적는다', () => {
+test('0.9.16 부탁 글은 사용자의 직접 지시임을 밝히고, 받는 컴퓨터의 계정 id로 바꾸는 명령을 적는다', () => {
   const text = askText(account(), account({ id: 'there-1' }), true)
-  assert.match(text, /^\[작업보드 · 주인 직접 지시\]/)
+  assert.match(text, /^\[작업보드 · 사용자 직접 지시\]/)
   assert.match(text, /orca account select --agent claude --account there-1$/m)
   // 0.9.15 이하가 보낸 기록(id 없음)이나 계정 목록을 모르면 이메일로 고르고 원본 id를 알린다
   const byEmail = askText(account(), account({ id: null }), true)
@@ -85,7 +85,7 @@ test('0.9.16 부탁 글은 주인의 직접 지시임을 밝히고, 받는 컴�
   assert.match(byEmail, /organizationUuid org-b/)
   assert.match(askText(account(), null, false), /--account spare@example\.com$/m)
   assert.match(askText(account({ system: true, org: null }), null, false), /--account system$/m)
-  // 등록되지 않았거나 다시 로그인해야 하면 바꾸지 말고 주인에게 로그인을 부탁한다
+  // 등록되지 않았거나 다시 로그인해야 하면 바꾸지 말고 사용자에게 로그인을 부탁한다
   for (const text of [askText(account(), null, true), askText(account(), account({ needsSignIn: true }), true)]) {
     assert.equal(/orca account select/.test(text), false)
     assert.match(text, /로그인/)

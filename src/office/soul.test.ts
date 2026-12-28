@@ -1,7 +1,9 @@
 import { assert, test } from 'orca/testing'
-import { applyBlock, compactDiff, diffLines, END, EXAMPLE_SECTIONS, FOLLOW_UP_LINE, HANDOFF_LINE, findBlock, guideRoleOf, guideText, NOTICE, OLD_END, OLD_NOTICES, OLD_START, outside, reapplyBlock, refreshNotice, removeBlock, renameMarkers, setSoulPurpose, soulBlock, soulPurpose, soulRefusal, START } from './soul'
+import { GUIDE_EXTRAS, applyBlock, compactDiff, diffLines, END, EXAMPLE_SECTIONS, FOLLOW_UP_LINE, HANDOFF_LINE, findBlock, guideRoleOf, guideText, NOTICE, OLD_END, OLD_NOTICES, OLD_START, outside, reapplyBlock, refreshNotice, removeBlock, renameMarkers, setSoulPurpose, soulBlock, soulPurpose, soulRefusal, START } from './soul'
 
 const N = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }
+/** 0.9.54까지 쓰던 설치: 골라 더하는 지침이 모두 켜져 있음 */
+const KEPT = { ...N, extras: GUIDE_EXTRAS.map(({ id }) => id) }
 
 test('지침 문안: 사용자 파일의 문안을 역할마다 고르고 설정값을 채움, 없으면 일반 예시', () => {
   const sections = [
@@ -15,7 +17,10 @@ test('지침 문안: 사용자 파일의 문안을 역할마다 고르고 설정
   assert.match(guideText('팀원', { ...N, workerLimit: 6, sections }), /6개까지/)
   // 파일이 없으면 일반 예시 문안. 역할 제목은 같아 지침 드롭다운이 역할을 알아봄
   assert.match(guideText('팀원', N), /^## 사무실 지침\(팀원\)/)
-  assert.match(guideText('팀원', N), /4개를 넘기지 않음/)
+  assert.ok(!guideText('팀원', N).includes('4개를 넘기지 않음'))
+  assert.match(guideText('팀원', KEPT), /4개를 넘기지 않음/)
+  // 문안 파일이 있으면 고른 것을 더하지 않고 그 문안만 씀(0.9.55)
+  assert.equal(guideText('팀원', { ...KEPT, sections }), member)
 })
 
 test('구간이 없으면 끝에 더하고, 있으면 구간만 바꿈(구간 밖은 그대로)', () => {
@@ -67,10 +72,10 @@ test('0.9.5까지의 안내가 든 SOUL.md는 같음으로 보고, 다시 넣어
 
 test('예시 문안에 채팅으로 답을 받으면 항목 상태를 되돌리는 줄이 있음', () => {
   const line = '채팅에서 답을 받으면 다른 일보다 먼저 항목 상태를 진행 중으로 되돌리고 답 내용을 기록에 남김'
-  const asking = EXAMPLE_SECTIONS.find((s) => s.title === '주인에게 묻는 방법')
+  const asking = EXAMPLE_SECTIONS.find((s) => s.title === '사용자에게 묻는 방법')
   assert.deepEqual([asking?.chief, asking?.member], [[line], [line]])
   const n = { warn5h: 80, warnWeekly: 90, workerLimit: 4 }
-  assert.match(guideText('팀원', n), new RegExp(`### 주인에게 묻는 방법\n\n- ${line}`))
+  assert.match(guideText('팀원', n), new RegExp(`### 사용자에게 묻는 방법\n\n- ${line}`))
   assert.match(guideText('총괄 팀장', n), new RegExp(`- ${line}`))
 })
 
@@ -185,13 +190,13 @@ test('옛 지침 구간: 비서실장·팀장 제목은 읽기만 하고, 팀장
   assert.equal(guideRoleOf(next.next), '총괄 팀장')
 })
 
-test('예시 문안: 총괄 팀장은 팀원에게 직접 지시하고, 팀원은 지시하지 않고 넘기며 주인에게 직접 보고함', () => {
-  const chief = guideText('총괄 팀장', N)
-  const member = guideText('팀원', N)
+test('예시 문안: 총괄 팀장은 팀원에게 직접 지시하고, 팀원은 지시하지 않고 넘기며 사용자에게 직접 보고함', () => {
+  const chief = guideText('총괄 팀장', KEPT)
+  const member = guideText('팀원', KEPT)
   assert.match(chief, /^## 사무실 지침\(총괄 팀장\)/)
   assert.match(chief, /담당 팀원에게 직접 지시/)
   assert.match(member, /^## 사무실 지침\(팀원\)/)
-  for (const line of ['다른 봇에게 업무를 지시하지 않음', '담당 밖의 일과 업무지침 관련 지시는 총괄 팀장에게 넘김', '결과는 주인에게 직접 보고함', '등록 프로젝트의 워커', '5시간 80% 이상이거나 주간 90% 이상', '같은 시험은 최대 3번']) {
+  for (const line of ['다른 봇에게 업무를 지시하지 않음', '담당 밖의 일과 업무지침 관련 지시는 총괄 팀장에게 넘김', '결과는 사용자에게 직접 보고함', '등록 프로젝트의 워커', '5시간 80% 이상이거나 주간 90% 이상', '같은 시험은 최대 3번']) {
     assert.ok(member.includes(line), line)
   }
 })

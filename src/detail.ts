@@ -126,7 +126,7 @@ export function buildDetail(
         minutes: minutesIn(events, ['needs_you'], at, reply?.at ?? next?.at ?? now)
       })
     } else if (kind === 'commented') {
-      const by = actor?.kind === 'owner' ? '주인' : '봇'
+      const by = actor?.kind === 'owner' ? '사용자' : '봇'
       const answer = data.answers ? 'answer' : 'comment'
       timeline.push({ kind: answer, at, ...folded(text(data.text)), by })
     } else if (kind === 'status') {

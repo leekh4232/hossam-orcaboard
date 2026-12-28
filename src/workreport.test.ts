@@ -91,5 +91,8 @@ test('업무 보고 요청 글: 봇의 컴퓨터에서 통하는 경로와 같�
   assert.ok(text.includes('--bot b1') && text.includes('브라우저 창으로 바로'))
   const far = workReportText({ ...ask, all: true, away: true })
   assert.ok(!far.includes('--bot b1') && far.includes('다른 컴퓨터일 때'))
+  assert.ok(text.startsWith('[작업보드 · 사용자 직접 지시]'))
+  // 총괄 팀장이 아닌 봇이 받아도 맞는 글
+  assert.ok(!text.includes('총괄 팀장') && !far.includes('총괄 팀장'))
   for (const one of [text, far]) assert.ok(!/Mac Studio|9909|\/Users\/|\.claude/.test(one), one)
 })

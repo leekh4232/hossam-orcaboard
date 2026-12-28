@@ -69,7 +69,7 @@ const placeOf = (raw: RawBot) => (raw.server ? computerName(raw.server.name) : n
 const showRole = (role: OrgBot['role']) => (role === 'broken' ? '지침 구간 표시가 깨짐' : (roleFromGuide(role) ?? '모름'))
 
 function roleRefusal(now: OrgBot['role'], want: OrgSet['role']): string | null {
-  return want !== null && roleFromGuide(now) === '총괄 팀장' ? '총괄 팀장의 역할은 이 방법으로 바꾸지 않습니다. 주인이 그 컴퓨터의 조직 탭에서 바꿉니다.' : null
+  return want !== null && roleFromGuide(now) === '총괄 팀장' ? '총괄 팀장의 역할은 이 방법으로 바꾸지 않습니다. 사용자가 그 컴퓨터의 조직 탭에서 바꿉니다.' : null
 }
 
 export function createOrgControl(deps: OrgControlDeps) {
@@ -216,7 +216,7 @@ export function createOrgControl(deps: OrgControlDeps) {
         after = set.soul ?? before
         // 사무실 지침 구간은 role로만 바꾼다. 받는 쪽도 다시 확인한다
         try {
-          if (blockText(after) !== blockText(before)) problems.push('SOUL.md 글에서 사무실 지침 구간이 바뀌었습니다. 그 구간은 --role로만 바꿉니다.')
+          if (blockText(after) !== blockText(before)) problems.push('SOUL.md 글에서 봇 지침 구간이 바뀌었습니다. 그 구간은 --role로만 바꿉니다.')
         } catch (error) {
           problems.push(message(error))
         }

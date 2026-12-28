@@ -252,9 +252,9 @@ function folderSource(fs: Fs, dir: string): Source {
 export async function readBundle(fs: Fs, dir: string): Promise<ReadBundle> {
   const src = isZipPath(dir) ? await zipSource(fs, dir) : folderSource(fs, dir)
   const raw = await src.read('manifest.json')
-  if (!raw) throw new Error('manifest.json이 없습니다. 사무실 관리 백업(zip 파일이나 옛 백업 폴더)을 골라 주세요.')
+  if (!raw) throw new Error('manifest.json이 없습니다. OrcaBoard 백업(zip 파일이나 옛 백업 폴더)을 골라 주세요.')
   const manifest = parseJson(raw, 'manifest.json') as Manifest | null
-  if (manifest?.format !== FORMAT || !manifest.files || typeof manifest.files !== 'object') throw new Error('사무실 관리 백업이 아닙니다(manifest.json 형식이 다름).')
+  if (manifest?.format !== FORMAT || !manifest.files || typeof manifest.files !== 'object') throw new Error('OrcaBoard 백업이 아닙니다(manifest.json 형식이 다름).')
   const files = new Map<string, Uint8Array>()
   const problems: string[] = []
   for (const [rel, hash] of Object.entries(manifest.files)) {

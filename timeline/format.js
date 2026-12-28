@@ -181,7 +181,7 @@ export function entryText(entry) {
     case 'comment':
       return [`${entry.by} 댓글`, title]
     case 'question':
-      return [entry.open ? '답을 기다리는 질문' : '주인에게 질문', title]
+      return [entry.open ? '답을 기다리는 질문' : '사용자에게 질문', title]
     case 'answer':
       return [`${entry.by}의 답`, title]
     case 'step_start':

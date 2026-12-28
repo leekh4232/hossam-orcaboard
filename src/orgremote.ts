@@ -47,7 +47,7 @@ const soulOk = (value: unknown): value is string => typeof value === 'string' &&
 export function orgSetOf(value: unknown): OrgSet {
   if (!isObject(value)) throw new Error('바꿀 값을 알 수 없습니다.')
   const { role = null, purpose = null, soul = null, model = null, effort = null } = value
-  if (role !== null && role !== '팀원' && role !== 'none') throw new Error('역할은 「팀원」이나 「없음」(지침 빼기)만 고를 수 있습니다. 총괄 팀장은 주인이 그 컴퓨터의 조직 탭에서 정합니다.')
+  if (role !== null && role !== '팀원' && role !== 'none') throw new Error('역할은 「팀원」이나 「없음」(지침 빼기)만 고를 수 있습니다. 총괄 팀장은 사용자가 그 컴퓨터의 조직 탭에서 정합니다.')
   if (purpose !== null && (!text(purpose, PURPOSE_MAX) || /<!--|-->/.test(purpose) || /^\s*(#|$)/.test(purpose))) throw new Error(`하는 일은 제목 표시(#)나 주석이 없는 한 문단 ${PURPOSE_MAX}자까지입니다.`)
   if (soul !== null && !soulOk(soul)) throw new Error(`SOUL.md 글은 제어 문자 없이 ${SOUL_MAX.toLocaleString('ko-KR')}자까지입니다.`)
   if (!modelOk(model) || !modelOk(effort)) throw new Error('모델이나 강도의 형식이 올바르지 않습니다.')

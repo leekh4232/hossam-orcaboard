@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
 import { runWith, tooLong } from './cli'
-import { replyHead, replyText, sendReply, type Replying } from './reply'
+import { replyHead, replyNote, replyText, sendReply, type Replying } from './reply'
 
 const BOT = '11111111-2222-3333-4444-555555555555'
 const CHAT = '22222222-3333-4444-8555-666666666666'
@@ -37,7 +37,8 @@ const noOpen = async () => undefined
 
 test('머리말은 지침 예시의 표시와 같고, 항목이 없으면 쓴 글 그대로다', () => {
   assert.equal(replyHead(121), '[항목 #121에 이어서] ')
-  assert.equal(replyText(100, '  출판사 필터도 넣어 주세요\n'), '[항목 #100에 이어서] 출판사 필터도 넣어 주세요')
+  assert.equal(replyText(100, '  출판사 필터도 넣어 주세요\n'), `[항목 #100에 이어서] 출판사 필터도 넣어 주세요\n\n${replyNote(100)}`)
+  assert.match(replyNote(100), /항목 #100은 이미 있는 Orca 작업 항목입니다/)
   assert.equal(replyText(null, ' 그대로 \n'), '그대로')
 })
 
@@ -46,7 +47,7 @@ test('항목 카드는 머리말을 붙여 그 대화에 보내고 그 대화를
   const opened: [string, string][] = []
   const result = await sendReply(run, replying(), 't1', TRICKY, async (botId, chatId) => void opened.push([botId, chatId]))
   assert.deepEqual(result, { queued: false, opened: true, note: null, computer: null })
-  assert.deepEqual(calls.at(-1), ['agent', 'send', `orca_session_id:${CHAT}`, `[항목 #100에 이어서] ${TRICKY.trim()}`, '--now'])
+  assert.deepEqual(calls.at(-1), ['agent', 'send', `orca_session_id:${CHAT}`, replyText(100, TRICKY), '--now'])
   assert.deepEqual(opened, [[BOT, CHAT]])
 })
 
@@ -60,7 +61,7 @@ test('대화 id를 모르는 항목은 그 봇의 홈 대화로 보내고, 홈 �
   const found = fake()
   await sendReply(found.run, replying(), 't3', '홈으로', noOpen)
   assert.deepEqual(found.calls[0], ['bot', 'chats', '--bot', BOT])
-  assert.deepEqual(found.calls.at(-1), ['agent', 'send', `orca_session_id:${HOME}`, '[항목 #3에 이어서] 홈으로', '--now'])
+  assert.deepEqual(found.calls.at(-1), ['agent', 'send', `orca_session_id:${HOME}`, replyText(3, '홈으로'), '--now'])
   const none = fake({ home: null })
   await assert.rejects(() => sendReply(none.run, replying(), 't3', '홈으로', noOpen), /홈 대화를 찾지 못해 보내지 않았습니다/)
   assert.ok(!none.calls.some((call) => call[1] === 'send'))
@@ -71,7 +72,7 @@ test('다른 컴퓨터 카드는 그 컴퓨터로 보내고 이 컴퓨터에서�
   let opened = 0
   const result = await sendReply(run, replying(), 'r7', '원격', async () => void opened++)
   assert.deepEqual(result, { queued: true, opened: false, note: null, computer: '윈도우' })
-  assert.deepEqual(calls.at(-1), ['agent', 'send', `orca_session_id:${CHAT}`, '[항목 #7에 이어서] 원격', '--now', '--environment', 'windows'])
+  assert.deepEqual(calls.at(-1), ['agent', 'send', `orca_session_id:${CHAT}`, replyText(7, '원격'), '--now', '--environment', 'windows'])
   assert.ok(calls.every((call) => call.includes('--environment')))
   assert.equal(opened, 0)
   await assert.rejects(() => sendReply(run, replying(), 'r8', '글', noOpen), /윈도우의 Orca에서 답하세요/)
@@ -102,8 +103,8 @@ test('--now를 모르는 옛 CLI면 줄 서는 보내기로 한 번만 다시 �
   assert.equal(result.queued, true)
   const sends = calls.filter((call) => call[1] === 'send')
   assert.deepEqual(sends, [
-    ['agent', 'send', `orca_session_id:${CHAT}`, '[항목 #100에 이어서] 글', '--now'],
-    ['agent', 'send', `orca_session_id:${CHAT}`, '[항목 #100에 이어서] 글']
+    ['agent', 'send', `orca_session_id:${CHAT}`, replyText(100, '글'), '--now'],
+    ['agent', 'send', `orca_session_id:${CHAT}`, replyText(100, '글')]
   ])
   const refused = fake({ fail: 'agent send' })
   await assert.rejects(() => sendReply(refused.run, replying(), 't1', '글', noOpen), /거절됨/)
@@ -131,7 +132,7 @@ test('진짜 프로세스로 실행해도 따옴표·줄바꿈·$()·백틱이 �
       return answer
     }
     await sendReply(run, replying(), 't1', TRICKY, noOpen)
-    assert.deepEqual(seen[1], ['agent', 'send', `orca_session_id:${CHAT}`, `[항목 #100에 이어서] ${TRICKY.trim()}`, '--now', '--json'])
+    assert.deepEqual(seen[1], ['agent', 'send', `orca_session_id:${CHAT}`, replyText(100, TRICKY), '--now', '--json'])
   } finally {
     delete process.env.CHAT
     rmSync(dir, { recursive: true, force: true })

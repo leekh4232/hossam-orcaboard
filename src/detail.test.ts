@@ -62,7 +62,7 @@ test('생성, 단계, 워커, 질문과 답, 댓글을 시간순으로 늘어놓
   assert.equal((find('step_done') as { minutes: number }).minutes, 5)
   assert.equal(find('question')?.text, '배경 설명')
   assert.equal(find('comment')?.text, '첫 줄\n둘째 줄')
-  assert.equal((find('answer') as { by: string }).by, '주인')
+  assert.equal((find('answer') as { by: string }).by, '사용자')
   assert.equal((find('worker_end') as { result: string }).result, '끝남')
 })
 

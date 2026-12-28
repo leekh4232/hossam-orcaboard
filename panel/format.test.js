@@ -595,3 +595,10 @@ test('워커 카드는 상태와 걸린 시간을 적고, 봇을 알 때만 종�
   assert.equal(replyLead({ number: 3 }), '[항목 #3에 이어서]')
   assert.equal(replyLead({ title: '대화' }), null)
 })
+
+test('0.9.55 저장해 둔 봇 필터의 옛 이름을 지금 이름으로 이어 쓴다', () => {
+  assert.equal(parseView({ bot: '비서(윈도우)' }).bot, '비서(windows)')
+  assert.equal(parseView({ bot: '비서(맥)' }).bot, '비서(mac)')
+  assert.equal(parseView({ bot: '주인' }).bot, '사용자')
+  assert.equal(parseView({ bot: '비서(내 맥)' }).bot, '비서(내 맥)')
+})

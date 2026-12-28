@@ -51,8 +51,8 @@ function workerMeter(workers, limit) {
   return el('div', { class: `meter${warn ? ' warn' : ''}` }, el('span', {}, '일하는 워커'), el('span', {}, text))
 }
 
-/** 자동화에 고를 수 있는 AI(automations edit --agent). 알파벳 순이고 어느 것도 먼저 고르지 않는다 */
-const AGENTS = ['claude', 'codex']
+/** 자동화에 고를 수 있는 AI(automations edit --agent). 모델 목록을 읽은 AI를 알파벳 순으로 두고, 어느 것도 먼저 고르지 않는다 */
+const agentsOf = (models) => [...new Set(['claude', 'codex', ...Object.keys(models?.agents ?? {})])].sort()
 
 const NAMES = { org: '조직', models: '모델 목록', projects: '프로젝트', usage: '사용량', cleanup: '워커 정리 목록', backup: '백업' }
 const LONG = { timeoutMs: 120_000 }
@@ -425,7 +425,7 @@ function orgList() {
   return el(
     'div',
     {},
-    el('div', { class: 'head' }, el('h2', {}, `봇 ${org.bots.length}개`), el('div', { class: 'head-actions' }, sortMenu(), button('봇 추가', () => go('add')), button('조직도', openChart), button('지침 다시 적용', () => reapplyPreview(null), { title: '고친 지침 문안(guides.json)을 모든 봇의 사무실 지침 구간에 역할 그대로 다시 씁니다. 다른 컴퓨터 봇은 그 컴퓨터에 요청을 보냅니다. 먼저 확인 창을 띄웁니다' }))),
+    el('div', { class: 'head' }, el('h2', {}, `봇 ${org.bots.length}개`), el('div', { class: 'head-actions' }, sortMenu(), button('봇 추가', () => go('add')), button('조직도', openChart), button('지침 다시 적용', () => reapplyPreview(null), { title: '고친 지침 문안(guides.json)을 모든 봇의 지침 구간에 역할 그대로 다시 씁니다. 다른 컴퓨터 봇은 그 컴퓨터에 요청을 보냅니다. 먼저 확인 창을 띄웁니다' }))),
     reapplyBox(null),
     remoteAskBox('다른 컴퓨터에 보낸 지침 다시 적용', state.remoteAsks, (a) => `봇 ${a.bots}개`),
     remoteAskBox('다른 컴퓨터에 보낸 조직 설정', state.orgAsks, (a) => `${a.bot} ${a.kind === 'read' ? 'SOUL.md 보기' : '바꾸기'}`),
@@ -539,7 +539,7 @@ function reapplyBox(bot) {
     'div',
     { class: 'box' },
     el('strong', {}, '지침 다시 적용'),
-    el('p', { class: 'small muted' }, '저장된 역할 그대로 지금 지침 문안으로 사무실 지침 구간만 다시 씁니다. 구간 밖 글은 바꾸지 않고, 바꾸기 전 원본은 backups/soul/에 남깁니다.'),
+    el('p', { class: 'small muted' }, '저장된 역할 그대로 지금 지침 문안으로 봇 지침 구간만 다시 씁니다. 구간 밖 글은 바꾸지 않고, 바꾸기 전 원본은 backups/soul/에 남깁니다.'),
     asked > 0 ? el('p', { class: 'small muted' }, `다른 컴퓨터 봇 ${asked}개는 그 컴퓨터에 요청을 보냅니다. 그 컴퓨터가 1분 안팎에 읽어 이 문안으로 자기 guides.json(sections만)과 봇 지침 구간을 다시 쓰고, 결과는 조직 탭 위에 보입니다.`) : null,
     table(
       [
@@ -725,7 +725,7 @@ function remoteView() {
     draw()
     try {
       const sent = await orca.plugin.request('guide.ask', { computer: bot.computer, botId: bot.id, file: r.file, text: r.text }, MID)
-      r.result = { ok: true, text: `${bot.computer}의 ${bot.name} 봇에게 ${r.file} 반영을 부탁했습니다.${sent.queued ? ' 봇이 하던 차례가 끝나면 읽습니다.' : ''} 봇이 처리해야 반영되고, 결과는 그 봇이 주인에게 알립니다.` }
+      r.result = { ok: true, text: `${bot.computer}의 ${bot.name} 봇에게 ${r.file} 반영을 부탁했습니다.${sent.queued ? ' 봇이 하던 차례가 끝나면 읽습니다.' : ''} 봇이 처리해야 반영되고, 결과는 그 봇이 사용자에게 알립니다.` }
     } catch (error) {
       r.result = { ok: false, text: failText('부탁을 보내지 못했습니다.', error) }
     }
@@ -741,7 +741,7 @@ function remoteView() {
       { class: 'profile' },
       avatar(bot.name, 'xl', bot.id),
       el('div', { style: 'flex:1;min-width:0' }, el('div', { class: 'name' }, bot.name), el('div', { class: 'row small' }, bot.role ? el('span', { class: 'badge' }, roleText(bot.role)) : null, el('span', { class: 'badge' }, bot.computer), el('span', { class: 'badge' }, bot.agent))),
-      button('지침 다시 적용', () => reapplyPreview(null, bot), { title: '이 봇의 사무실 지침 구간을 지금 역할 그대로 이 컴퓨터의 지침 문안으로 다시 쓰도록 그 컴퓨터에 요청합니다. 먼저 확인 창을 띄웁니다' })
+      button('지침 다시 적용', () => reapplyPreview(null, bot), { title: '이 봇의 봇 지침 구간을 지금 역할 그대로 이 컴퓨터의 지침 문안으로 다시 쓰도록 그 컴퓨터에 요청합니다. 먼저 확인 창을 띄웁니다' })
     ),
     reapplyBox(`remote:${bot.id}`),
     remoteRoleBox(r),
@@ -750,7 +750,7 @@ function remoteView() {
       { class: 'box small' },
       el('p', {}, `다른 컴퓨터(${bot.computer})의 봇입니다. Orca에 연결된 컴퓨터의 파일을 읽고 쓰는 명령이 없어 이 컴퓨터에서는 지금 지침 원문을 읽을 수 없고 바로 저장하지도 못합니다.`),
       el('p', {}, '아래 칸에 바꿀 파일의 고친 글 전체를 적어 「부탁 보내기」를 누르면, 그 봇에게 반영해 달라는 부탁 글을 보냅니다. 바로 저장되지 않고 받은 봇이 처리해야 반영됩니다.'),
-      el('p', {}, '사무실 지침 구간(사무실 지침 시작~끝)은 그 봇이 지금 파일의 것을 그대로 두고, 그 밖의 내용만 적은 글대로 바꿉니다.')
+      el('p', {}, '봇 지침 구간(봇 지침 시작~끝)은 그 봇이 지금 파일의 것을 그대로 두고, 그 밖의 내용만 적은 글대로 바꿉니다.')
     ),
     field('고칠 파일', select([{ value: 'SOUL.md', label: 'SOUL.md' }, { value: 'MEMORY.md', label: 'MEMORY.md' }], r.file, (v) => { r.file = v; r.confirm = false; draw() }, '고칠 파일')),
     el('textarea', { class: 'soul', rows: 16, 'aria-label': `${r.file} 고친 글 전체`, placeholder: `${r.file}의 고친 글 전체`, spellcheck: 'false', onInput: (ev) => { r.text = ev.target.value; r.result = null } }, r.text),
@@ -758,7 +758,7 @@ function remoteView() {
       ? el(
           'div',
           { class: 'box warn small' },
-          el('p', {}, `${bot.computer}의 ${bot.name} 봇에게 ${r.file}을(를) 이 글대로 바꿔 달라고 부탁합니다. 사무실 지침 구간 밖의 지금 내용은 이 글로 바뀝니다.`),
+          el('p', {}, `${bot.computer}의 ${bot.name} 봇에게 ${r.file}을(를) 이 글대로 바꿔 달라고 부탁합니다. 봇 지침 구간 밖의 지금 내용은 이 글로 바뀝니다.`),
           el('div', { class: 'row' }, button('보내기', () => void send(), { class: 'primary' }), button('그만두기', () => { r.confirm = false; draw() }))
         )
       : el('div', { class: 'row' }, button(r.busy ? '보내는 중' : '부탁 보내기', () => { r.confirm = true; r.result = null; draw() }, { class: 'primary', disabled: r.busy })),
@@ -842,7 +842,7 @@ function soulEditor(e, touched, original) {
   if (!parts.block) return [area(e.soul, 'SOUL.md', 16, (v) => (e.soul = v))]
   return [
     area(parts.before, 'SOUL.md 지침 구간 앞', 8, (v) => { const p = splitSoul(e.soul); e.soul = v + p.block + p.after }),
-    el('div', { class: 'soul-block', 'aria-label': '사무실 지침 구간(읽기 전용)' }, el('p', { class: 'small muted' }, '사무실 지침 구간 · 읽기 전용. 위 「사무실 지침」 드롭다운으로만 바꿉니다.'), el('pre', {}, parts.block)),
+    el('div', { class: 'soul-block', 'aria-label': '봇 지침 구간(읽기 전용)' }, el('p', { class: 'small muted' }, '봇 지침 구간 · 읽기 전용. 위 「봇 지침」 드롭다운으로만 바꿉니다.'), el('pre', {}, parts.block)),
     area(parts.after, 'SOUL.md 지침 구간 뒤', 6, (v) => { const p = splitSoul(e.soul); e.soul = p.before + p.block + v })
   ]
 }
@@ -858,7 +858,7 @@ function lostBox(e) {
     el(
       'div',
       { class: 'row' },
-      button('내 글로 다시 쓰기', () => { const mine = splitSoul(e.lost); const now = splitSoul(e.soul); e.soul = mine.before + now.block + (now.block ? mine.after : ''); e.lost = undefined; state.saveResult = null; draw() }, { title: '사무실 지침 구간은 지금 파일의 것을 그대로 둡니다' }),
+      button('내 글로 다시 쓰기', () => { const mine = splitSoul(e.lost); const now = splitSoul(e.soul); e.soul = mine.before + now.block + (now.block ? mine.after : ''); e.lost = undefined; state.saveResult = null; draw() }, { title: '봇 지침 구간은 지금 파일의 것을 그대로 둡니다' }),
       button('버리기', () => { e.lost = undefined; draw() })
     )
   )
@@ -978,8 +978,8 @@ function botView() {
       { class: 'dds' },
       dropdown('model', '모델', modelChoices(state.models, d.agent, d.model), e.model, pickModel),
       dropdown('effort', '추론 강도', efforts, e.effort, (v) => { touched(); e.effort = v }),
-      dropdown('guide', '사무실 지침', guideChoices(d.guide), e.guide, (v) => { touched(); e.guide = v }),
-      button('다시 적용', () => reapplyPreview(d.name), { title: '이 봇의 사무실 지침 구간을 지금 역할 그대로 새 문안으로 다시 씁니다. 먼저 확인 창을 띄웁니다' })
+      dropdown('guide', '봇 지침', guideChoices(d.guide), e.guide, (v) => { touched(); e.guide = v }),
+      button('다시 적용', () => reapplyPreview(d.name), { title: '이 봇의 봇 지침 구간을 지금 역할 그대로 새 문안으로 다시 씁니다. 먼저 확인 창을 띄웁니다' })
     ),
     reapplyBox(d.name),
     d.modelRead ? null : el('p', { class: 'small warn' }, 'Orca 저장소를 읽지 못해 이 플러그인이 기록해 둔 값을 보입니다.'),
@@ -1045,7 +1045,7 @@ function saveBar() {
       button('취소', () => { state.edit = editOf(d); state.saveResult = null; clearDraft(); draw() }, { disabled: labels.length === 0, title: '저장 전 값으로 돌립니다' }),
       button('변경 저장', saveBot, { class: 'primary', disabled: labels.length === 0 })
     ),
-    r || labels.length === 0 ? null : el('p', { class: 'small muted' }, '바꾼 것만 적용합니다. SOUL.md는 바꾸기 전 원본을 사무실 자료 폴더의 backups/soul/에 남깁니다.')
+    r || labels.length === 0 ? null : el('p', { class: 'small muted' }, '바꾼 것만 적용합니다. SOUL.md는 바꾸기 전 원본을 OrcaBoard 자료 폴더의 backups/soul/에 남깁니다.')
   )
 }
 
@@ -1118,7 +1118,7 @@ function addView() {
         field('모델', select(modelOptions(state.models, f.agent, '그 AI의 기본값'), f.model ?? KEEP, (v) => { f.model = orNull(v); f.effort = null; draw() }, '모델')),
         field('추론 강도', select(effortOptions(state.models, f.agent, f.model ?? KEEP, '그 AI의 기본값'), f.effort ?? KEEP, (v) => (f.effort = orNull(v)), '추론 강도'))
       ),
-      field('사무실 지침', select(GUIDES, f.guide, (v) => (f.guide = v), '사무실 지침')),
+      field('봇 지침', select(GUIDES, f.guide, (v) => (f.guide = v), '봇 지침')),
       state.formSkills.length
         ? field(
             'skills',
@@ -1174,7 +1174,7 @@ function autosView() {
     el(
       'div',
       { class: 'row' },
-      field('AI', select([{ value: '', label: '고르기' }, ...AGENTS.map((v) => ({ value: v, label: v }))], a.agent, (v) => { a.agent = v; a.model = KEEP; a.effort = KEEP; draw() }, 'AI')),
+      field('AI', select([{ value: '', label: '고르기' }, ...agentsOf(state.models).map((v) => ({ value: v, label: v }))], a.agent, (v) => { a.agent = v; a.model = KEEP; a.effort = KEEP; draw() }, 'AI')),
       field('모델', select(modelOptions(state.models, a.agent, '기본값'), a.model, (v) => { a.model = v; a.effort = KEEP; draw() }, '모델')),
       field('추론 강도', select(effortOptions(state.models, a.agent, a.model, '기본값'), a.effort, (v) => (a.effort = v), '추론 강도'))
     ),
@@ -1368,7 +1368,7 @@ function botChoicePart(rp) {
 
 function backupView() {
   const info = state.backup
-  const intro = el('p', { class: 'lead' }, '이 컴퓨터의 봇·자동화·프로젝트·사무실 설정을 zip 파일 하나로 저장하고, 다른 컴퓨터에서 그 파일로 똑같이 맞춥니다.')
+  const intro = el('p', { class: 'lead' }, '이 컴퓨터의 봇·자동화·프로젝트·OrcaBoard 설정을 zip 파일 하나로 저장하고, 다른 컴퓨터에서 그 파일로 똑같이 맞춥니다.')
   if (!info) return el('div', {}, intro, pending('backup'))
   const mode = state.backupMode
   const pickMode = (m) => { state.backupMode = mode === m ? null : m; state.browse = null; draw() }
@@ -1503,7 +1503,7 @@ function exportPart(info, plan, run) {
     'div',
     { class: 'box' },
     // 경로 칸은 한 줄을 다 쓰고 단추는 아래 줄에 둠. 좁은 패널에서도 긴 경로 끝(백업 폴더 이름)이 보이게(0.8.7)
-    el('input', { class: 'path-input', value: state.dir || info.dir, placeholder: '백업 폴더(Dropbox 안 권장)', 'aria-label': '백업 폴더', onInput: (ev) => (state.dir = ev.target.value) }),
+    el('input', { class: 'path-input', value: state.dir || info.dir, placeholder: '백업 폴더(전체 경로)', 'aria-label': '백업 폴더', onInput: (ev) => (state.dir = ev.target.value) }),
     el(
       'div',
       { class: 'row' },
@@ -1522,7 +1522,20 @@ function exportPart(info, plan, run) {
           el('div', { class: 'row' }, button('내보내기', () => act('내보내기', () => orca.plugin.request('backup.export', { planId: plan.id }, LONG), async () => { state.exportPlan = null; await loaders.backup() }), { class: 'primary' }), button('취소', () => { state.exportPlan = null; draw() }, { class: 'link' }))
         )
       : null,
-    el('p', { class: 'small muted' }, '이 폴더 안에 zip 파일 하나를 새로 만듭니다. 대화 기록은 담지 않고, 토큰·비밀번호처럼 보이는 값은 빼고 담습니다. 모양으로 가려내므로 모두 걸러진다고 보장하지는 못합니다. 미리보기로 담길 것을 먼저 봅니다.')
+    el('p', { class: 'small muted' }, '이 폴더 안에 zip 파일 하나를 새로 만듭니다. 대화 기록은 담지 않고, 토큰·비밀번호처럼 보이는 값은 빼고 담습니다. 값의 모양과 한국어·영어 이름(비밀번호, token 등)으로 가려내므로 다른 언어로 적은 것까지 모두 걸러진다고 보장하지는 못합니다. 미리보기로 담길 것을 먼저 봅니다.')
+  )
+}
+
+/** 0.9.55 백업에서 홈 폴더 밖에 있던 프로젝트의 폴더를 이 컴퓨터의 폴더와 짝지음 */
+function outsidePart(rp, run) {
+  const to = Object.fromEntries(rp.outside.map((from) => [from, rp.folders.find((pair) => pair.from === from)?.to ?? '']))
+  return el(
+    'div',
+    { class: 'box' },
+    el('strong', {}, '홈 폴더 밖 프로젝트'),
+    el('p', { class: 'small muted' }, '백업한 컴퓨터의 폴더마다 이 컴퓨터에서 쓸 폴더를 적습니다. 비워 두면 그 폴더의 프로젝트는 등록하지 않습니다. 이미 있는 파일은 덮어쓰지 않습니다.'),
+    rp.outside.map((from) => el('label', { class: 'small' }, from, el('input', { class: 'path-input', value: to[from], placeholder: '이 컴퓨터의 폴더(전체 경로)', 'aria-label': `${from} 대신 쓸 폴더`, onInput: (ev) => (to[from] = ev.target.value) }))),
+    el('div', { class: 'row' }, button('폴더 반영', () => run(() => orca.plugin.request('backup.folders', { planId: rp.id, folders: rp.outside.map((from) => ({ from, to: to[from] })) }, LONG), 'restorePlan')))
   )
 }
 
@@ -1553,6 +1566,7 @@ function importPart(info, rp, focus, run) {
           rp.versions.length ? el('div', { class: 'box warn small' }, rp.versions.join(' · ')) : null,
           el('p', { class: 'small muted' }, `${rp.computer}에서 만든 백업 · 줄을 누르면 자세히`),
           removedPart(rp),
+          rp.outside.length ? outsidePart(rp, run) : null,
           rp.bots.length ? botChoicePart(rp) : null,
           table(
             [

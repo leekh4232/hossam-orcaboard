@@ -1,7 +1,7 @@
 // 「완료로 종료」·「취소로 종료」(0.9.11). CLI는 가짜로 대신해 실제 워커나 항목을 건드리지 않는다
 import { assert, test } from 'orca/testing'
 import { OrcaTimeout } from './cli'
-import type { Replying } from './reply'
+import { replyText, type Replying } from './reply'
 import type { Board, OpenTask } from './protocol'
 import { applyStopAsked, closeCommand, STOP_REASON, stopTask, stopText } from './stop'
 
@@ -65,7 +65,7 @@ test('닫기 명령은 bot item done·cancel 도움말의 옵션 모양이다', 
   assert.equal(closeCommand('done', 12), `orca bot item done 12 --force --reason "${STOP_REASON}"`)
   assert.equal(closeCommand('canceled', 12), `orca bot item cancel 12 --reason "${STOP_REASON}" --force`)
   const text = stopText('canceled', 12, 2)
-  assert.ok(text.includes('「취소」로 종료'))
+  assert.ok(text.includes('「취소」로 종료') && text.includes('사용자가 직접 내린 지시로 처리하세요'))
   assert.ok(text.includes('워커 2개는 작업보드가 멈췄습니다'))
   assert.ok(text.includes('워커를 다시 시작하지 말고'))
   assert.ok(text.includes(closeCommand('canceled', 12)))
@@ -85,7 +85,7 @@ test('그 항목에 연결된 살아 있는 워커만 멈춘 뒤 봇에게 머�
   assert.ok(order.lastIndexOf('orchestration worker-stop') < order.indexOf('agent send'))
   const sent = calls.find((call) => call[1] === 'send')
   assert.equal(sent?.[2], `orca_session_id:${CHAT}`)
-  assert.equal(sent?.[3], `[항목 #100에 이어서] ${stopText('done', 100, 1)}`)
+  assert.equal(sent?.[3], replyText(100, stopText('done', 100, 1)))
   // 항목을 직접 닫는 명령은 부르지 않는다(Orca가 플러그인의 항목 쓰기를 거절함)
   assert.ok(!calls.some((call) => call[0] === 'bot' && call[1] === 'item'))
 })
@@ -151,7 +151,7 @@ test('대화 작업의 글은 항목 닫기 명령 없이 종료와 남길 것�
   assert.ok(text.includes('워커를 다시 시작하지 말고, 시험·검증·남은 단계도 더 진행하지 마세요'))
   assert.ok(text.includes('작업공간과 브랜치는 지우지 말고'))
   assert.ok(text.includes('커밋하지 않은 변경도 그대로'))
-  assert.ok(text.includes('주인에게는 한두 줄로만'))
+  assert.ok(text.includes('사용자에게는 한두 줄로만'))
   assert.ok(!text.includes('bot item'))
   assert.ok(!text.includes('닫으세요'))
   assert.ok(stopText('canceled', null, 0).includes('「취소」로 종료'))

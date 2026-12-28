@@ -55,12 +55,12 @@ export function findBlock(text: string): SoulBlock {
   const starts = STARTS.reduce((n, m) => n + count(text, m), 0)
   const ends = ENDS.reduce((n, m) => n + count(text, m), 0)
   if (starts === 0 && ends === 0) return null
-  if (starts !== 1 || ends !== 1) throw new Error(`사무실 지침 구간 표시가 깨졌습니다(시작 ${starts}개, 끝 ${ends}개). SOUL.md에서 직접 정리해 주세요.`)
+  if (starts !== 1 || ends !== 1) throw new Error(`봇 지침 구간 표시가 깨졌습니다(시작 ${starts}개, 끝 ${ends}개). SOUL.md에서 직접 정리해 주세요.`)
   const startMark = STARTS.find((m) => text.includes(m))!
   const endMark = ENDS.find((m) => text.includes(m))!
   const start = text.indexOf(startMark)
   const endAt = text.indexOf(endMark)
-  if (endAt < start) throw new Error('사무실 지침 구간의 끝 표시가 시작 표시보다 앞에 있습니다. SOUL.md에서 직접 정리해 주세요.')
+  if (endAt < start) throw new Error('봇 지침 구간의 끝 표시가 시작 표시보다 앞에 있습니다. SOUL.md에서 직접 정리해 주세요.')
   return { start, end: endAt + endMark.length }
 }
 
@@ -208,14 +208,14 @@ export async function writeSoul(path: string, text: string, guard: { botsDir: st
 // ── 지침 문안 ───────────────────────────────────────────────
 
 /** 지침에 넣는 설정값. sections는 사용자 파일(guides.json)의 문안이고, 없으면 아래 일반 예시 */
-export type GuideNumbers = { warn5h: number; warnWeekly: number; workerLimit: number; sections?: GuideSection[] | null }
+export type GuideNumbers = { warn5h: number; warnWeekly: number; workerLimit: number; sections?: GuideSection[] | null; /** 문안 파일이 없을 때 예시 문안에 더할 것의 id */ extras?: string[] }
 
 type Section = GuideSection
 
-/** 사용자 파일이 없을 때 쓰는 일반 예시 문안. 사람마다 다른 실제 지침은 guides.json에 둔다 */
-/** 「[항목 #N에 이어서]」로 시작하는 주인 글을 받는 법(0.9.8). 표시 모양은 src/reply.ts의 replyHead(답글 아이콘이 붙이는 머리말)와 같아야 한다 */
+/** 사용자 파일이 없을 때 쓰는 일반 예시 문안. 이 앱이 일을 읽는 데 필요한 것만 두고(0.9.55), 일하는 방식은 GUIDE_EXTRAS에서 고르게 한다. 사람마다 다른 실제 지침은 guides.json에 둔다 */
+/** 「[항목 #N에 이어서]」로 시작하는 사용자 글을 받는 법(0.9.8). 표시 모양은 src/reply.ts의 replyHead(답글 아이콘이 붙이는 머리말)와 같아야 한다 */
 export const FOLLOW_UP_LINE =
-  '`[항목 #N에 이어서]`로 시작하는 주인 글은 새 항목을 만들지 않고 항목 N에 이어서 함. 단계는 그 항목에 더하고, 끝난 항목이면 다시 열지 말고 먼저 주인에게 물음'
+  '`[항목 #N에 이어서]`로 시작하는 사용자 글은 새 항목을 만들지 않고 항목 N에 이어서 함. 단계는 그 항목에 더하고, 끝난 항목이면 다시 열지 말고 먼저 사용자에게 물음'
 
 /** 일을 넘기고 받는 두 봇이 메시지 번호를 항목 기록에 남기는 법. 작업 현황의 대표 카드(src/represent.ts)가 이 번호로 두 항목을 잇는다 */
 export const HANDOFF_LINE =
@@ -225,31 +225,11 @@ export const EXAMPLE_SECTIONS: GuideSection[] = [
   {
     // 넘기는 봇과 받는 봇 모두에게 해당하므로 두 역할에 같은 줄을 둔다
     title: '보고',
-    chief: ['맡길 일은 담당 팀원에게 직접 지시하고, 지시한 사실을 주인에게 알림', HANDOFF_LINE],
-    member: [
-      '다른 봇에게 업무를 지시하지 않음',
-      '담당 밖의 일과 업무지침 관련 지시는 총괄 팀장에게 넘김',
-      '진행 상황과 결과는 주인에게 직접 보고함',
-      HANDOFF_LINE
-    ]
+    chief: ['맡길 일은 담당 팀원에게 직접 지시하고, 지시한 사실을 사용자에게 알림', HANDOFF_LINE],
+    member: ['진행 상황과 결과는 사용자에게 직접 보고함', HANDOFF_LINE]
   },
   {
-    title: '워커',
-    chief: [],
-    member: ['실무는 등록 프로젝트의 워커가 함', '동시에 일하는 워커는 {workerLimit}개를 넘기지 않음']
-  },
-  {
-    title: '사용량 확인',
-    chief: ['큰 일을 맡기기 전에 사용량을 확인함'],
-    member: ['워커를 시작하기 전에 사용량을 확인하고, 5시간 {warn5h}% 이상이거나 주간 {warnWeekly}% 이상이면 주인에게 알림']
-  },
-  {
-    title: '같은 시험 최대 3번',
-    chief: [],
-    member: ['같은 시험은 최대 3번까지만 실행하고, 3번 안에 결론이 나지 않으면 멈추고 주인에게 보고함']
-  },
-  {
-    title: '주인에게 묻는 방법',
+    title: '사용자에게 묻는 방법',
     chief: ['채팅에서 답을 받으면 다른 일보다 먼저 항목 상태를 진행 중으로 되돌리고 답 내용을 기록에 남김'],
     member: ['채팅에서 답을 받으면 다른 일보다 먼저 항목 상태를 진행 중으로 되돌리고 답 내용을 기록에 남김']
   },
@@ -258,6 +238,34 @@ export const EXAMPLE_SECTIONS: GuideSection[] = [
     title: '이어서 지시',
     chief: [FOLLOW_UP_LINE],
     member: [FOLLOW_UP_LINE]
+  }
+]
+
+/** 예시 문안에 골라 더하는 것. 맨 위 「설정」에서 고른다 */
+export const GUIDE_EXTRAS: { id: string; label: string; section: GuideSection }[] = [
+  {
+    id: 'roles',
+    label: '팀원은 다른 봇에게 지시하지 않고, 담당 밖의 일은 총괄 팀장에게 넘김',
+    section: { title: '역할 나누기', chief: [], member: ['다른 봇에게 업무를 지시하지 않음', '담당 밖의 일과 업무지침 관련 지시는 총괄 팀장에게 넘김'] }
+  },
+  {
+    id: 'workers',
+    label: '실무는 워커가 하고, 동시에 일하는 워커 수를 지킴',
+    section: { title: '워커', chief: [], member: ['실무는 등록 프로젝트의 워커가 함', '동시에 일하는 워커는 {workerLimit}개를 넘기지 않음'] }
+  },
+  {
+    id: 'usage',
+    label: '일을 시작하기 전에 AI 사용량을 확인함',
+    section: {
+      title: '사용량 확인',
+      chief: ['큰 일을 맡기기 전에 사용량을 확인함'],
+      member: ['워커를 시작하기 전에 사용량을 확인하고, 5시간 {warn5h}% 이상이거나 주간 {warnWeekly}% 이상이면 사용자에게 알림']
+    }
+  },
+  {
+    id: 'tests',
+    label: '같은 시험은 최대 3번까지만 실행함',
+    section: { title: '같은 시험 최대 3번', chief: [], member: ['같은 시험은 최대 3번까지만 실행하고, 3번 안에 결론이 나지 않으면 멈추고 사용자에게 보고함'] }
   }
 ]
 
@@ -270,7 +278,8 @@ const lines = (list: string[], n: GuideNumbers) =>
   list.filter((l) => n.workerLimit > 0 || !l.includes('{workerLimit}')).map((l) => fill(l, n))
 
 export function sections(n: GuideNumbers): Section[] {
-  return (n.sections ?? EXAMPLE_SECTIONS).map((s) => ({ title: s.title, chief: lines(s.chief, n), member: lines(s.member, n) }))
+  const example = () => [...EXAMPLE_SECTIONS, ...GUIDE_EXTRAS.filter(({ id }) => n.extras?.includes(id)).map(({ section }) => section)]
+  return (n.sections ?? example()).map((s) => ({ title: s.title, chief: lines(s.chief, n), member: lines(s.member, n) }))
 }
 
 /** 새로 지정할 수 있는 역할. 옛 「팀장」「비서실장」 구간은 읽기만 함 */
@@ -356,10 +365,10 @@ export function reapplyBlock(text: string, n: GuideNumbers): { role: GuideRole; 
   } catch (error) {
     return { role: null, skip: error instanceof Error ? error.message : String(error) }
   }
-  if (!found) return { role: null, skip: '사무실 지침 구간 표시가 없습니다.' }
+  if (!found) return { role: null, skip: '봇 지침 구간 표시가 없습니다.' }
   const role = guideRoleOf(text) as SoulRole | null
-  if (role === null) return { role, skip: '사무실 지침 구간에 역할이 적혀 있지 않습니다.' }
-  if (role !== '총괄 팀장' && role !== '팀원') return { role, skip: `옛 역할(${role}) 구간이라 다시 적용하지 않습니다. 「사무실 지침」 드롭다운에서 역할을 골라 저장해 주세요.` }
+  if (role === null) return { role, skip: '봇 지침 구간에 역할이 적혀 있지 않습니다.' }
+  if (role !== '총괄 팀장' && role !== '팀원') return { role, skip: `옛 역할(${role}) 구간이라 다시 적용하지 않습니다. 「봇 지침」 드롭다운에서 역할을 골라 저장해 주세요.` }
   const { next, mode } = applyBlock(text, soulBlock(role, n))
   return { role, next: mode === 'same' ? null : next }
 }

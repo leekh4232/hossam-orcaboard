@@ -21,6 +21,7 @@ import {
   PERIODS,
   replyKey,
   holdCards,
+  OLD_NAMES,
   isIdle,
   itemless,
   looseWorkerText,
@@ -544,7 +545,7 @@ function replyForm(task, title) {
     'div',
     'reply-form',
     area,
-    el('div', 'reply-actions', send, cancel, el('span', 'muted', head ? `Enter 보내기 · Shift+Enter 줄바꿈 · 앞에 ${head}를 붙입니다` : 'Enter 보내기 · Shift+Enter 줄바꿈'))
+    el('div', 'reply-actions', send, cancel, el('span', 'muted', head ? `Enter 보내기 · Shift+Enter 줄바꿈 · 앞에 ${head}, 끝에 이 항목의 후속 지시라는 안내를 붙입니다` : 'Enter 보내기 · Shift+Enter 줄바꿈'))
   )
   // 글 칸 안을 눌러도 카드 누르기(대화 열기)로 전해지지 않게 한다.
   form.addEventListener('click', (event) => event.stopPropagation())
@@ -742,11 +743,14 @@ const REPORT = 'report'
 /** 0.9.53 업무 보고 요청을 보내는 중인지 */
 let reporting = false
 
+/** 0.9.55 총괄 팀장이 없거나 여럿일 때 받을 봇을 고르는 줄. 닫혀 있으면 null @type {{ chiefs: number, bots: { id: string, name: string, computer: string | null }[] } | null} */
+let reportPick = null
+
 /** 0.9.53 「흐름 보기」 왼쪽의 「전체 업무 보고」. 총괄 팀장 봇에게 모든 봇의 업무 보고를 요청한다 */
 function reportButton() {
   const button = el('button', 'open-button report', reporting ? '보내는 중' : '전체 업무 보고')
   button.setAttribute('type', 'button')
-  button.title = '총괄 팀장 봇의 Home 채팅에 모든 봇의 업무 보고를 요청합니다. 보고서는 봇이 만들어 브라우저로 띄우고, 다른 컴퓨터의 봇이면 그 채팅에 보입니다'
+  button.title = '총괄 팀장 봇의 Home 채팅에 모든 봇의 업무 보고를 요청합니다. 총괄 팀장이 없거나 여럿이면 받을 봇을 고릅니다. 보고서는 봇이 만들어 브라우저로 띄우고, 다른 컴퓨터의 봇이면 그 채팅에 보입니다'
   if (reporting) button.setAttribute('aria-disabled', 'true')
   button.dataset.task = REPORT
   button.dataset.action = REPORT
@@ -754,19 +758,52 @@ function reportButton() {
   return button
 }
 
-/** 총괄 팀장은 조직 탭과 같은 역할(사무실 지침 구간)로 찾는다 */
-async function askReport() {
+/** 받을 봇을 고르는 줄. 봇을 누르면 바로 보낸다 */
+function drawReportPick() {
+  if (!reportPick) return null
+  const { chiefs, bots } = reportPick
+  const press = (/** @type {string} */ label, /** @type {string} */ focus, /** @type {() => void} */ go) => {
+    const button = el('button', 'open-button', label)
+    button.setAttribute('type', 'button')
+    button.dataset.focus = focus
+    button.addEventListener('click', go)
+    return button
+  }
+  return el(
+    'div',
+    'report-pick',
+    el('p', '', `총괄 팀장 봇이 ${chiefs ? `${chiefs}개라` : '없어(다른 컴퓨터의 봇은 연결되고 1분쯤 지나야 역할이 보임)'} 받을 봇을 골라야 합니다. 봇을 누르면 바로 보내고, 그 봇이 모든 봇의 업무를 모아 보고합니다.`),
+    ...bots.map((bot) => press(bot.computer ? `${bot.name}(${bot.computer})` : bot.name, `report:${bot.id}`, () => void askReport(bot.id))),
+    press('그만두기', 'report:stop', () => {
+      reportPick = null
+      draw(true)
+    })
+  )
+}
+
+/** 총괄 팀장은 조직 탭과 같은 역할(SOUL.md의 지침 구간)로 찾는다. 한 명이 아니면 받을 봇을 고르게 한다 @param {string} [botId] 고른 봇 */
+async function askReport(botId) {
   if (reporting) return
   reporting = true
+  reportPick = null
   opened = null
   draw()
   /** @type {Opened} */
   let result
   try {
-    const { bots } = await limited(orca.plugin.request('org.read'))
-    const chiefs = bots.filter((bot) => bot.role === '총괄 팀장')
-    if (chiefs.length !== 1) throw new Error(chiefs.length ? `총괄 팀장 봇이 ${chiefs.length}명이라 누구에게 보낼지 알 수 없습니다. 조직 탭에서 한 명만 남겨 주세요.` : '총괄 팀장 봇을 찾지 못했습니다. 조직 탭에서 역할을 확인해 주세요. 다른 컴퓨터의 봇이면 연결된 뒤 1분쯤 지나 다시 눌러 주세요.')
-    const sent = await settled(orca.plugin.request('report.ask', { botId: chiefs[0].id, all: true }, WRITE))
+    if (!botId) {
+      const { bots } = await limited(orca.plugin.request('org.read'))
+      if (!bots.length) throw new Error('업무 보고를 받을 봇이 없습니다. Orca에서 봇을 먼저 만들어 주세요.')
+      const chiefs = bots.filter((bot) => bot.role === '총괄 팀장')
+      if (chiefs.length !== 1) {
+        reportPick = { chiefs: chiefs.length, bots: chiefs.length ? chiefs : bots }
+        reporting = false
+        draw(true)
+        return
+      }
+      botId = chiefs[0].id
+    }
+    const sent = await settled(orca.plugin.request('report.ask', { botId, all: true }, WRITE))
     result = { id: REPORT, text: reportText(sent, true), failed: false }
   } catch (error) {
     result = { id: REPORT, text: failText('업무 보고를 요청하지 못했습니다.', error), failed: true }
@@ -1211,9 +1248,12 @@ function draw(force = false) {
   redraw(get('rest', HTMLElement), [
     el('div', 'rest-head', el('h2', '', '남은 작업'), reportButton(), flowButton(), foldAllButton('fold-all:rest', restCards)),
     ...(opened?.id === FLOW || opened?.id === REPORT ? [/** @type {HTMLElement} */ (drawOpened(opened.id))] : []),
+    ...(reportPick ? [/** @type {HTMLElement} */ (drawReportPick())] : []),
     ...restCards,
     ...(rest.length || workingChats.length ? [] : [el('p', 'muted', '남은 작업이 없습니다')])
   ])
+  // 0.9.55 단계를 적은 작업이 하나도 없으면 적는 형식을 알린다
+  get('format-help', HTMLElement).hidden = [...board.open, ...board.done].some((task) => 'steps' in task && Array.isArray(task.steps) && task.steps.length > 0)
   drawDone(shown)
   get('board', HTMLElement).hidden = false
 }
@@ -1324,7 +1364,7 @@ function action(label, focus, press, locked = false) {
 /** @param {AccountCard} card @param {string | null} computer @param {'switch' | 'again' | 'remove'} [mode] */
 async function openSwitch(card, computer, mode = 'switch') {
   adding = null
-  switching = { key: card.key, mode, computer, botId: computer ? (askBots[computer] ?? '') : '', busy: false, error: '' }
+  switching = { key: card.key, mode, computer, botId: computer ? (askBots[computer] ?? askBots[OLD_NAMES[computer]] ?? '') : '', busy: false, error: '' }
   usageStatus.textContent = ''
   drawUsage()
   try {
@@ -1480,7 +1520,7 @@ function drawAdding() {
     'confirm',
     el('b', '', '이 컴퓨터의 Orca에 계정 추가'),
     el('label', '', 'AI 종류 ', select),
-    el('span', '', 'Orca 터미널이 열리고 거기서 로그인합니다. 브라우저에 다른 계정이 로그인돼 있으면 추가할 계정으로 바꾸거나 시크릿 창을 쓰세요. 지금 쓰는 계정은 바뀌지 않습니다.'),
+    el('span', '', 'Orca 터미널이 열리고 거기서 로그인합니다. 브라우저에 다른 계정이 로그인돼 있으면 추가할 계정으로 바꾸거나 시크릿 창을 쓰세요. 지금 쓰는 계정은 바뀌지 않습니다. Orca가 명령으로 지원하는 Claude와 Codex만 추가하고 바꿀 수 있고, 다른 AI는 사용량만 보입니다.'),
     adding.error ? el('span', 'warn', adding.error) : null,
     el('div', 'buttons', go, quitButton('add-stop', () => (adding = null)))
   )
@@ -1525,7 +1565,7 @@ function drawConfirm(card, cards) {
     lines.push(el('b', '', `${computer}의 ${card.name}: ${current ? accountLabel(current) : '지금 계정'} → ${to}`))
     lines.push(el('span', '', `이 컴퓨터에서는 ${computer}의 계정을 바꿀 수 없어, ${computer}의 봇에게 바꿔 달라고 부탁하는 글을 보냅니다. 봇이 바꾸지 않으면 그대로입니다.`))
     if (card.machines.find((one) => one.computer === computer)?.state === 'absent') {
-      lines.push(el('span', 'warn', `${computer}에는 이 계정이 등록되어 있지 않아 봇이 바로 바꾸지 못합니다. 글에는 주인에게 그 컴퓨터의 Orca 설정에서 로그인해 달라고 알리라고 적습니다.`))
+      lines.push(el('span', 'warn', `${computer}에는 이 계정이 등록되어 있지 않아 봇이 바로 바꾸지 못합니다. 글에는 사용자에게 그 컴퓨터의 Orca 설정에서 로그인해 달라고 알리라고 적습니다.`))
     }
     const bots = botsOn(computer)
     const select = /** @type {HTMLSelectElement} */ (el('select', ''))

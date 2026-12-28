@@ -48,9 +48,13 @@ export function replyHead(number: number): string {
   return `[항목 #${number}에 이어서] `
 }
 
+/** 머리말의 뜻(0.9.55). 지침이 없는 봇도 새 항목을 만들지 않게 글 끝에 한 줄로 붙인다. 앞에 두면 대화 제목이 이 줄로 보인다 */
+export const replyNote = (number: number) =>
+  `(항목 #${number}은 이미 있는 Orca 작업 항목입니다. 새 항목을 만들지 말고 그 항목의 후속 지시로 다뤄 주세요.)`
+
 /** 봇에게 가는 글. 항목이 없으면 쓴 글 그대로이고, 앞뒤 빈칸만 지운다 */
 export function replyText(number: number | null, text: string): string {
-  return number === null ? text.trim() : `${replyHead(number)}${text.trim()}`
+  return number === null ? text.trim() : `${replyHead(number)}${text.trim()}\n\n${replyNote(number)}`
 }
 
 /** 워커 카드의 머리말. 한 대화가 워커를 여럿 맡겼어도 어느 일인지 알게 한다. 패널의 replyLead(panel/format.js)와 같아야 한다 */
