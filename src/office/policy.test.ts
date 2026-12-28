@@ -58,7 +58,7 @@ test('사용량 경고: 5시간 80%, 주간 90%, 워커 4개 초과', () => {
   )
   assert.deepEqual(usage.warnings, ['Claude 주간 91% (기준 90%)', 'Codex 5시간 80% (기준 80%)', '일하는 워커 5개 (기준 4개)'])
   assert.deepEqual(usage.missing, [])
-  assert.equal(statusText(usage, 2).text, '사무실 경고 3 · 미사용 2')
+  assert.equal(statusText(usage, 2).text, '봇 관리 경고 3 · 미사용 2')
   assert.equal(statusText(usage, 2).tone, 'warning')
 })
 
@@ -66,7 +66,20 @@ test('풀리는 시각이 지난 옛 값은 경고하지 않고, 값이 없는 A
   const usage = buildUsage({ rateLimits: { claude: { session: { usedPercent: 99, resetsAt: NOW - 1 } } } }, 0, SETTINGS, NOW)
   assert.deepEqual(usage.warnings, [])
   assert.deepEqual(usage.missing, ['Codex'])
-  assert.equal(statusText(usage, 0).text, '사무실')
+  assert.equal(statusText(usage, 0).text, '봇 관리')
+})
+
+test('0.9.55 월간 한도도 주간 기준으로 경고하고, 5시간이 아닌 짧은 창은 실제 길이로 적음', () => {
+  const usage = buildUsage(
+    { rateLimits: { other: { session: { usedPercent: 85, resetsAt: NOW + 1, windowMinutes: 180 }, monthly: { usedPercent: 95, resetsAt: NOW + 2 } } } } as never,
+    0,
+    SETTINGS,
+    NOW
+  )
+  assert.deepEqual(usage.warnings, ['other 3시간 85% (기준 80%)', 'other 월간 95% (기준 90%)'])
+  // 알림을 기억하는 열쇠는 0.9.54와 같아 업데이트 뒤에 같은 알림이 다시 뜨지 않음
+  const claude = buildUsage({ rateLimits: { claude: { session: { usedPercent: 85, resetsAt: NOW + 9 } } } }, 0, SETTINGS, NOW)
+  assert.deepEqual(Object.keys(newAlerts(claude, {}).keys), ['Claude:5시간'])
 })
 
 test('알림은 같은 창에서 한 번만', () => {

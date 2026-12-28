@@ -7,7 +7,7 @@ const NOW = new Date(2026, 11, 16, 15, 0).getTime() // 수요일
 const MIN = 60_000
 const DAY = 24 * 60 * MIN
 
-/** 이 컴퓨터와 윈도우에 끝낸 작업이 있는 Orca */
+/** 이 컴퓨터와 windows에 끝낸 작업이 있는 Orca */
 function setup() {
   const state = { now: NOW, off: false, boards: 0 }
   const item = (number: number, closedAt: number, name: string) => ({
@@ -83,8 +83,8 @@ test('열 수 없는 작업은 까닭을 알린다', async () => {
   state.now += MIN
   const board = await readBoard(state.now)
   assert.ok(board.done.some(({ id }) => id === 'u3'))
-  await assert.rejects(check('u3'), /윈도우 연결이 끊겨/)
-  await assert.rejects(find('u3'), /윈도우 연결이 끊겨/)
+  await assert.rejects(check('u3'), /windows 연결이 끊겨/)
+  await assert.rejects(find('u3'), /windows 연결이 끊겨/)
   await assert.rejects(check('u9'), /찾지 못했습니다/)
   state.off = false
   await readBoard(state.now)

@@ -108,10 +108,8 @@ type Agents = {
 
 type Chat = { id: string; title: string | null; lastAsked?: string | null; home?: boolean }
 
-const COMPUTERS: Record<string, string> = { windows: '윈도우', mac: '맥' }
-
-/** 연결된 컴퓨터의 화면 이름. 보드의 offline·chatsUnread와 같은 이름이다(조직 탭 상태순 정렬에서 씀, 0.9.2) */
-export const computerName = (server: string) => COMPUTERS[server] ?? server
+/** 연결된 컴퓨터의 화면 이름. 0.9.55부터 Orca에 적은 이름 그대로다(그전에는 windows와 mac을 「윈도우」와 「맥」으로 바꿨다) */
+export const computerName = (server: string) => server
 
 /**
  * 다른 봇·워커의 메일로 깨어난 대화는 마지막 요청이 Orca 안내와 메일 머리글로 시작한다.
@@ -140,26 +138,27 @@ export function chatWorkTitle({ title, lastAsked }: Chat): string {
   return asked.length > 60 ? `${asked.slice(0, 59)}…` : asked
 }
 
-export function weekStart(now: number): number {
+/** 이번 주의 첫날 0시. first는 한 주를 시작하는 요일(설정, 기본 월요일) */
+export function weekStart(now: number, first: 'mon' | 'sun' = 'mon'): number {
   const day = new Date(now)
   day.setHours(0, 0, 0, 0)
-  day.setDate(day.getDate() - ((day.getDay() + 6) % 7))
+  day.setDate(day.getDate() - ((day.getDay() + (first === 'sun' ? 0 : 6)) % 7))
   return day.getTime()
 }
 
-/** 설명의 「프로젝트: 이름」 줄. 워커 없이 봇이 직접 한 작업도 프로젝트를 알 수 있다 */
+/** 설명의 「프로젝트: 이름」 줄(영어로는 Project:, Projects:). 워커 없이 봇이 직접 한 작업도 프로젝트를 알 수 있다 */
 export function writtenProjects(description: string | null): string[] {
-  const found = /^[ \t]*(?:[-*][ \t]+)?프로젝트[ \t]*:[ \t]*(.+)$/m.exec(description ?? '')
+  const found = /^[ \t]*(?:[-*][ \t]+)?(?:프로젝트|projects?)[ \t]*:[ \t]*(.+)$/im.exec(description ?? '')
   const names = (found?.[1] ?? '').split(',').map((name) => name.replace(/[`*]/g, '').trim())
   return [...new Set(names.filter(Boolean))]
 }
 
 /**
- * 설명의 「선행: 49」 줄. 이 작업보다 먼저 끝나야 하는 항목 번호(이 컴퓨터의 번호)를 적힌 순서대로 준다.
+ * 설명의 「선행: 49」 줄(영어로는 After:, Depends on:). 이 작업보다 먼저 끝나야 하는 항목 번호(이 컴퓨터의 번호)를 적힌 순서대로 준다.
  * 「프로젝트:」 줄과 같은 자리·공백·쉼표 규칙을 따르고, 「#49」처럼 적어도 읽는다. 번호가 아닌 것은 버린다
  */
 export function writtenAfter(description: string | null): number[] {
-  const found = /^[ \t]*(?:[-*][ \t]+)?선행[ \t]*:[ \t]*(.+)$/m.exec(description ?? '')
+  const found = /^[ \t]*(?:[-*][ \t]+)?(?:선행|after|depends[ \t]+on)[ \t]*:[ \t]*(.+)$/im.exec(description ?? '')
   const numbers = (found?.[1] ?? '').split(',').flatMap((part) => {
     const text = part.replace(/[`*]/g, '').trim().replace(/^#/, '')
     return /^\d+$/.test(text) ? [Number(text)] : []
@@ -610,14 +609,14 @@ export function createBoardReader(
     return { computer, found, states, complete }
   }
 
-  return async function readBoard(now: number, signal?: AbortSignal): Promise<Board> {
+  return async function readBoard(now: number, signal?: AbortSignal, firstDay?: 'mon' | 'sun'): Promise<Board> {
     const deadline = Date.now() + budgetMs
     const roster = (await runOrca(['bot', 'list'], signal)) as {
       bots: Bot[]
       unreachable?: { name: string }[]
     }
-    const offline = new Set((roster.unreachable ?? []).map(({ name }) => COMPUTERS[name] ?? name))
-    const since = weekStart(now)
+    const offline = new Set((roster.unreachable ?? []).map(({ name }) => computerName(name)))
+    const since = weekStart(now, firstDay)
     const open = new Map<string, OpenTask>()
     const done = new Map<string, DoneTask>()
     const talkable: Talking = new Map()
@@ -739,7 +738,7 @@ export function createBoardReader(
 
     /** registered는 그 컴퓨터에 등록된 프로젝트 이름. 읽지 못했으면 null */
     function labelsOf(item: Item, computer: string | null, registered: Set<string> | null): Labels {
-      const name = item.assignee?.kind === 'owner' ? '주인' : item.assignee?.name
+      const name = item.assignee?.kind === 'owner' ? '사용자' : item.assignee?.name
       const botId = item.assignee?.kind === 'bot' ? item.assignee.botId : item.owner.botId
       const written = writtenProjects(item.description)
       const worked = dispatches(item).flatMap((ref) => projectOf.get(ref) ?? [])
@@ -900,7 +899,7 @@ export function createBoardReader(
 
     const computers = new Map<string | null, Bot[]>()
     for (const bot of roster.bots) {
-      const name = bot.server ? (COMPUTERS[bot.server.name] ?? bot.server.name) : null
+      const name = bot.server ? computerName(bot.server.name) : null
       computers.set(name, [...(computers.get(name) ?? []), bot])
     }
     const chats = Promise.all(
@@ -909,8 +908,7 @@ export function createBoardReader(
 
     await Promise.all(
       roster.bots.map(async (bot) => {
-        const name = bot.server?.name
-        const computer = name ? (COMPUTERS[name] ?? name) : null
+        const computer = bot.server ? computerName(bot.server.name) : null
         if (computer && !doneBy.has(computer)) doneBy.set(computer, [])
         try {
           await readBot(bot, computer)

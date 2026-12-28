@@ -33,6 +33,16 @@ const SECRET_SHAPE = [
   /:\/\/\S{0,2000}[?&#][\w.-]*(?:key|sig|signature|auth|credential)=[^\s&<${%*]{6,}/i
 ]
 
+/** 이름을 알아보지 못해도(다른 언어 등) 열쇠처럼 보이는 긴 값(0.9.55). 경로·주소·해시(16진수, sha512-)는 뺌 */
+function hasRandomValue(line: string): boolean {
+  for (const m of line.matchAll(/(?<![\w./\\:@#%+-])(?!sha\d+-)[\w+-]{20,}(?![\w./\\:@%+-]*[/\\@])/g)) {
+    const v = m[0]
+    if (line.slice(0, m.index).endsWith('base64,') || !/[A-Z]/.test(v) || !/[a-z]/.test(v)) continue
+    if ((v.match(/[A-Za-z]\d|\d[A-Za-z]/g) ?? []).length >= 3) return true
+  }
+  return false
+}
+
 /** 비밀값이 아니라 채워 넣을 자리(환경 변수, <토큰>, ***) */
 const PLACEHOLDER = /^["'`]?(?:<값 뺌>|\$\{[A-Za-z_]\w*\}|\$[A-Z_]+|%[A-Z_]+%|\{\{[^{}]*\}\}|<[^<>\d]*>|\*{3,}|\.{3,}|[xX]{4,}|YOUR[_-][A-Z_-]+)["'`]?$/
 
@@ -114,7 +124,7 @@ const LOOK = 400
 
 /** codeToo면 코드로 보여 남기는 줄도 비밀값으로 봄(0.9.47까지의 백업이 뺐을 수 있는 줄을 찾을 때) */
 function isSecretLine(line: string, codeToo = false): boolean {
-  if (SECRET_SHAPE.some((re) => re.test(line)) || hasFlagValue(line)) return true
+  if (SECRET_SHAPE.some((re) => re.test(line)) || hasFlagValue(line) || hasRandomValue(line)) return true
   const restOf = (m: RegExpExecArray) => line.slice(m.index + m[0].length, m.index + m[0].length + LOOK)
   for (const m of line.matchAll(ASSIGNED)) {
     const rest = restOf(m)

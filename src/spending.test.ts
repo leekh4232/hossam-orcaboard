@@ -70,9 +70,9 @@ test('지시 줄의 세션 id와 dispatch id로 잇고, 이어서 맡긴 일은 
       answer('m2', [5, 0, 0, 0, 50])
     )
   })
-  const one = await countSpending([run('ctx_1')], 'root', files)
+  const one = await countSpending([run('ctx_1')], ['root'], files)
   assert.deepEqual(opus(one).tokens, { input: 1, write5m: 0, write1h: 100, read: 1000, output: 10 })
-  const both = await countSpending([run('ctx_1'), run('ctx_2')], 'root', files)
+  const both = await countSpending([run('ctx_1'), run('ctx_2')], ['root'], files)
   assert.deepEqual(opus(both).tokens, { input: 6, write5m: 0, write1h: 100, read: 1000, output: 60 })
   assert.deepEqual([both.workers, both.missing], [2, []])
   assert.ok(!JSON.stringify(both).includes('비밀'))
@@ -88,7 +88,7 @@ test('지시문을 인용만 한 대화와 오래된 파일은 쓰지 않는다'
     },
     ['root/p/old.jsonl']
   )
-  const usage = await countSpending([run('ctx_1')], 'root', files)
+  const usage = await countSpending([run('ctx_1')], ['root'], files)
   assert.deepEqual(usage.models, [])
   assert.deepEqual(usage.missing, [{ title: '일 ctx_1', reason: '대화 기록을 찾지 못함' }])
   assert.ok(!files.opened.includes('root/p/old.jsonl'))
@@ -97,7 +97,7 @@ test('지시문을 인용만 한 대화와 오래된 파일은 쓰지 않는다'
 test('다시 이어 쓴 대화 파일에 같은 응답이 있어도 한 번만 센다', async () => {
   const body = lines(order('ctx_1'), answer('m1', [1, 0, 0, 0, 10]))
   const files = fakeFiles({ 'root/p/a.jsonl': body, 'root/p/b.jsonl': body + lines(answer('m2', [1, 0, 0, 0, 10])) })
-  assert.equal(opus(await countSpending([run('ctx_1')], 'root', files)).tokens.output, 20)
+  assert.equal(opus(await countSpending([run('ctx_1')], ['root'], files)).tokens.output, 20)
 })
 
 test('하위 에이전트는 부른 자리로 나누고, 모르면 덜 셌다고 알린다', async () => {
@@ -118,25 +118,25 @@ test('하위 에이전트는 부른 자리로 나누고, 모르면 덜 셌다고
     'root/p/a/subagents/workflows/wf_9/agent-y.jsonl': lines(answer('m5', [0, 0, 0, 0, 1000])),
     'root/p/a/subagents/workflows/wf_9/agent-y.meta.json': '{}'
   }
-  const first = await countSpending([run('ctx_1')], 'root', fakeFiles(tree))
+  const first = await countSpending([run('ctx_1')], ['root'], fakeFiles(tree))
   assert.deepEqual([opus(first).tokens.output, first.partial], [111, 0])
-  const second = await countSpending([run('ctx_2')], 'root', fakeFiles(tree))
+  const second = await countSpending([run('ctx_2')], ['root'], fakeFiles(tree))
   assert.deepEqual([opus(second).tokens.output, second.partial], [1002, 0])
 
   const lost = { ...tree, 'root/p/a/subagents/agent-x.meta.json': '{}' }
-  const part = await countSpending([run('ctx_1')], 'root', fakeFiles(lost))
+  const part = await countSpending([run('ctx_1')], ['root'], fakeFiles(lost))
   assert.deepEqual([opus(part).tokens.output, part.partial], [1, 1])
 })
 
 test('다른 컴퓨터와 다른 에이전트의 워커는 0이 아니라 알 수 없음이다', async () => {
   const usage = await countSpending(
     [run('ctx_1', { here: false }), run('ctx_2', { agent: 'codex' }), run('ctx_3', { startedAt: null, shared: true })],
-    'root',
+    ['root'],
     fakeFiles({})
   )
   assert.deepEqual(
     usage.missing.map(({ reason }) => reason),
-    ['다른 컴퓨터의 워커', 'Claude가 아닌 워커', '워커 기록을 읽지 못함']
+    ['다른 컴퓨터의 워커', '요금을 계산하지 않는 AI의 워커', '워커 기록을 읽지 못함']
   )
   assert.deepEqual([usage.workers, usage.shared, usage.models], [3, 1, []])
 })
@@ -144,7 +144,7 @@ test('다른 컴퓨터와 다른 에이전트의 워커는 0이 아니라 알 �
 test('공식 요금표로 계산하고, Claude Code가 남긴 비용과 맞는다', async () => {
   // 실제 대화의 cost-state 기록: 이 토큰에 1.0926598달러
   const files = fakeFiles({ 'root/p/a.jsonl': lines(order('ctx_1'), answer('m1', [555, 0, 88838, 901979, 9967])) })
-  const { cost } = opus(await countSpending([run('ctx_1')], 'root', files))
+  const { cost } = opus(await countSpending([run('ctx_1')], ['root'], files))
   assert.ok(cost)
   const total = Object.values(cost).reduce((sum, part) => sum + part, 0)
   assert.equal(total.toFixed(7), '1.0926598')
@@ -172,7 +172,7 @@ test('요금을 모르는 모델은 토큰만 세고, 실제 호출이 아닌 �
       answer('m2', [0, 0, 0, 0, 0], { model: '<synthetic>' })
     )
   })
-  const { models } = await countSpending([run('ctx_1')], 'root', files)
+  const { models } = await countSpending([run('ctx_1')], ['root'], files)
   assert.deepEqual(models.map(({ name, tokens, cost }) => [name, tokens.output, cost]), [['claude-next', 5, null]])
 })
 
@@ -188,7 +188,7 @@ test('읽을 수 없는 폴더와 깨진 meta가 있어도 나머지를 세고, 
     if (dir === 'root/bad') throw new Error('EACCES')
     return list(dir)
   }
-  const usage = await countSpending([run('ctx_1')], 'root', files)
+  const usage = await countSpending([run('ctx_1')], ['root'], files)
   assert.equal(opus(usage).tokens.output, 15)
   assert.equal(usage.unread, 1)
 })

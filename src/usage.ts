@@ -32,7 +32,7 @@ function windowOf(value: unknown): UsageWindow | null {
 }
 
 /** 단기 제한의 이름. Orca가 창 길이를 주면 그대로 쓴다 */
-function sessionName(value: unknown): string {
+export function sessionName(value: unknown): string {
   const minutes = numberOf(fields(value).windowMinutes)
   return minutes && minutes % 60 === 0 && minutes < 24 * 60 ? `${minutes / 60}시간` : '5시간'
 }

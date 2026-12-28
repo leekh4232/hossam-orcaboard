@@ -1,10 +1,10 @@
 // 사용량과 워커 수 경고 계산
 import { readsSystem } from '../accounts'
-import { accountOf } from '../usage'
+import { accountOf, sessionName } from '../usage'
 import type { Meter, Usage } from './protocol'
 
 type Window = { usedPercent?: number | null; resetsAt?: number | null } | null | undefined
-type Limits = Record<string, { session?: Window; weekly?: Window; status?: string } | null | undefined>
+type Limits = Record<string, { session?: Window; weekly?: Window; monthly?: Window; status?: string } | null | undefined>
 export type RawAccount = { rateLimits?: Limits | null } & Record<string, unknown>
 
 export type UsageSettings = { warn5h: number; warnWeekly: number; workerLimit: number }
@@ -17,12 +17,12 @@ export function countLiveWorkers(workers: { liveness?: string; host?: string }[]
   return workers.filter((w) => w.liveness === 'live' && (w.host ?? 'local') === 'local').length
 }
 
-function meter(agent: string, window: Meter['window'], raw: Window, limit: number, now: number): Meter | null {
+function meter(agent: string, kind: Meter['kind'], window: string, raw: Window, limit: number, now: number): Meter | null {
   if (!raw || typeof raw.usedPercent !== 'number') return null
   const resetsAt = typeof raw.resetsAt === 'number' ? raw.resetsAt : null
   // 풀리는 시각이 지난 옛 값은 경고하지 않음
   const stale = resetsAt !== null && resetsAt < now
-  return { agent, window, usedPercent: raw.usedPercent, limit, resetsAt, warn: !stale && raw.usedPercent >= limit }
+  return { agent, kind, window, usedPercent: raw.usedPercent, limit, resetsAt, warn: !stale && raw.usedPercent >= limit }
 }
 
 export function buildUsage(account: RawAccount, workers: number, settings: UsageSettings, now: number): Usage {
@@ -33,8 +33,9 @@ export function buildUsage(account: RawAccount, workers: number, settings: Usage
     const entry = limits[key]
     const name = NAMES[key] ?? key
     const found = [
-      meter(name, '5시간', entry?.session, settings.warn5h, now),
-      meter(name, '주간', entry?.weekly, settings.warnWeekly, now)
+      meter(name, 'session', sessionName(entry?.session), entry?.session, settings.warn5h, now),
+      meter(name, 'weekly', '주간', entry?.weekly, settings.warnWeekly, now),
+      meter(name, 'monthly', '월간', entry?.monthly, settings.warnWeekly, now)
     ].filter((m): m is Meter => m !== null)
     if (found.length > 0) meters.push(...found)
     else if (EXPECTED.includes(key)) missing.push(name)
@@ -63,7 +64,7 @@ export function statusText(
   if (usage && usage.warnings.length > 0) parts.push(`경고 ${usage.warnings.length}`)
   if (candidates > 0) parts.push(`미사용 ${candidates}`)
   if (folders > 0) parts.push(`새 폴더 ${folders}`)
-  const text = parts.length > 0 ? `사무실 ${parts.join(' · ')}` : '사무실'
+  const text = parts.length > 0 ? `봇 관리 ${parts.join(' · ')}` : '봇 관리'
   const lines = [
     ...(usage?.meters.map((m) => `${m.agent} ${m.window} ${m.usedPercent}%`) ?? ['사용량 확인 불가']),
     usage ? `일하는 워커 ${usage.workers}개` : '',
@@ -77,13 +78,16 @@ export function statusText(
 /** 풀리는 시각이 이만큼 안에서 밀리면 같은 창으로 본다. 다시 읽을 때마다 시각이 조금씩 달라진다 */
 const SAME_WINDOW_MS = 10 * 60_000
 
+/** 알린 경고를 적는 이름. 0.9.54까지 적은 이름과 같아야 업데이트한 뒤 같은 경고를 다시 알리지 않는다 */
+const ALERT_NAME: Record<Meter['kind'], string> = { session: '5시간', weekly: '주간', monthly: '월간' }
+
 /** 알림을 보낼 새 경고. 같은 창(풀리는 시각)에서는 한 번만 */
 export function newAlerts(usage: Usage, sent: Record<string, number>): { keys: Record<string, number>; messages: string[] } {
   const keys: Record<string, number> = {}
   const messages: string[] = []
   for (const m of usage.meters) {
     if (!m.warn) continue
-    const key = `${m.agent}:${m.window}`
+    const key = `${m.agent}:${ALERT_NAME[m.kind]}`
     const mark = m.resetsAt ?? 0
     keys[key] = mark
     if (sent[key] === undefined || Math.abs(sent[key] - mark) > SAME_WINDOW_MS) messages.push(`${m.agent} ${m.window} 사용량 ${m.usedPercent}% (기준 ${m.limit}%)`)

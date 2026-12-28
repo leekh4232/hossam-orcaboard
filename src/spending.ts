@@ -150,10 +150,10 @@ async function subagentFiles(dir: string, files: Files): Promise<string[]> {
   return found.flat()
 }
 
-/** root는 Claude Code의 projects 폴더 */
+/** roots는 Claude Code의 projects 폴더들(계정마다 설정 폴더가 다를 수 있음). 같은 폴더를 두 번 넣지 않는다 */
 export async function countSpending(
   workers: WorkerRun[],
-  root: string,
+  roots: string[],
   files: Files,
   signal?: AbortSignal
 ): Promise<Spending> {
@@ -165,7 +165,7 @@ export async function countSpending(
       : worker.startedAt === null
         ? '워커 기록을 읽지 못함'
         : worker.agent !== 'claude'
-          ? 'Claude가 아닌 워커'
+          ? '요금을 계산하지 않는 AI의 워커'
           : null
     if (reason) missing.push({ title: worker.title, reason })
     else wanted.set(worker.id, worker)
@@ -227,7 +227,7 @@ export async function countSpending(
     if (rest.length) for (const id of here) partial.add(id)
   }
 
-  if (wanted.size) {
+  for (const root of wanted.size ? roots : []) {
     for (const { name, folder } of await files.list(root).catch(() => [])) {
       if (!folder) continue
       const entries = await files.list(`${root}/${name}`).catch(() => null)

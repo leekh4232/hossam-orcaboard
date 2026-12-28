@@ -123,3 +123,14 @@ test('첫 줄의 Markdown 링크는 글자만 남기고 주소의 #은 지우지
   )
   assert.equal(firstLine('## **새 저장소** 만듦 #48'), '새 저장소 만듦 #48')
 })
+
+test('0.9.55 영어로 적은 단계도 읽는다', () => {
+  assert.deepEqual(
+    parseSteps('## Steps\n- [x] Build (30 min)\n- [ ] Ship (1 hour, in progress)\n- [ ] Rest').map(({ name, state, estimate }) => [name, state, estimate]),
+    [
+      ['Build', 'done', 30],
+      ['Ship', 'now', 60],
+      ['Rest', 'left', null]
+    ]
+  )
+})

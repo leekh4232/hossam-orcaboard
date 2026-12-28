@@ -182,9 +182,11 @@ test('이번 주에 끝낸 작업만 최근 순으로 보낸다', async () => {
   )
   assert.equal(new Date(weekStart(NOW)).getDay(), 1)
   assert.equal(new Date(weekStart(new Date(2026, 11, 20, 9).getTime())).getDate(), 14) // 일요일
+  assert.equal(new Date(weekStart(new Date(2026, 11, 20, 9).getTime(), 'sun')).getDate(), 20)
+  assert.equal(new Date(weekStart(new Date(2026, 11, 19, 9).getTime(), 'sun')).getDate(), 13)
 })
 
-test('윈도우가 꺼져 있거나 읽다가 끊겨도 나머지는 보인다', async () => {
+test('windows가 꺼져 있거나 읽다가 끊겨도 나머지는 보인다', async () => {
   const off = fakeOrca({
     roster: { bots: [local], unreachable: [{ name: 'windows' }] },
     open: [item(1, 'in_progress')]
@@ -198,7 +200,7 @@ test('윈도우가 꺼져 있거나 읽다가 끊겨도 나머지는 보인다',
   })
   for (const { run } of [off, dropped]) {
     const board = await createBoardReader(run)(NOW)
-    assert.deepEqual(board.offline, [{ name: '윈도우', doneReadAt: null }])
+    assert.deepEqual(board.offline, [{ name: 'windows', doneReadAt: null }])
     assert.equal(board.open.length, 1)
   }
 })
@@ -333,6 +335,7 @@ test('설명에 적은 프로젝트를 먼저 쓴다', async () => {
     'hossam-blog'
   ])
   assert.deepEqual(writtenProjects('프로젝트:\n다음 줄'), [])
+  assert.deepEqual(writtenProjects('Project: my-app'), ['my-app'])
   assert.deepEqual(writtenProjects('이 프로젝트: 는 아님'), [])
   const { run } = fakeOrca({
     open: [item(1, 'in_progress', { description: '프로젝트: 블로그', links: [worker('c1')] })],
@@ -346,6 +349,7 @@ test('설명의 선행 줄을 번호로 읽는다', () => {
   assert.deepEqual(writtenAfter('배경\n프로젝트: a\n- 선행 :  42 ,#49, `7`\n## 단계'), [42, 49, 7])
   assert.deepEqual(writtenAfter('선행: 42, 42, 없음, 4a'), [42])
   assert.deepEqual(writtenAfter('선행:\n49'), [])
+  assert.deepEqual(writtenAfter('After: #42, 7'), [42, 7])
   assert.deepEqual(writtenAfter('이 일의 선행: 49'), [])
   assert.deepEqual(writtenAfter(null), [])
 })
@@ -417,21 +421,21 @@ test('다른 컴퓨터의 봇에는 컴퓨터 이름을 붙인다', async () => 
       events: []
     })
   })
-  assert.equal((await createBoardReader(run)(NOW)).open[0].labels.bot, '비서(윈도우)')
+  assert.equal((await createBoardReader(run)(NOW)).open[0].labels.bot, '비서(windows)')
 })
 
 test('봇 이름과 컴퓨터 이름이 같으면 한 번만 쓴다', async () => {
   const { run } = fakeOrca({
     roster: { bots: [remote], unreachable: [] },
     remote: () => ({
-      items: [item(1, 'in_progress', { assignee: { kind: 'bot', name: '윈도우' } })],
+      items: [item(1, 'in_progress', { assignee: { kind: 'bot', name: 'windows' } })],
       events: []
     })
   })
-  assert.equal((await createBoardReader(run)(NOW)).open[0].labels.bot, '윈도우')
+  assert.equal((await createBoardReader(run)(NOW)).open[0].labels.bot, 'windows')
 })
 
-/** 끝낸 작업 하나와 남은 작업 하나가 있는 윈도우. state.off로 끊는 방법을 고른다 */
+/** 끝낸 작업 하나와 남은 작업 하나가 있는 windows. state.off로 끊는 방법을 고른다 */
 function windows() {
   const state = { off: '' as '' | 'unreachable' | 'dropped' }
   const answer = (args: string[]) => {
@@ -465,7 +469,7 @@ test('꺼진 컴퓨터의 끝낸 작업은 마지막으로 읽은 것을 보이�
       const board = await read(now)
       assert.deepEqual(board.done, before.done)
       assert.deepEqual(board.open, [])
-      assert.deepEqual(board.offline, [{ name: '윈도우', doneReadAt: NOW }]) // 실패한 때로 바뀌지 않음
+      assert.deepEqual(board.offline, [{ name: 'windows', doneReadAt: NOW }]) // 실패한 때로 바뀌지 않음
     }
     // 주가 바뀌면 지난주에 끝낸 작업은 빠진다
     assert.deepEqual((await read(NOW + 7 * DAY)).done, [])
@@ -529,12 +533,12 @@ test('답을 기다리는 일마다 어디에서 답할지 알린다', async () 
     u3: { kind: 'none' },
     u4: null,
     // 0.9.2: 다른 컴퓨터 봇의 답 대기 항목은 이 컴퓨터의 Orca에 연다. 주소에 넣을 수 없는 값이면 그 컴퓨터에서 본다
-    u5: { kind: 'remote', name: '윈도우' },
-    u6: { kind: 'computer', name: '윈도우' },
+    u5: { kind: 'remote', name: 'windows' },
+    u6: { kind: 'computer', name: 'windows' },
     u7: null
   })
   // 대화는 여전히 그 컴퓨터에서 본다
-  assert.deepEqual(open.find(({ id }) => id === 'u5')?.chatAt, { kind: 'computer', name: '윈도우' })
+  assert.deepEqual(open.find(({ id }) => id === 'u5')?.chatAt, { kind: 'computer', name: 'windows' })
   assert.deepEqual([...askable], [['u5', { botId: BOT, number: 5 }]])
 })
 
@@ -565,7 +569,7 @@ test('주소 열기는 셸 없이 운영체제의 열기 명령에 주소를 인
   const [file, args] = openCommand(url, 'win32')
   assert.match(file, /System32\\rundll32\.exe$/)
   assert.deepEqual(args, ['url.dll,FileProtocolHandler', url])
-  assert.throws(() => openCommand(url, 'linux'))
+  assert.deepEqual(openCommand(url, 'linux'), ['xdg-open', [url]])
 })
 
 test('마지막으로 읽은 이 컴퓨터의 작업만 맡은 봇의 대화를 연다', async () => {
@@ -658,8 +662,8 @@ test('항목이 아닌 답 대기도 봇의 대화면 id로 찾아 보인다', a
     {
       id: 'chat:w1',
       title: '설치',
-      labels: { bot: '비서(윈도우)', botId: 'b2', projects: [] },
-      answerAt: { kind: 'computer', name: '윈도우' }
+      labels: { bot: '비서(windows)', botId: 'b2', projects: [] },
+      answerAt: { kind: 'computer', name: 'windows' }
     }
   ])
   assert.deepEqual(board.chatsUnread, [])
@@ -683,7 +687,7 @@ test('대기 대화를 읽지 못해도 나머지는 보이고, 읽지 못한 �
   assert.deepEqual(here.offline, [])
 
   const away = await cards({ 'bot chats --bot b2 --environment windows': fail }).read(NOW)
-  assert.deepEqual(away.chatsUnread, ['윈도우'])
+  assert.deepEqual(away.chatsUnread, ['windows'])
   assert.deepEqual([away.waitingChats.length, away.offline.length], [2, 0])
 
   // 목록이 잘렸으면 빠진 대화가 있을 수 있다
@@ -729,9 +733,9 @@ test('항목 없이 일하는 봇의 대화는 대화 작업으로 넣고, 마�
     {
       id: 'chat:w1',
       title: '설치',
-      labels: { bot: '비서(윈도우)', botId: 'b2', projects: [] },
-      answerAt: { kind: 'computer', name: '윈도우' },
-      ai: { computer: '윈도우', runners: [{ agent: 'claude', model: null, effort: null, configured: false }], unread: false }
+      labels: { bot: '비서(windows)', botId: 'b2', projects: [] },
+      answerAt: { kind: 'computer', name: 'windows' },
+      ai: { computer: 'windows', runners: [{ agent: 'claude', model: null, effort: null, configured: false }], unread: false }
     }
   ])
   assert.deepEqual(board.waitingChats.map(({ id }) => id), ['chat:c1'])
@@ -743,7 +747,7 @@ test('항목 없이 일하는 봇의 대화는 대화 작업으로 넣고, 마�
   assert.ok(calls.includes('bot chats open c3 --bot b1 --focus'))
   // 0.9.12 일하는 대화 작업만 종료 단추(chatWork)를 받는다. 답을 기다리는 대화는 받지 않는다
   assert.deepEqual(replying.get('chat:c3'), { number: null, botId: 'b1', chatId: 'c3', computer: null, on: null, chatWork: true })
-  assert.deepEqual(replying.get('chat:w1'), { number: null, botId: 'b2', chatId: 'w1', computer: '윈도우', on: 'windows', chatWork: true })
+  assert.deepEqual(replying.get('chat:w1'), { number: null, botId: 'b2', chatId: 'w1', computer: 'windows', on: 'windows', chatWork: true })
   assert.equal(replying.get('chat:c1')?.chatWork, undefined)
 })
 
@@ -801,7 +805,7 @@ test('남은 항목마다 맡은 봇의 대화를 알리고, 이 컴퓨터의 �
     u1: { kind: 'item' },
     u2: { kind: 'none' },
     u4: { kind: 'item' },
-    u5: { kind: 'computer', name: '윈도우' }
+    u5: { kind: 'computer', name: 'windows' }
   })
   // 항목을 만든 대화를 모르면 null로 두고, 열 때 그 봇의 홈 대화를 찾는다.
   assert.deepEqual([...talking], [
@@ -1168,8 +1172,8 @@ test('봇이 차례를 마쳐도 항목 없는 워커는 워커마다 보이고,
   assert.deepEqual([lost.labels.bot, lost.answerAt.kind, !!lost.replyBlocked], ['봇 모름', 'none', true])
   assert.deepEqual([...talking.keys()].filter((id) => id.startsWith('worker:')), ['worker:k1', 'worker:k2'])
   assert.deepEqual([...replying.keys()].filter((id) => id.startsWith('worker:')), ['worker:k1', 'worker:k2', 'worker:far'])
-  assert.deepEqual([far.labels.bot, far.answerAt], ['비서(윈도우)', { kind: 'computer', name: '윈도우' }])
-  assert.deepEqual(replying.get('worker:far'), { number: null, botId: 'b2', chatId: 'w1', computer: '윈도우', on: 'windows', chatWork: true, worker: { id: 'far', title: '일 far' } })
+  assert.deepEqual([far.labels.bot, far.answerAt], ['비서(windows)', { kind: 'computer', name: 'windows' }])
+  assert.deepEqual(replying.get('worker:far'), { number: null, botId: 'b2', chatId: 'w1', computer: 'windows', on: 'windows', chatWork: true, worker: { id: 'far', title: '일 far' } })
 })
 
 test('워커 카드가 있는 대화는 일하는 중이어도 대화 작업으로 한 번 더 넣지 않고 워커 카드에 적는다(0.9.52)', async () => {

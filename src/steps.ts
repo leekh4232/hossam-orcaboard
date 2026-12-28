@@ -1,4 +1,4 @@
-// 항목 설명의 「단계」 목록과 이벤트 기록에서 진행률과 예상 종료를 계산한다.
+// 항목 설명의 「단계」(영어로는 Steps) 목록과 이벤트 기록에서 진행률과 예상 종료를 계산한다.
 import type { Eta, StepState } from './protocol'
 
 /** key는 같은 이름의 단계가 둘 이상일 때도 서로 다르다 */
@@ -24,7 +24,7 @@ export function firstLine(text: string): string {
 }
 
 function parseMinutes(text: string): number | null {
-  const found = /^(?:약\s*)?(?:(\d+(?:\.\d+)?)\s*시간)?\s*(?:(\d+)\s*분)?$/.exec(text.trim())
+  const found = /^(?:약\s*|about\s+|~\s*)?(?:(\d+(?:\.\d+)?)\s*(?:시간|hours?|hrs?|h))?\s*(?:(\d+)\s*(?:분|minutes?|mins?|m))?$/i.exec(text.trim())
   if (!found || (!found[1] && !found[2])) return null
   return Number(found[1] ?? 0) * 60 + Number(found[2] ?? 0)
 }
@@ -34,7 +34,7 @@ export function parseSteps(description: string | null): Step[] {
   let inside = false
   for (const line of (description ?? '').split(/\r?\n/)) {
     if (/^#{1,6}\s/.test(line)) {
-      inside = /^##\s+단계\s*$/.test(line)
+      inside = /^##\s+(?:단계|steps)\s*$/i.test(line)
       continue
     }
     const item = inside && /^\s*[-*]\s+\[([ xX])\]\s+(.+?)\s*$/.exec(line)
@@ -46,7 +46,7 @@ export function parseSteps(description: string | null): Step[] {
     if (note) {
       const parts = note[2].split(',').map((part) => part.trim())
       estimate = parts.map(parseMinutes).find((minutes) => minutes !== null) ?? null
-      now = parts.includes('진행 중')
+      now = parts.some((part) => /^(?:진행 중|in progress)$/i.test(part))
       // 「(윈도우)」처럼 이름에 딸린 괄호는 남긴다.
       if (estimate !== null || now) name = note[1]
     }

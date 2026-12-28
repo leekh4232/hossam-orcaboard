@@ -101,3 +101,15 @@ test('아주 긴 줄도 오래 걸리지 않음', () => {
   for (const piece of ['token ', 'a.b(', '비밀번호 (', '--key ', 'https://a:', 'secret="', "'\"", 'aA1-']) cleanCommand(cleanText(piece.repeat(20_000)).text.slice(0, 20_000))
   assert.ok(Date.now() - at < 5_000, `${Date.now() - at}ms`)
 })
+
+test('0.9.55 이름을 모르는 언어로 적어도 열쇠처럼 보이는 긴 값은 빼고, 해시와 경로는 둠', () => {
+  for (const line of ['パスワード: Zq8vN2mK4xW7Hj5tR9pL3cY6', 'mot de passe Zq8vN2mK4xW7Hj5tR9pL3cY6', 'Schlüssel = "aB3dE6gH9jK2mN5pQ8sT"']) assert.ok(isRemoved(line), line)
+  for (const line of [
+    'commit 3f2a9c1d4e5b6a7f8091a2b3c4d5e6f708192a3b',
+    'integrity sha512-Zq8vN2mK4xW7Hj5tR9pL3cY6aB3dE6gH9jK2',
+    'https://example.com/a/Zq8vN2mK4xW7Hj5tR9pL3cY6',
+    'id 11111111-2222-3333-4444-555555555555',
+    'const readRemoteUsageFromLines = parseUsageLine',
+    'src/office/Zq8vN2mK4xW7Hj5tR9pL3cY6/index.ts'
+  ]) assert.ok(!isRemoved(line), line)
+})

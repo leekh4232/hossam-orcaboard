@@ -20,7 +20,7 @@ import type { Run } from './cli'
 import type { BotRecords, RawBot } from './org'
 import { cleanTool, promptLabel, type RawFullAutomation, type RawPlugin } from './office'
 import { pathKey, type RawRepo } from './projects'
-import type { DiffLine, RestoreItem, RestoreStep, SettingValue } from './protocol'
+import type { DiffLine, FolderPair, RestoreItem, RestoreStep, SettingValue } from './protocol'
 import { cleanJson, cleanText, HIDDEN_LINE, isSameButRemoved, keepSecrets, mayBeRemoved } from './secrets'
 import { compactDiff, diffLines } from './soul'
 import { renameSelf, type BotChoice } from './pairing'
@@ -164,7 +164,7 @@ async function planBot(bundle: ReadBundle, pick: BotChoice, local: LocalState, f
           status: 'manual',
           before: '이 컴퓨터에 없음',
           after: `「${name}」(${bot.agent})`,
-          note: `플러그인은 봇을 만들 수 없습니다(Orca에서 주인이 「Create bot」을 눌러야 만들어짐). Orca에서 「${name}」 봇을 ${bot.agent}로 만든 뒤 이 백업을 다시 열어 「${source}」을 덮어쓰기로, 대상을 「${name}」으로 고르면 설정·SOUL.md·기억·스킬이 이어집니다.`
+          note: `플러그인은 봇을 만들 수 없습니다(Orca에서 사용자가 「Create bot」을 눌러야 만들어짐). Orca에서 「${name}」 봇을 ${bot.agent}로 만든 뒤 이 백업을 다시 열어 「${source}」을 덮어쓰기로, 대상을 「${name}」으로 고르면 설정·SOUL.md·기억·스킬이 이어집니다.`
         }),
         action: null
       }
@@ -497,7 +497,7 @@ function planAutomations(bundle: ReadBundle, local: LocalState, mapped: BotMap):
     if (spec.eventOnly || !spec.rrule) return manual('이벤트로 도는 자동화는 커넥터 연결이 먼저라 Orca에서 직접 만드세요.')
     const runsIn = spec.runsIn && spec.runsIn.startsWith('chat:') ? 'chat' : (spec.runsIn ?? 'new')
     const agent = runsIn === 'new' && spec.agent && spec.agent !== bot.agent ? spec.agent : null
-    const notes = ['두 컴퓨터에서 같은 일이 두 번 돌지 않게 꺼진 상태로 만듭니다. 켤지는 주인이 정합니다.']
+    const notes = ['두 컴퓨터에서 같은 일이 두 번 돌지 않게 꺼진 상태로 만듭니다. 켤지는 사용자가 정합니다.']
     const others = [...new Set(local.automations.filter((a) => a.name === spec.name).map((a) => botOf(a) ?? '프로젝트'))]
     if (others.length > 0) notes.push(`이름이 같은 자동화가 이미 있습니다(담당: ${others.join(', ')}). 담당을 옮긴 것이면 고르지 마세요.`)
     if (runsIn !== spec.runsIn) notes.push('특정 채팅에서 돌던 자동화라 봇의 채팅(chat)에서 돌게 만듭니다.')
@@ -508,7 +508,28 @@ function planAutomations(bundle: ReadBundle, local: LocalState, mapped: BotMap):
   })
 }
 
-async function planProjects(bundle: ReadBundle, local: LocalState, fs: Fs): Promise<Planned[]> {
+const slashes = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '')
+
+/** 백업에서 홈 폴더 밖에 있던 프로젝트들의 바로 위 폴더(적힌 순서, 겹치지 않게) */
+export function outsideFolders(projects: { home: string | null; path: string | null }[]): string[] {
+  return [...new Set(projects.flatMap(({ home, path }) => (home || !path ? [] : [path.replace(/[\\/]+$/, '').replace(/(?<=[\\/])[^\\/]*$/, '')])))]
+}
+
+/** 짝지은 폴더로 옮겨 본 경로. 맞는 짝이 없으면 null. 백업한 컴퓨터가 Windows일 수 있어 대소문자와 빗금은 가리지 않는다 */
+export function movedPath(path: string, folders: FolderPair[], platform: string): string | null {
+  const from = slashes(path)
+  // 겹치는 짝이면 더 안쪽 폴더의 것
+  const pair = folders
+    .filter((one) => one.from && one.to && `${from}/`.toLowerCase().startsWith(`${slashes(one.from)}/`.toLowerCase()))
+    .sort((a, b) => slashes(b.from).length - slashes(a.from).length)[0]
+  if (!pair) return null
+  const rest = from.slice(slashes(pair.from).length).split('/').filter(Boolean)
+  if (rest.includes('..')) return null
+  const mark = platform === 'win32' ? '\\' : '/'
+  return [pair.to.replace(/[\\/]+$/, ''), ...rest].join(mark)
+}
+
+async function planProjects(bundle: ReadBundle, local: LocalState, fs: Fs, folders: FolderPair[]): Promise<Planned[]> {
   const out: Planned[] = []
   for (const p of bundle.office.projects) {
     const key = `project:${p.home ?? p.path}`
@@ -516,13 +537,10 @@ async function planProjects(bundle: ReadBundle, local: LocalState, fs: Fs): Prom
       item: item({ key, group: '프로젝트', name: p.name, what: p.home ?? p.path ?? p.name, status: 'manual' as const, before: '등록 안 됨', after, note }),
       action: null
     })
-    if (!p.home) {
-      out.push(manual('홈 폴더 밖 경로라 컴퓨터마다 달라 맞추지 않습니다.'))
-      continue
-    }
-    const path = fromHomePath(p.home, local.home, local.platform)
+    const what = p.home ?? p.path ?? p.name
+    const path = p.home ? fromHomePath(p.home, local.home, local.platform) : movedPath(p.path ?? '', folders, local.platform)
     if (!path) {
-      out.push(manual('경로를 이 컴퓨터 경로로 바꾸지 못했습니다.'))
+      out.push(manual(p.home ? '경로를 이 컴퓨터 경로로 바꾸지 못했습니다.' : '홈 폴더 밖 경로라 컴퓨터마다 다릅니다. 위 「홈 폴더 밖 프로젝트」에서 이 컴퓨터의 폴더를 적으면 등록할 수 있습니다.'))
       continue
     }
     const at = pathKey(path, local.home)
@@ -534,7 +552,7 @@ async function planProjects(bundle: ReadBundle, local: LocalState, fs: Fs): Prom
           key,
           group: '프로젝트',
           name: p.name,
-          what: p.home,
+          what,
           status: hidden === p.hidden ? 'same' : 'changed',
           before: `등록됨 · ${hidden ? '숨김' : '보임'}`,
           after: `등록됨 · ${p.hidden ? '숨김' : '보임'}`
@@ -559,13 +577,13 @@ async function planProjects(bundle: ReadBundle, local: LocalState, fs: Fs): Prom
         key,
         group: '프로젝트',
         name: p.name,
-        what: p.home,
+        what,
         status: 'new',
         before: '등록 안 됨',
         after: `등록(${p.kind === 'git' ? 'git' : '폴더'})${p.hidden ? ' · 숨김' : ''}`,
         note: '같은 종류로 등록합니다. 이미 있는 기록이면 그대로 씁니다.'
       }),
-      action: { type: 'register', path, home: p.home, name: p.name, kind: p.kind, hidden: p.hidden }
+      action: { type: 'register', path, home: p.home ?? path, name: p.name, kind: p.kind, hidden: p.hidden }
     })
   }
   return out
@@ -655,7 +673,7 @@ export function botMap(choices: BotChoice[]): BotMap {
  * 백업과 이 컴퓨터를 비교한 항목 목록. 읽기만 함.
  * 0.9.0: 봇은 이름으로 짝짓지 않고 주인이 고른 choices(이어쓰기·덮어쓰기·새 봇·복구 안 함)를 따름
  */
-export async function planRestore(bundle: ReadBundle, local: LocalState, fs: Fs, choices: BotChoice[]): Promise<Planned[]> {
+export async function planRestore(bundle: ReadBundle, local: LocalState, fs: Fs, choices: BotChoice[], folders: FolderPair[] = []): Promise<Planned[]> {
   const mapped = botMap(choices)
   const out: Planned[] = [...planSettings(bundle.office.settings, local)]
   for (const bot of bundle.office.bots) {
@@ -663,7 +681,7 @@ export async function planRestore(bundle: ReadBundle, local: LocalState, fs: Fs,
     out.push(...(await planBot(bundle, c, local, fs)))
   }
   out.push(...planAutomations(bundle, local, mapped))
-  out.push(...(await planProjects(bundle, local, fs)))
+  out.push(...(await planProjects(bundle, local, fs, folders)))
   out.push(...planLists(bundle, local, mapped))
   out.push(...(await planGuides(bundle, local, fs)))
   // 비교 화면에는 비밀값 줄을 가려서 보임(쓰는 내용은 그대로)
