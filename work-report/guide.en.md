@@ -19,7 +19,8 @@ You don't need to install Python or Node. Wherever this document says `report`, 
    - “Work to check for being really done”: Orca also reports chats and workers as done when they answered that they are blocked or stopped with a question. If the last answer says it is blocked, change `status` to `Blocked`. If it is waiting for an answer or a decision, change it to `Waiting for an answer`. Leave it if that is already resolved.
    - Work that is `Blocked` or `Waiting for an answer`: write the reason in one line in `note`. The report isn't made while it is empty.
    - Fix the name (`name`), repository (`repo`) and owner (`owner`) if they are wrong. The repository of chat work is unknown, so it appears as “No project”.
-   - Remove work outside the scope of the request from `jobs`. Also remove chats that aren't work, such as greetings or confirmations.
+   - Remove work outside the scope of the request (such as work of bots that weren't asked about) from `jobs`. Also remove chats that aren't work, such as greetings or confirmations.
+   - Don't remove finished work from `jobs` just because it doesn't appear in the tables. While `showDone` is off, the tool leaves it out of the tables by itself and only counts it as “Done today”. Removing it lowers that number, even to 0.
    - The tool leaves out the chat that is making this report. If that chat was doing other work, add an entry to `jobs` with `name`, `owner`, `repo`, `status` and `note`.
 3. Risks and decisions: in `risks`, add one line for each piece of work that is blocked or may be late, as “project · work: reason”. In `decisions`, add one line for each thing waiting for the user's decision, as “project · work: what to decide”.
 4. Making and showing: run `report build <temporary folder>/data.json` with `--open` or `--chat`, as explained in “Showing the report”. Delete `data.json` afterwards.
@@ -38,9 +39,13 @@ If the collected data isn't enough, read the worker list (`orca bot work list`),
 The tool draws them in this order. `template.html` sets the look.
 
 1. A header with the time of the data, and four number tiles: running work, blocked work, work waiting for a decision (the number of lines in `decisions`) and work done today (since midnight on the computer that makes the report, counted even if it isn't in the tables)
-2. A table for each repository: work, owner, status, elapsed time and reason. Work without a repository goes last under “No project”
-3. Risks and open decisions
-4. AI usage: used share of each limit for the accounts registered in Orca on the computer that makes the report. “Not available” if it can't be read
+2. Work by bot: a bar for each bot with its blocked, waiting, running and done today counts. Only bots with work appear. “Waiting for an answer” counts work, so it can differ from the number of decisions
+3. Time in the current status: a bar from `since` to the time of the data for each piece of work in the tables. `since` is when the current status began, not when the work started. For finished work it is when the work ended. The axis is compressed to the right, so bar lengths don't show how many times longer something took. Work with an unknown time has no bar and says “time needs checking”
+4. A table for each repository: work, owner, status, elapsed time and reason. Work without a repository goes last under “No project”
+5. Risks and open decisions
+6. AI usage: a bar with the used share of each limit for the accounts registered in Orca on the computer that makes the report. Accounts are called “current account”, “other account 1” and so on, never by email address. “Not available” without a bar if it can't be read
+
+The numbers in the tiles, tables and bars are all counted from `jobs`. Don't edit numbers or bars in the finished HTML. If something is wrong, fix `data.json` and make the report again.
 
 ## Showing the report
 

@@ -7,7 +7,8 @@
 <title>업무 보고 · 2026-01-05 14:20 기준</title>
 <!--
   업무 보고 대시보드의 틀. report.mjs가 <head>의 모양만 가져다 쓰고 본문은 새로 그린다. 본문은 예시이며, 도구를 돌릴 수 없을 때 이 모양대로 손으로 채운다.
-  상태 클래스 g(돌고 있음·끝남)·y(답 기다림·주의)·r(막힘·위험)·w(집계 불가·갱신 대기)는 줄·타일의 맨 바깥 요소에 한 번만 붙인다. 안쪽 낱말(.st)이 그 색을 물려받는다.
+  상태 클래스 g(돌고 있음, 끝남은 빗금 d를 더해 g d)·y(답 기다림·주의)·r(막힘·위험)·w(집계 불가·갱신 대기)는 줄·타일의 맨 바깥 요소에 한 번만 붙인다. 안쪽 낱말(.st)과 막대(.bar)가 그 색을 물려받는다. 봇별 막대만 조각마다 붙인다.
+  막대의 값은 옆에 글로도 적고, 값을 모르면 막대(.plot)를 넣지 않는다. 시간 막대는 눈금 사이의 폭이 모두 같은 줄인 축이고, 눈금 칸의 수를 --bands에 적는다.
 -->
 <style>
 /* 화면 색은 역할 이름으로만 쓴다. 밝은·어두운 값은 여기서만 바꾼다(light-dark). */
@@ -19,6 +20,7 @@
   --ink: light-dark(#191919, #efefef);
   --ink-2: light-dark(#666666, #9c9c9c);
   --grid: light-dark(#e7e7e7, #303030);
+  --axis: light-dark(#c2c2c2, #474747);
   --edge: light-dark(rgba(11, 11, 11, .10), rgba(255, 255, 255, .10));
   /* 상태 색. 두 화면에서 같은 값을 쓴다. */
   --st-green: #0aac23;
@@ -67,6 +69,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; max-widt
 .card { margin: 0; padding: 1em 1.25em; background: var(--surface); border: 1px solid var(--edge); }
 .card h2 { margin: 0 0 .75em; font-size: 1em; }
 .tile .label { color: var(--ink-2); font-size: .9em; }
+.tile .st { white-space: normal; }
 .tile .value { font-size: 1.75em; font-weight: 600; line-height: 1.25; }
 
 /* 상태 색. 색은 늘 낱말과 함께 보인다. */
@@ -74,6 +77,9 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; max-widt
 .y { --c: var(--st-yellow); }
 .r { --c: var(--st-red); }
 .w { --c: var(--st-gray); }
+/* 그림에 칠하는 것. 끝남은 같은 초록의 빗금이라 색 없이도 돌고 있음과 갈린다. */
+.g, .y, .r, .w { --fill: var(--c); --c-soft: color-mix(in srgb, var(--c) 22%, transparent); }
+.d { --fill: repeating-linear-gradient(135deg, var(--c) 0 2px, color-mix(in srgb, var(--c) 30%, var(--surface)) 2px 5px); }
 .st { white-space: nowrap; }
 .st::before {
   content: "";
@@ -81,7 +87,33 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; max-widt
   width: .7em;
   height: .7em;
   margin-right: .3em;
-  background: var(--c);
+  background: var(--fill);
+}
+
+/* 막대 그래프. 좁은 화면과 인쇄에서는 이름·막대·값을 쌓고, 넓은 화면에서는 세 칸으로 놓는다. */
+.card h3 { margin: 1em 0 .25em; font-size: .9em; color: var(--ink-2); }
+.rows { padding: 0; list-style: none; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr); gap: .2em 1em; align-items: center; margin: .7em 0; font-variant-numeric: tabular-nums; }
+.who, .val { word-break: keep-all; overflow-wrap: anywhere; }
+.sub { color: var(--ink-2); font-size: .9em; }
+.bots .val { display: flex; flex-wrap: wrap; gap: 0 .9em; }
+.plot { display: block; height: 12px; }
+.meter { background: var(--c-soft); }
+.scale { border-right: 1px solid var(--axis); background: repeating-linear-gradient(to right, var(--axis) 0 1px, transparent 1px calc(100% / var(--bands))); }
+.bar { display: flex; gap: 2px; height: 100%; }
+/* 1분이 안 된 일도 자리가 보이게 한다. */
+.scale .bar { min-width: 2px; }
+.bar i { flex: 1 1 0; background: var(--fill); }
+.ticks { position: relative; height: 1.4em; color: var(--ink-2); font-size: .8em; }
+.ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.ticks span:first-child { transform: none; }
+.ticks span:last-child { transform: translateX(-100%); }
+@media screen and (min-width: 50em) {
+  .row { grid-template-columns: minmax(0, 14em) minmax(0, 1fr) minmax(0, var(--val, 15em)); }
+  .bots { --val: 22em; }
+  .who { grid-area: 1 / 1; }
+  .plot { grid-area: 1 / 2; }
+  .val { grid-area: 1 / 3; }
 }
 
 /* 저장소 섹션 제목 줄: 이름은 크게 쓰고 담당은 옆에 작게 둔다. */
@@ -100,6 +132,22 @@ li { margin: .35em 0; }
 
 .foot { padding-bottom: 2em; color: var(--ink-2); font-size: .85em; }
 
+/* 휴대폰과 인쇄 */
+@media print, (max-width: 40em) {
+  /* 업무 표는 줄마다 한 덩이로 세워 좁은 열이 깨지지 않게 하고, 칸 이름을 글로 붙인다. */
+  table, tbody, tr, td { display: block; }
+  thead { display: none; }
+  tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 .75em; padding: .4em 0; border-bottom: 1px solid var(--grid); }
+  td { padding: .1em 0; border: 0; }
+  td:nth-child(1), td:nth-child(5) { grid-column: 1 / -1; }
+  td:empty { display: none; }
+  td .st { white-space: normal; }
+  td:nth-child(1) { font-weight: 600; }
+  td:nth-child(2)::before { content: "담당 "; color: var(--ink-2); }
+  td:nth-child(4)::before { content: "지난 시간 "; color: var(--ink-2); }
+  td:nth-child(5)::before { content: "까닭 "; color: var(--ink-2); }
+}
+
 /* 인쇄할 때에만 쓰인다. 화면 표시는 바뀌지 않는다.
    휴대폰 화면 비율에 가까운 세로 용지에 12pt 글자로 한 단씩 쌓아, 폭에 맞춰 보면 확대 없이 읽힌다. */
 @media print {
@@ -111,20 +159,10 @@ li { margin: .35em 0; }
   .grid { grid-template-columns: minmax(0, 1fr); gap: 3mm; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .card { padding: 3mm; }
-  /* 업무 표는 줄마다 한 덩이로 세워 좁은 열이 깨지지 않게 하고, 칸 이름을 글로 붙인다. */
-  table, tbody, tr, td { display: block; }
-  thead { display: none; }
-  tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 .75em; padding: .4em 0; border-bottom: 1px solid var(--grid); }
-  td { padding: .1em 0; border: 0; }
-  td:nth-child(1), td:nth-child(5) { grid-column: 1 / -1; }
-  td:nth-child(1) { font-weight: 600; }
-  td:nth-child(2)::before { content: "담당 "; color: var(--ink-2); }
-  td:nth-child(4)::before { content: "지난 시간 "; color: var(--ink-2); }
-  td:nth-child(5)::before { content: "까닭 "; color: var(--ink-2); }
   .foot { padding-bottom: 0; }
   /* 줄과 타일은 쪽 사이에서 자르지 않고, 제목만 쪽 끝에 남지 않게 다음 내용과 붙인다. */
   .tile, tr, li { break-inside: avoid; }
-  h2, .ph { break-after: avoid; }
+  h2, h3, .ph { break-after: avoid; }
 }
 </style>
 </head>
@@ -135,7 +173,25 @@ li { margin: .35em 0; }
   <div class="card tile g"><div class="label">돌고 있는 일</div><div class="value">1</div><span class="st">정상</span></div>
   <div class="card tile r"><div class="label">막힌 일</div><div class="value">1</div><span class="st">막힘</span></div>
   <div class="card tile y"><div class="label">결정 대기</div><div class="value">1</div><span class="st">답 기다림</span></div>
-  <div class="card tile g"><div class="label">오늘 끝난 일</div><div class="value">2</div><span class="st">완료</span></div>
+  <div class="card tile g d"><div class="label">오늘 끝난 일</div><div class="value">2</div><span class="st">완료</span></div>
+</section>
+<section class="card bots">
+  <h2>봇별 일의 수</h2>
+  <ul class="rows" role="list">
+    <li class="row"><span class="who"><b>개발 봇</b> <span class="sub">모두 3건</span></span><span class="plot counts"><span class="bar" aria-hidden="true" style="width: 100%"><i class="r" style="flex-grow: 1"></i><i class="g" style="flex-grow: 1"></i><i class="g d" style="flex-grow: 1"></i></span></span><span class="val"><span class="st r">막힘 <b>1</b></span> <span class="st y">답 기다림 <b>0</b></span> <span class="st g">돌고 있음 <b>1</b></span> <span class="st g d">오늘 끝남 <b>1</b></span></span></li>
+    <li class="row"><span class="who"><b>문서 봇</b> <span class="sub">모두 2건</span></span><span class="plot counts"><span class="bar" aria-hidden="true" style="width: 66.67%"><i class="y" style="flex-grow: 1"></i><i class="g d" style="flex-grow: 1"></i></span></span><span class="val"><span class="st r">막힘 <b>0</b></span> <span class="st y">답 기다림 <b>1</b></span> <span class="st g">돌고 있음 <b>0</b></span> <span class="st g d">오늘 끝남 <b>1</b></span></span></li>
+  </ul>
+  <p class="note">일이 있는 봇만 표시 · 답 기다림은 일의 수라서 결정의 수인 「결정 대기」와 다를 수 있음</p>
+</section>
+<section class="card times" style="--bands: 3">
+  <h2>지금 상태가 된 뒤 지난 시간</h2>
+  <div class="row" aria-hidden="true"><span class="plot ticks"><span style="left: 0%">0</span><span style="left: 33.33%">10분</span><span style="left: 66.67%">1시간</span><span style="left: 100%">6시간</span></span></div>
+  <ul class="rows" role="list">
+    <li class="row r"><span class="who"><b>로그인 시험</b> <span class="sub">개발 봇</span></span><span class="plot scale"><span class="bar" aria-hidden="true" style="width: 53.33%"><i></i></span></span><span class="val"><span class="st">막힘</span> 40분</span></li>
+    <li class="row y"><span class="who"><b>안내문 초안</b> <span class="sub">문서 봇</span></span><span class="plot scale"><span class="bar" aria-hidden="true" style="width: 74.44%"><i></i></span></span><span class="val"><span class="st">답 기다림</span> 2시간 10분</span></li>
+    <li class="row g"><span class="who"><b>검색 화면</b> <span class="sub">개발 봇</span></span><span class="plot scale"><span class="bar" aria-hidden="true" style="width: 67.22%"><i></i></span></span><span class="val"><span class="st">돌고 있음</span> 1시간 5분</span></li>
+  </ul>
+  <p class="note">막대: 지금 상태가 된 때부터 업무 기준 시각까지. 일을 시작한 때부터가 아님 · 줄인 축: 눈금 사이의 폭은 같지만 뒤로 갈수록 긴 시간이라, 막대 길이로 몇 배인지 견줄 수 없음</p>
 </section>
 <section class="card">
   <header class="ph"><h2>example-app</h2><p>담당 개발 봇</p></header>
@@ -160,7 +216,17 @@ li { margin: .35em 0; }
   <section class="card"><h2>위험</h2><ul><li class="y"><span class="st">주의</span> example-app · 로그인 시험: 권한 승인 전까지 진행 불가</li></ul></section>
   <section class="card"><h2>남은 결정</h2><ul><li class="y"><span class="st">답 기다림</span> 프로젝트 없음 · 안내문 초안: 받는 사람 범위</li></ul></section>
 </div>
-<section class="card"><h2>AI 사용량 <span class="est">14:23 기준</span></h2><ul><li class="w"><span class="st">집계 불가</span> 읽지 않음</li></ul></section>
+<section class="card limits">
+  <h2>AI 사용량 <span class="est">14:23 기준</span></h2>
+  <h3>Claude · 현재 계정</h3>
+  <ul class="rows" role="list">
+    <li class="row y"><span class="who"><b>주간</b></span><span class="plot meter"><span class="bar" aria-hidden="true" style="width: 60%"><i></i></span></span><span class="val"><span class="st">주의</span> 60% 사용</span></li>
+  </ul>
+  <h3>Codex · 현재 계정</h3>
+  <ul class="rows" role="list">
+    <li class="row w"><span class="who"><b>사용률</b></span><span class="val"><span class="st">집계 불가</span></span></li>
+  </ul>
+</section>
 <footer class="foot">자료: 업무 기준 시각에 한 번 읽은 Orca 봇 채팅과 워커 · 지난 시간: 지금 상태가 시작된 뒤 · 오늘 끝난 일: 0시 뒤</footer>
 </main>
 </body>
