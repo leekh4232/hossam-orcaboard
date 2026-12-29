@@ -98,7 +98,7 @@ From top to bottom:
 
 Work without an item appears too, as a **Chat task** when a bot works in a chat, or as a **Worker task** when a bot started a worker.
 
-Worker tasks sit under the card of the bot chat that started them, even when that chat is idle. The line between them shows how many workers there are and their states, such as **Needs checking**, and collapses the group. The chat card isn't added to the task count. Workers whose chat Orca doesn't report, or that weren't started from a bot's chat, stay on their own. Bots don't have to record anything for this.
+Worker tasks sit under the card of the bot chat that started them, even when that chat is idle (0.9.60). The line between them shows how many workers there are and their states, such as **Needs checking**, and collapses the group. The chat card isn't added to the task count. Workers whose chat Orca doesn't report, or that weren't started from a bot's chat, stay on their own. Bots don't have to record anything for this.
 
 ### Task Cards
 
