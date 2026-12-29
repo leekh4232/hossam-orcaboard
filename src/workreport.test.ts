@@ -192,7 +192,7 @@ test('업무 보고 요청 글: 봇의 컴퓨터에서 통하는 경로를 적�
   assert.ok(text.includes('%USERPROFILE%\\.orca\\hossam-orcaboard\\work-report\\guide.md'))
   // 이슈 #6 내장본이 없는 컴퓨터의 봇은 읽기만 하는 명령으로 모아 글로 알린다
   for (const part of ['내려받거나 다른 것으로 대신하지 말고', 'orca bot work list, orca worktree ps, orca bot chats', 'OrcaBoard를 설치하거나']) assert.ok(text.includes(part), part)
-  assert.ok(text.includes('--bot b1') && text.includes('브라우저 창으로 바로'))
+  assert.ok(text.includes('--bot b1') && text.includes('바로 --open으로 Orca 브라우저 탭에'))
   const far = workReportText({ ...ask, all: true, away: true })
   assert.ok(!far.includes('--bot b1') && far.includes('다른 컴퓨터일 때'))
   assert.ok(text.startsWith('[작업보드 · 사용자 직접 지시]'))

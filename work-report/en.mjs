@@ -1,7 +1,7 @@
 // 업무 보고 도구(report.mjs)의 영어 글. 열쇠는 report.mjs와 template.html에 적힌 한국어 원문이다
 export const EN = {
-  '업무 보고 자료를 모으고 보고서를 만드는 명령\n\n  report collect -o <data.json> [--bot <이름이나 id> ...] [--today] [--lang en]\n  report build <data.json> [--open] [--chat]\n  report show <보고서.html> [--open] [--chat]\n\n  collect  봇의 채팅과 워커에서 일을 모음. --bot은 그 봇의 일만, --today는 오늘 끝난 일도 표에 넣음\n  --lang   en이면 영어로 모음. build와 show는 모은 자료의 언어를 따름\n  build    data.json으로 보고서를 만들고 파일 위치를 출력함. 막힘·답 기다림인데 note가 비었으면 만들지 않음\n  show     만든 보고서를 다시 보임\n  --open   이 컴퓨터의 브라우저 창으로 띄움\n  --chat   이 Orca 대화 안에 보이게 두고, 답에 적을 줄을 출력함':
-    'Collects work data and makes a work report\n\n  report collect -o <data.json> [--bot <name or id> ...] [--today] [--lang en]\n  report build <data.json> [--open] [--chat]\n  report show <report.html> [--open] [--chat]\n\n  collect  collects work from bot chats and workers. --bot limits it to that bot, --today also lists work finished today\n  --lang   en collects in English. build and show follow the language of the collected data\n  build    makes the report from data.json and prints its location. Stops if note is empty for blocked or waiting work\n  show     shows a finished report again\n  --open   opens it in a browser window on this computer\n  --chat   shows it inside this Orca chat and prints the line to put in your answer',
+  '업무 보고 자료를 모으고 보고서를 만드는 명령\n\n  report collect -o <data.json> [--bot <이름이나 id> ...] [--today] [--lang en]\n  report build <data.json> [--open] [--chat]\n  report show <보고서.html> [--open] [--chat]\n\n  collect  봇의 채팅과 워커에서 일을 모음. --bot은 그 봇의 일만, --today는 오늘 끝난 일도 표에 넣음\n  --lang   en이면 영어로 모음. build와 show는 모은 자료의 언어를 따름\n  build    data.json으로 보고서를 만들고 파일 위치를 출력함. 막힘·답 기다림인데 note가 비었으면 만들지 않음\n  show     만든 보고서를 다시 보임\n  --open   지금 보는 작업 공간에 Orca 브라우저 탭으로 엶. 열지 못하면 이 컴퓨터의 시스템 브라우저로 띄움\n  --chat   이 Orca 대화 안에 보이게 두고, 답에 적을 줄을 출력함':
+    'Collects work data and makes a work report\n\n  report collect -o <data.json> [--bot <name or id> ...] [--today] [--lang en]\n  report build <data.json> [--open] [--chat]\n  report show <report.html> [--open] [--chat]\n\n  collect  collects work from bot chats and workers. --bot limits it to that bot, --today also lists work finished today\n  --lang   en collects in English. build and show follow the language of the collected data\n  build    makes the report from data.json and prints its location. Stops if note is empty for blocked or waiting work\n  show     shows a finished report again\n  --open   opens it in an Orca browser tab in the workspace the user is viewing, or in the system browser on this computer if the tab can\'t be opened\n  --chat   shows it inside this Orca chat and prints the line to put in your answer',
   '돌고 있음': 'Running',
   '막힘': 'Blocked',
   '답 기다림': 'Waiting for an answer',
@@ -101,6 +101,9 @@ export const EN = {
   '지난 시간 ': 'Elapsed: ',
   '까닭 ': 'Reason: ',
   '보고서: {0}': 'Report: {0}',
+  '보고 있는 작업 공간이 없음': 'no workspace is being viewed',
+  '지금 보는 작업 공간에 Orca 브라우저 탭으로 열었습니다.': 'Opened it in an Orca browser tab in the workspace the user is viewing.',
+  'Orca 탭을 열지 못해 시스템 브라우저로 띄웁니다: {0}': "Couldn't open an Orca tab, so opening it in the system browser: {0}",
   '브라우저 창을 띄우지 못했습니다. 보고서 파일은 그대로 있습니다.': "Couldn't open a browser window. The report file is still there.",
   '대화 안에 보일 수 없습니다(ORCA_CHAT_SCRATCH_DIR 없음). 보고서 파일은 그대로 있습니다.': "Can't show it inside the chat (no ORCA_CHAT_SCRATCH_DIR). The report file is still there.",
   '답에 이 줄을 코드 블록 밖에 그대로 한 줄로 적으면 대화 안에 보고서가 보입니다:': 'Put this line in your answer as it is, on one line and outside a code block, and the report appears in the chat:',

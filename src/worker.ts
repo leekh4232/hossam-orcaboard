@@ -286,6 +286,9 @@ export function activateAll(
     await runOrca(['plugin', 'open', await findPluginKey(runOrca), '--panel', 'board'])
   }
 
+  /** Orca 브라우저 탭에 연다. 열지 못하면 기본 브라우저 */
+  const openPageTab = (link: () => string) => openLocal(link, { runOrca, openUrl, openBoard, log: orca.log })
+
   // 0.9.6 「답했음」: 주인이 이 컴퓨터에서 내린 답 대기 카드를 표시해 보낸다. 패널·흐름 보기·조직 탭이 같은 자료를 읽는다
   const answered = createAnswered(orca.storage)
   // 0.9.11 종료를 요청했지만 아직 열린 카드. worker 메모리에만 둔다
@@ -358,7 +361,7 @@ export function activateAll(
     storage: orca.storage,
     about: async () => `${MANIFEST.name} ${MANIFEST.version} · ${await systemName()}`,
     computer: systemComputerName,
-    openUrl,
+    openUrl: (url) => openPageTab(() => url),
     copy: copyText,
     busy,
     changed: (state) => orca.panels.post('feedback', state)
@@ -376,7 +379,7 @@ export function activateAll(
 
   // 「도움말」. Orca 명령으로는 두지 않는다. 명령이 늘면 이미 설치한 사람의 업데이트가 승인 필요로 멈춘다(0.9.44)
   orca.panels.handle('help.open', async () => {
-    await openUrl(HELP_PAGE).catch(() => {
+    await openPageTab(() => HELP_PAGE).catch(() => {
       throw new Error(tr`브라우저를 열지 못했습니다. 이 주소를 직접 열어 주세요: ${HELP_PAGE}`)
     })
     return null
@@ -485,7 +488,7 @@ export function activateAll(
   async function openPage(...page: Parameters<Dashboard['link']>) {
     const server = await startDashboard({ root: ROOT, api, awake: () => orca.storage.get('view'), log: orca.log })
     void server.closed.then(() => orca.log('대시보드 탭이 닫혀 서버를 끔'))
-    await openLocal(() => server.link(...page), { runOrca, openUrl, openBoard, log: orca.log })
+    await openPageTab(() => server.link(...page))
     // 열기 명령은 화면을 띄우지 못해도 성공으로 끝난다. 화면이 서버에 붙은 것까지 본다(0.9.53)
     if (!(await server.joined(JOIN_MS))) {
       orca.log('대시보드 화면이 서버에 붙지 않음')

@@ -758,7 +758,7 @@ let reportPick = null
 function reportButton() {
   const button = el('button', 'open-button report', reporting ? tr`보내는 중` : tr`전체 업무 보고`)
   button.setAttribute('type', 'button')
-  button.title = tr`총괄 팀장 봇의 Home 채팅에 모든 봇의 업무 보고를 요청합니다. 총괄 팀장이 없거나 여럿이면 받을 봇을 고릅니다. 보고서는 봇이 만들어 브라우저로 띄우고, 다른 컴퓨터의 봇이면 그 채팅에 보입니다`
+  button.title = tr`총괄 팀장 봇의 Home 채팅에 모든 봇의 업무 보고를 요청합니다. 총괄 팀장이 없거나 여럿이면 받을 봇을 고릅니다. 보고서는 봇이 만들어 Orca 브라우저 탭으로 열고, 다른 컴퓨터의 봇이면 그 채팅에 보입니다`
   if (reporting) button.setAttribute('aria-disabled', 'true')
   button.dataset.task = REPORT
   button.dataset.action = REPORT

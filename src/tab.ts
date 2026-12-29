@@ -1,4 +1,4 @@
-// 플러그인 목록에서 실행 중인 자기 항목을 찾고(작업 현황을 다시 열 때와 자동 업데이트), 로컬 화면을 Orca 브라우저 탭에 연다.
+// 플러그인 목록에서 실행 중인 자기 항목을 찾고(작업 현황을 다시 열 때와 자동 업데이트), 화면과 웹 페이지를 Orca 브라우저 탭에 연다.
 import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { RunOrca } from './cli'
@@ -43,7 +43,7 @@ async function openTab(runOrca: RunOrca, url: string) {
 }
 
 /**
- * 0.9.59 로컬 화면을 Orca 브라우저 탭에 열고, 열지 못하면 시스템 기본 브라우저에 연다. 둘 다 못 열면 던진다.
+ * 0.9.59 로컬 화면을, 0.9.61부터 도움말과 GitHub 페이지도 Orca 브라우저 탭에 열고, 열지 못하면 시스템 기본 브라우저에 연다. 둘 다 못 열면 던진다.
  * 답이 늦은 명령이 뒤늦게 주소를 쓸 수 있으므로 기본 브라우저에는 새 한 번짜리 주소를 준다
  */
 export async function openLocal(link: () => string, { runOrca, openUrl, openBoard, log }: {

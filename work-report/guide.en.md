@@ -49,10 +49,10 @@ The numbers in the tiles, tables and bars are all counted from `jobs`. Don't edi
 
 ## Showing the report
 
-- If you are on the computer where the button was pressed, open a browser window with `--open`.
+- If you are on the computer where the button was pressed, open the report with `--open`. It opens in an Orca browser tab in the workspace the user is viewing. If the tab can't be opened, the tool prints why and uses the system browser. Don't open it in another browser yourself.
 - If you are on a different computer, use the way the user already set up for showing reports on that computer, if there is one. Otherwise use `--chat` and put the printed `::orca-visual{…}` line in your answer as it is. The user opens this chat in Orca on their own computer.
 - Never create a new remote connection, open a port, or upload the report to an outside service, a public address or a shared folder in order to show it.
-- If a window can't be opened, run `report show <report.html> --chat` with the printed file. If that fails too, tell the user why and where the report file is.
+- If neither a tab nor a window can be opened, run `report show <report.html> --chat` with the printed file. If that fails too, tell the user why and where the report file is.
 - In every case, also write a one-line summary (running, blocked, waiting for a decision, done today) and the reasons for blocked work in the chat.
 
 Reports are created under a new name each time in `orcaboard-work-report/` in the operating system's temporary folder, and disappear when the operating system cleans up temporary files. If the user wants to keep one, copy the same file they saw to the place they want. Don't make it again with newer numbers.

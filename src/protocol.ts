@@ -523,7 +523,7 @@ declare module 'orca' {
     /** 「등록됐으니 글 지우기」 */
     'feedback.clear': { input: null; output: FeedbackState }
     'feedback.signOut': { input: null; output: FeedbackState }
-    /** 정해 둔 GitHub 페이지를 플러그인이 도는 컴퓨터의 브라우저에 연다. 실패하면 주소가 든 까닭을 던진다 */
+    /** 정해 둔 GitHub 페이지를 플러그인이 도는 컴퓨터의 Orca 브라우저 탭에 연다(0.9.61. 열지 못하면 기본 브라우저). 실패하면 주소가 든 까닭을 던진다 */
     'feedback.visit': { input: { page: FeedbackPage }; output: null }
     /** 로그인 코드를 플러그인이 도는 컴퓨터의 클립보드에 넣는다 */
     'feedback.copy': { input: null; output: null }
