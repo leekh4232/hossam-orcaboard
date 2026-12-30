@@ -36,7 +36,8 @@ export function findSelf<T extends ListedPlugin>(plugins: T[], root = ROOT): T |
 /**
  * 지금 보고 있는 작업 공간에 브라우저 탭을 앞으로 보이게 연다. 플러그인 API에는 탭을 여는 기능이 없어 CLI를 쓴다.
  * 0.9.62 페어링된 컴퓨터의 작업 공간은 worktree ps에 없다. 그 안에 연 탭은 127.0.0.1도 그 컴퓨터로 이어져 이 컴퓨터의 화면 서버에 닿지 않으므로,
- * 어느 작업 공간을 보고 있어도 그 위에 뜨는 이 컴퓨터의 떠 있는 작업 공간(Floating Workspace)에 열고 펼친다. 그 기능이 꺼져 있으면 탭 만들기가 실패한다
+ * 어느 작업 공간을 보고 있어도 그 위에 뜨는 이 컴퓨터의 떠 있는 작업 공간(Floating Workspace)에 열고 펼친다. 그 기능이 꺼져 있으면 탭 만들기가 실패한다.
+ * 화면 서버가 필요 없는 https 주소(도움말, GitHub)는 보고 있는 그 작업 공간에 연다. open-url은 그 컴퓨터의 화면은 바꾸지 않고 페어링된 쪽에 새 탭을 띄운다
  */
 async function openTab(runOrca: RunOrca, url: string, showFloating: () => Promise<unknown>, log: (text: string) => void) {
   const create = (worktree: string) => runOrca(['tab', 'create', '--url', url, '--worktree', worktree, '--focus'])
@@ -44,8 +45,15 @@ async function openTab(runOrca: RunOrca, url: string, showFloating: () => Promis
   const id = worktrees.find(({ isActive }) => isActive)?.worktreeId
   // 봇의 홈 같은 묶음 폴더는 id가 이미 folder:로 시작하는 선택자다
   if (id) return create(id.startsWith('folder:') ? id : `id:${id}`)
-  const { windows } = (await runOrca(['window', 'list'])) as { windows: { view?: { activeWorkspace?: { hostId: string } | null } }[] }
-  if (!windows.some(({ view }) => view?.activeWorkspace?.hostId.startsWith('runtime:'))) throw new Error('보고 있는 작업 공간이 없음')
+  const { windows } = (await runOrca(['window', 'list'])) as {
+    windows: { view?: { activeWorkspace?: { hostId: string; workspaceKey: string } | null } }[]
+  }
+  const away = windows.map(({ view }) => view?.activeWorkspace).find((active) => active?.hostId.startsWith('runtime:'))
+  if (!away) throw new Error('보고 있는 작업 공간이 없음')
+  if (url.startsWith('https:')) {
+    const worktree = away.workspaceKey.replace(/^worktree:/, 'id:')
+    return runOrca(['open-url', '--url', url, '--worktree', worktree, '--environment', away.hostId.slice('runtime:'.length)])
+  }
   await create('global-floating-terminal')
   // 이미 펼쳐져 있으면 거절된다. 그때는 새 탭이 바로 보인다
   await showFloating().catch((error) => log(`떠 있는 작업 공간을 펼치지 않음: ${error}`))

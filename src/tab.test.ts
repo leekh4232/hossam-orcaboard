@@ -14,17 +14,17 @@ test('실행 중인 폴더로 자기 이름을 찾는다. 꺼진 옛 설치본�
 })
 
 /** openLocal을 돌리고 부른 일을 차례로 적는다. fails에 든 말로 시작하는 일은 실패한다 */
-async function openWith(fails: string[], worktreeId = 'r::/b', remoteHost?: string) {
+async function openWith(fails: string[], worktreeId = 'r::/b', remoteHost?: string, site = 'http://x', workspaceKey = 'folder:79ad') {
   const calls: string[] = []
   const call = async (line: string) => {
     calls.push(line)
     if (fails.some((start) => line.startsWith(start))) throw new Error(line)
   }
   let links = 0
-  const opening = openLocal(() => `http://x/${++links}`, {
+  const opening = openLocal(() => `${site}/${++links}`, {
     runOrca: async (args) => {
       await call(args.join(' '))
-      if (args[0] === 'window') return { windows: [{ view: { activeWorkspace: remoteHost ? { hostId: remoteHost } : null } }] }
+      if (args[0] === 'window') return { windows: [{ view: { activeWorkspace: remoteHost ? { hostId: remoteHost, workspaceKey } : null } }] }
       return { worktrees: [{ worktreeId: 'r::/a', isActive: false }, { worktreeId, isActive: remoteHost === undefined }] }
     },
     openUrl: (url) => call(`browser ${url}`),
@@ -62,4 +62,12 @@ test('페어링된 컴퓨터의 작업 공간을 보고 있으면 이 컴퓨터�
   // 떠 있는 작업 공간이 꺼져 있거나 보고 있는 작업 공간이 없으면 기본 브라우저
   assert.equal((await openWith(['tab create'], 'r::/b', 'runtime:0e5e')).calls.at(-1), 'browser http://x/2')
   assert.deepEqual((await openWith([], 'r::/b', '')).calls, ['worktree ps --limit 500', 'window list', 'browser http://x/2'])
+})
+
+test('페어링된 컴퓨터의 작업 공간을 보고 있으면 인터넷 주소는 그 작업 공간에 새 탭으로 연다', async () => {
+  const open = 'open-url --url https://x/1 --worktree folder:79ad --environment 0e5e'
+  assert.deepEqual(await openWith([], 'r::/b', 'runtime:0e5e', 'https://x'), { calls: ['worktree ps --limit 500', 'window list', open, 'board'], error: null })
+  assert.equal((await openWith([], 'r::/b', 'runtime:0e5e', 'https://x', 'worktree:r::/c')).calls[2], 'open-url --url https://x/1 --worktree id:r::/c --environment 0e5e')
+  // 연결이 끊겼거나 그 컴퓨터가 열지 못하면 기본 브라우저
+  assert.equal((await openWith(['open-url'], 'r::/b', 'runtime:0e5e', 'https://x')).calls.at(-1), 'browser https://x/2')
 })
