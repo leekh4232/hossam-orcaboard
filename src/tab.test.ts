@@ -14,7 +14,7 @@ test('실행 중인 폴더로 자기 이름을 찾는다. 꺼진 옛 설치본�
 })
 
 /** openLocal을 돌리고 부른 일을 차례로 적는다. fails에 든 말로 시작하는 일은 실패한다 */
-async function openWith(fails: string[], worktreeId = 'r::/b') {
+async function openWith(fails: string[], worktreeId = 'r::/b', remoteHost?: string) {
   const calls: string[] = []
   const call = async (line: string) => {
     calls.push(line)
@@ -24,10 +24,12 @@ async function openWith(fails: string[], worktreeId = 'r::/b') {
   const opening = openLocal(() => `http://x/${++links}`, {
     runOrca: async (args) => {
       await call(args.join(' '))
-      return { worktrees: [{ worktreeId: 'r::/a', isActive: false }, { worktreeId, isActive: true }] }
+      if (args[0] === 'window') return { windows: [{ view: { activeWorkspace: remoteHost ? { hostId: remoteHost } : null } }] }
+      return { worktrees: [{ worktreeId: 'r::/a', isActive: false }, { worktreeId, isActive: remoteHost === undefined }] }
     },
     openUrl: (url) => call(`browser ${url}`),
     openBoard: () => call('board'),
+    showFloating: () => call('floating'),
     log: () => undefined
   })
   const error = await opening.then(() => null, (reason: Error) => reason.message)
@@ -49,4 +51,15 @@ test('Orca 탭을 열지 못하면 새 주소로 기본 브라우저에 열고, 
   assert.equal(fallback.error, null)
   assert.deepEqual((await openWith(['worktree ps'])).calls, ['worktree ps --limit 500', 'browser http://x/2'])
   assert.equal((await openWith(['tab create', 'browser'])).error, 'browser http://x/2')
+})
+
+test('페어링된 컴퓨터의 작업 공간을 보고 있으면 이 컴퓨터의 떠 있는 작업 공간에 열고 펼친다', async () => {
+  const create = 'tab create --url http://x/1 --worktree global-floating-terminal --focus'
+  const calls = ['worktree ps --limit 500', 'window list', create, 'floating', 'board']
+  assert.deepEqual(await openWith([], 'r::/b', 'runtime:0e5e'), { calls, error: null })
+  // 이미 펼쳐져 있으면 펼치기가 거절되지만 탭은 보인다
+  assert.deepEqual(await openWith(['floating'], 'r::/b', 'runtime:0e5e'), { calls, error: null })
+  // 떠 있는 작업 공간이 꺼져 있거나 보고 있는 작업 공간이 없으면 기본 브라우저
+  assert.equal((await openWith(['tab create'], 'r::/b', 'runtime:0e5e')).calls.at(-1), 'browser http://x/2')
+  assert.deepEqual((await openWith([], 'r::/b', '')).calls, ['worktree ps --limit 500', 'window list', 'browser http://x/2'])
 })

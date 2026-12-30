@@ -286,8 +286,9 @@ export function activateAll(
     await runOrca(['plugin', 'open', await findPluginKey(runOrca), '--panel', 'board'])
   }
 
+  const showFloating = () => orca.host.call('commands.run', { action: 'floatingWorkspace.maximize' })
   /** Orca 브라우저 탭에 연다. 열지 못하면 기본 브라우저 */
-  const openPageTab = (link: () => string) => openLocal(link, { runOrca, openUrl, openBoard, log: orca.log })
+  const openPageTab = (link: () => string) => openLocal(link, { runOrca, openUrl, openBoard, showFloating, log: orca.log })
 
   // 0.9.6 「답했음」: 주인이 이 컴퓨터에서 내린 답 대기 카드를 표시해 보낸다. 패널·흐름 보기·조직 탭이 같은 자료를 읽는다
   const answered = createAnswered(orca.storage)

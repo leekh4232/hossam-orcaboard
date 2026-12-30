@@ -33,28 +33,39 @@ export function findSelf<T extends ListedPlugin>(plugins: T[], root = ROOT): T |
   )
 }
 
-/** 지금 보고 있는 작업 공간에 브라우저 탭을 앞으로 보이게 연다. 플러그인 API에는 탭을 여는 기능이 없어 CLI를 쓴다 */
-async function openTab(runOrca: RunOrca, url: string) {
+/**
+ * 지금 보고 있는 작업 공간에 브라우저 탭을 앞으로 보이게 연다. 플러그인 API에는 탭을 여는 기능이 없어 CLI를 쓴다.
+ * 0.9.62 페어링된 컴퓨터의 작업 공간은 worktree ps에 없다. 그 안에 연 탭은 127.0.0.1도 그 컴퓨터로 이어져 이 컴퓨터의 화면 서버에 닿지 않으므로,
+ * 어느 작업 공간을 보고 있어도 그 위에 뜨는 이 컴퓨터의 떠 있는 작업 공간(Floating Workspace)에 열고 펼친다. 그 기능이 꺼져 있으면 탭 만들기가 실패한다
+ */
+async function openTab(runOrca: RunOrca, url: string, showFloating: () => Promise<unknown>, log: (text: string) => void) {
+  const create = (worktree: string) => runOrca(['tab', 'create', '--url', url, '--worktree', worktree, '--focus'])
   const { worktrees } = (await runOrca(['worktree', 'ps', '--limit', '500'])) as { worktrees: { worktreeId: string; isActive: boolean }[] }
   const id = worktrees.find(({ isActive }) => isActive)?.worktreeId
-  if (!id) throw new Error('보고 있는 작업 공간이 없음')
   // 봇의 홈 같은 묶음 폴더는 id가 이미 folder:로 시작하는 선택자다
-  await runOrca(['tab', 'create', '--url', url, '--worktree', id.startsWith('folder:') ? id : `id:${id}`, '--focus'])
+  if (id) return create(id.startsWith('folder:') ? id : `id:${id}`)
+  const { windows } = (await runOrca(['window', 'list'])) as { windows: { view?: { activeWorkspace?: { hostId: string } | null } }[] }
+  if (!windows.some(({ view }) => view?.activeWorkspace?.hostId.startsWith('runtime:'))) throw new Error('보고 있는 작업 공간이 없음')
+  await create('global-floating-terminal')
+  // 이미 펼쳐져 있으면 거절된다. 그때는 새 탭이 바로 보인다
+  await showFloating().catch((error) => log(`떠 있는 작업 공간을 펼치지 않음: ${error}`))
 }
 
 /**
  * 0.9.59 로컬 화면을, 0.9.61부터 도움말과 GitHub 페이지도 Orca 브라우저 탭에 열고, 열지 못하면 시스템 기본 브라우저에 연다. 둘 다 못 열면 던진다.
  * 답이 늦은 명령이 뒤늦게 주소를 쓸 수 있으므로 기본 브라우저에는 새 한 번짜리 주소를 준다
  */
-export async function openLocal(link: () => string, { runOrca, openUrl, openBoard, log }: {
+export async function openLocal(link: () => string, { runOrca, openUrl, openBoard, showFloating, log }: {
   runOrca: RunOrca
   openUrl: (url: string) => Promise<void>
   /** 탭을 열며 오른쪽 사이드바가 바뀌어도 이 플러그인의 패널을 다시 보인다 */
   openBoard: () => Promise<void>
+  /** 떠 있는 작업 공간을 펼친다 */
+  showFloating: () => Promise<unknown>
   log: (text: string) => void
 }) {
   try {
-    await openTab(runOrca, link())
+    await openTab(runOrca, link(), showFloating, log)
   } catch (error) {
     log(`Orca 탭을 열지 못해 기본 브라우저로 엶: ${error}`)
     return openUrl(link())

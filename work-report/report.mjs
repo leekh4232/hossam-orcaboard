@@ -432,6 +432,7 @@ async function build(path) {
 
 /**
  * 0.9.61 사용자가 보고 있는 작업 공간에 Orca 브라우저 탭으로 연다(src/tab.ts의 openTab과 같은 방법). 열지 못하면 까닭을 준다.
+ * 페어링된 컴퓨터의 작업 공간을 보고 있을 때 쓰는 떠 있는 작업 공간은 플러그인만 펼칠 수 있어, 여기서는 시스템 브라우저로 넘긴다.
  * --worktree를 빼면 이 도구를 돌리는 봇의 작업 공간에 열린다
  */
 async function openTab(file) {
