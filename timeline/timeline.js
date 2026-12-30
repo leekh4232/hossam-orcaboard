@@ -596,16 +596,18 @@ const paint = () => document.documentElement.classList.toggle('dark', dark.match
 dark.addEventListener('change', paint)
 paint()
 
-// 0.9.0 오른쪽 위 이름·버전과 업데이트 상태. 누르면 지금 확인한다
+// 0.9.0 오른쪽 위 이름·버전과 업데이트 상태. 누르면 지금 확인한다.
+// 0.9.62 다른 컴퓨터에서 보는 화면(away)에는 두지 않는다. 화면을 띄운 컴퓨터의 플러그인이 업데이트된다
+const query = new URL(location.href).searchParams
 const appBarBox = document.getElementById('app-bar')
-if (appBarBox) startAppBar(appBarBox, (name) => (name === 'update.check' ? request('update.check', null) : request('app.info', null)))
+if (appBarBox && !query.has('away')) startAppBar(appBarBox, (name) => (name === 'update.check' ? request('update.check', null) : request('app.info', null)))
 
 connect({
   lost(lost) {
     get('lost').hidden = !lost
   }
 })
-show(new URL(location.href).searchParams.get('id') ?? '', new URL(location.href).searchParams.get('worker') ?? '')
+show(query.get('id') ?? '', query.get('worker') ?? '')
 
 // ---------- 조작 ----------
 

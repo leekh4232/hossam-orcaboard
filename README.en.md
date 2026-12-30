@@ -134,7 +134,7 @@ The timeline draws a task's steps, its workers and its questions as a Gantt char
 - Contents: work that is running, blocked, waiting for a decision or finished today, plus risks and AI usage. Email addresses and home folder paths are removed
 - Charts (0.9.57): work counts by status for each bot, time in the current status for each piece of work, and the used share of each AI limit. Every bar has its number and status in words
 - Reading the time bars: they start when the current status began, not when the work started. The axis is compressed to the right so minutes and days both stay readable, so bar lengths don't show how many times longer something took. Unknown times and usage that can't be read have no bar
-- Place: an Orca browser tab in the workspace you are viewing (0.9.61), or your system browser if the tab can't be opened. For a bot on another computer, the bot's chat. The file is made only in the system's temporary folder
+- Place: a new Orca browser tab in the workspace of that bot's chat (0.9.62), or your system browser if the tab can't be opened. For a bot on another computer, the bot's chat. The file is made only in the system's temporary folder
 - No OrcaBoard on the bot's computer: the bot writes a summary in its chat, using read-only `orca` commands, and says that installing OrcaBoard makes reports possible. Nothing is downloaded
 - Result shown by OrcaBoard: whether the request was sent, not whether the report was finished
 - Repeated requests: the same request is blocked for 3 minutes

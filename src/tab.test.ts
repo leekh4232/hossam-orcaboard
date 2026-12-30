@@ -29,7 +29,6 @@ async function openWith(fails: string[], worktreeId = 'r::/b', remoteHost?: stri
     },
     openUrl: (url) => call(`browser ${url}`),
     openBoard: () => call('board'),
-    showFloating: () => call('floating'),
     log: () => undefined
   })
   const error = await opening.then(() => null, (reason: Error) => reason.message)
@@ -53,15 +52,11 @@ test('Orca 탭을 열지 못하면 새 주소로 기본 브라우저에 열고, 
   assert.equal((await openWith(['tab create', 'browser'])).error, 'browser http://x/2')
 })
 
-test('페어링된 컴퓨터의 작업 공간을 보고 있으면 이 컴퓨터의 떠 있는 작업 공간에 열고 펼친다', async () => {
-  const create = 'tab create --url http://x/1 --worktree global-floating-terminal --focus'
-  const calls = ['worktree ps --limit 500', 'window list', create, 'floating', 'board']
+test('페어링된 컴퓨터의 작업 공간을 보고 있으면 이 컴퓨터의 화면 서버 주소는 기본 브라우저에 연다', async () => {
+  const calls = ['worktree ps --limit 500', 'window list', 'browser http://x/2']
   assert.deepEqual(await openWith([], 'r::/b', 'runtime:0e5e'), { calls, error: null })
-  // 이미 펼쳐져 있으면 펼치기가 거절되지만 탭은 보인다
-  assert.deepEqual(await openWith(['floating'], 'r::/b', 'runtime:0e5e'), { calls, error: null })
-  // 떠 있는 작업 공간이 꺼져 있거나 보고 있는 작업 공간이 없으면 기본 브라우저
-  assert.equal((await openWith(['tab create'], 'r::/b', 'runtime:0e5e')).calls.at(-1), 'browser http://x/2')
-  assert.deepEqual((await openWith([], 'r::/b', '')).calls, ['worktree ps --limit 500', 'window list', 'browser http://x/2'])
+  // 보고 있는 작업 공간이 없을 때도 같다
+  assert.deepEqual(await openWith([], 'r::/b', ''), { calls, error: null })
 })
 
 test('페어링된 컴퓨터의 작업 공간을 보고 있으면 인터넷 주소는 그 작업 공간에 새 탭으로 연다', async () => {

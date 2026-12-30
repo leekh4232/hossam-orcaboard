@@ -685,7 +685,10 @@ export const EN = {
   '릴리스 주소가 아닌 답을 받았습니다. 로그인해야 쓰는 인터넷이면 먼저 로그인해 주세요': "The answer didn't come from the release address. If your internet needs a sign-in, sign in first",
   'GitHub가 오류로 답했습니다': 'GitHub answered with an error',
   '{0}({1}). 잠시 뒤 다시 눌러 주세요.': '{0} ({1}). Try again in a moment.',
+  // src/door.ts
+  'OrcaBoard 화면을 열지 못했습니다. OrcaBoard에서 다시 눌러 주세요.': "Couldn't open the OrcaBoard page. Press the button in OrcaBoard again.",
   // src/worker.ts
+  'Orca 탭을 열지 못했습니다.': "Couldn't open an Orca tab.",
   '설치 key 없음': 'no installation key',
   '대화를 찾지 못했습니다.': "Couldn't find the chat.",
   '지금 답을 기다리는 다른 컴퓨터의 일이 아닙니다. 새로고침한 뒤 다시 눌러 주세요.': "This isn't work on another computer that is waiting for an answer. Refresh and try again.",

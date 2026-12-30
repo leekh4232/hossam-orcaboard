@@ -33,14 +33,19 @@ let selected = null
 /** 상세의 단추를 누른 작업과 보일 글. 실패하면 까닭을 적는다 @type {{ id: string, what: Opens, text: string, busy: boolean } | null} */
 let opened = null
 /** 이 컴퓨터의 작업만 보인다. 빈 글이면 모든 봇 */
-const computer = new URL(location.href).searchParams.get('computer') ?? ''
+const query = new URL(location.href).searchParams
+const computer = query.get('computer') ?? ''
+/** 0.9.62 다른 컴퓨터가 부탁해 이 화면을 띄운 컴퓨터 자신을 보면 here. 자기 작업에는 컴퓨터 이름이 없다 */
+const shownOn = query.has('here') ? null : computer
+/** 다른 컴퓨터에서 보는 화면. 「채팅」은 화면을 띄운 컴퓨터에 열리므로 두지 않는다 */
+const away = query.has('away')
 
 /** 화면에 놓을 작업 @param {Board} from @returns {import('../panel/format.js').FlowTask[]} */
 function shownTasks(from) {
   // 0.9.53 항목 없이 맡긴 워커와 대화도 작업 현황처럼 보인다. 항목만 그리면 항목을 쓰지 않는 봇의 일이 하나도 나오지 않는다
   const loose = flowLoose(from)
   // 이 컴퓨터의 대표 카드에 묶인 그 서버의 실행 항목도 보이게 대표 카드를 펼쳐서 거른다
-  if (computer) return [...unfold(from.open), ...loose].filter((task) => task.ai.computer === computer)
+  if (computer) return [...unfold(from.open), ...loose].filter((task) => task.ai.computer === shownOn)
   // 대표 카드에 묶인 실행 항목이 답을 기다려 따로 나온 카드(rep)는 대표 카드로 이미 세므로 뺀다
   return [...from.open.filter((task) => !task.rep), ...loose]
 }
@@ -209,7 +214,7 @@ function drawActions(task) {
     'div',
     'actions',
     button('task'),
-    cardPress(undefined, task.chatAt) === 'chat' ? button('chat') : null,
+    !away && cardPress(undefined, task.chatAt) === 'chat' ? button('chat') : null,
     mine && !mine.busy ? el('p', 'muted said', mine.text) : null
   )
 }
@@ -246,8 +251,8 @@ function draw() {
   get('meta').textContent = tr`${computer || tr`모든 봇`}의 남은 작업 ${tasks.length}개 · ${clock(board.readAt)} 기준`
   main.hidden = false
   if (!columns.length) {
-    const away = board.offline.some(({ name }) => name === computer)
-    main.replaceChildren(el('p', 'muted empty', away ? tr`${computer} 연결이 끊겨 작업을 읽지 못했습니다` : tr`남은 작업이 없습니다`))
+    const offline = board.offline.some(({ name }) => name === shownOn)
+    main.replaceChildren(el('p', 'muted empty', offline ? tr`${computer} 연결이 끊겨 작업을 읽지 못했습니다` : tr`남은 작업이 없습니다`))
     return
   }
   const left = main.scrollLeft

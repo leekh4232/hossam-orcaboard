@@ -31,7 +31,7 @@ const HELP = tr`업무 보고 자료를 모으고 보고서를 만드는 명령
   --lang   en이면 영어로 모음. build와 show는 모은 자료의 언어를 따름
   build    data.json으로 보고서를 만들고 파일 위치를 출력함. 막힘·답 기다림인데 note가 비었으면 만들지 않음
   show     만든 보고서를 다시 보임
-  --open   지금 보는 작업 공간에 Orca 브라우저 탭으로 엶. 열지 못하면 이 컴퓨터의 시스템 브라우저로 띄움
+  --open   이 채팅의 작업 공간에 Orca 브라우저의 새 탭으로 엶. 열지 못하면 이 컴퓨터의 시스템 브라우저로 띄움(--chat과 함께 쓰면 띄우지 않음)
   --chat   이 Orca 대화 안에 보이게 두고, 답에 적을 줄을 출력함`
 
 const TEMPLATE = fileURLToPath(new URL('template.html', import.meta.url))
@@ -431,18 +431,12 @@ async function build(path) {
 // ---- 보여 주기
 
 /**
- * 0.9.61 사용자가 보고 있는 작업 공간에 Orca 브라우저 탭으로 연다(src/tab.ts의 openTab과 같은 방법). 열지 못하면 까닭을 준다.
- * 페어링된 컴퓨터의 작업 공간을 보고 있을 때 쓰는 떠 있는 작업 공간은 플러그인만 펼칠 수 있어, 여기서는 시스템 브라우저로 넘긴다.
- * --worktree를 빼면 이 도구를 돌리는 봇의 작업 공간에 열린다
+ * 0.9.62 이 도구를 돌리는 봇의 채팅이 있는 작업 공간에 새 탭으로 연다. 다른 컴퓨터에서 그 채팅을 보고 있어도 같은 자리에 생긴다. 열지 못하면 까닭을 준다.
+ * --worktree를 빼면 Orca가 작업 폴더가 든 작업 공간, 없으면 이 채팅의 작업 공간을 고른다. 봇이 다른 저장소에 들어가 있어도 채팅 쪽에 열리게 임시 폴더에서 부른다
  */
 async function openTab(file) {
-  const { result, why } = await orca(['worktree', 'ps', '--limit', '500'])
-  if (why) return why
-  const id = result.worktrees?.find(({ isActive }) => isActive)?.worktreeId
-  if (!id) return tr`보고 있는 작업 공간이 없음`
-  // 봇의 홈 같은 묶음 폴더는 id가 이미 folder:로 시작하는 선택자다
-  const opened = await orca(['tab', 'create', '--url', pathToFileURL(file).href, '--worktree', id.startsWith('folder:') ? id : `id:${id}`, '--focus'])
-  return opened.why
+  process.chdir(tmpdir())
+  return (await orca(['tab', 'create', '--url', pathToFileURL(file).href, '--focus'])).why
 }
 
 /** 띄웠으면 참. 브라우저는 닫을 때까지 끝나지 않을 수 있어 3초만 본다 */
@@ -479,9 +473,10 @@ async function openWindow(file) {
   throw new Error(tr`브라우저 창을 띄우지 못했습니다. 보고서 파일은 그대로 있습니다.`)
 }
 
-async function open(file) {
+async function open(file, inChat) {
   const why = await openTab(file)
-  if (!why) return console.log(tr`지금 보는 작업 공간에 Orca 브라우저 탭으로 열었습니다.`)
+  if (!why) return console.log(tr`이 채팅의 작업 공간에 Orca 브라우저의 새 탭으로 열었습니다.`)
+  if (inChat) return console.log(tr`Orca 탭을 열지 못했습니다. 보고서는 대화 안에서 봅니다: ${why}`)
   console.log(tr`Orca 탭을 열지 못해 시스템 브라우저로 띄웁니다: ${why}`)
   await openWindow(file)
   console.log(tr`브라우저에 띄우기를 요청했습니다.`)
@@ -522,7 +517,7 @@ async function main() {
   if (command === 'collect') return collect({ output: flags['-o'], only: flags['--bot'], today: flags['--today'] === true })
   const file = command === 'build' ? await build(words[0]) : resolve(words[0])
   if (flags['--chat']) showInChat(file)
-  if (flags['--open']) await open(file)
+  if (flags['--open']) await open(file, flags['--chat'])
 }
 
 // 이 값이 남아 있으면 여기서 부르는 orca와 브라우저가 앱이 아니라 Node로 켜질 수 있다

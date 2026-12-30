@@ -15,7 +15,8 @@ import { buildDetail, createWorkerReader, type DispatchLink } from './detail'
 import { createFinder } from './find'
 import { createLooseReader } from './loose'
 import { startDashboard, type Api, type Dashboard } from './server'
-import { findPluginKey, openLocal } from './tab'
+import { createDoor, type AwayPage, type Door } from './door'
+import { findPluginKey, openLocal, readViewed, type Viewed } from './tab'
 import { createUsageReader } from './usage'
 import { createUsageMemory, type UsageMemory } from './usagememory'
 import { askAccount, selectAccount, switchWarnOf, targetsOf } from './accounts'
@@ -169,7 +170,8 @@ export default function activate(raw: OrcaWorkerApi): void {
     remoteUsage,
     usageMemory,
     options,
-    language
+    language,
+    keyOn ? createDoor({ runOrca, keyOn, log: (line) => orca.log(line) }) : undefined
   )
 }
 
@@ -272,7 +274,9 @@ export function activateAll(
   remoteUsage: () => Promise<RemoteUsage[]> = async () => [],
   usageMemory?: UsageMemory,
   options: OptionsStore = createOptions(orca, Promise.resolve()),
-  language?: Language
+  language?: Language,
+  /** 페어링된 컴퓨터끼리 화면을 여는 길(src/door.ts) */
+  door?: Door
 ): void {
   const known: Known = { tasks: new Map(), owners: new Map(), away: new Map() }
   const talking: Talking = new Map()
@@ -286,9 +290,8 @@ export function activateAll(
     await runOrca(['plugin', 'open', await findPluginKey(runOrca), '--panel', 'board'])
   }
 
-  const showFloating = () => orca.host.call('commands.run', { action: 'floatingWorkspace.maximize' })
   /** Orca 브라우저 탭에 연다. 열지 못하면 기본 브라우저 */
-  const openPageTab = (link: () => string) => openLocal(link, { runOrca, openUrl, openBoard, showFloating, log: orca.log })
+  const openPageTab = (link: () => string, viewed?: Promise<Viewed>) => openLocal(link, { runOrca, openUrl, openBoard, log: orca.log }, viewed)
 
   // 0.9.6 「답했음」: 주인이 이 컴퓨터에서 내린 답 대기 카드를 표시해 보낸다. 패널·흐름 보기·조직 탭이 같은 자료를 읽는다
   const answered = createAnswered(orca.storage)
@@ -486,17 +489,80 @@ export function activateAll(
   // 0.9.59 대시보드·흐름 보기·조직도를 모두 Orca 브라우저 탭으로 연다(주인 결정). 페이지마다 서버가 따로라 이미 연 탭을 찾지 않고 누를 때마다 새로 연다.
   // 브라우저는 한 서버에 동시에 여섯 연결까지만 열고 페이지마다 SSE 연결 하나를 계속 쓰므로, 페이지마다 서버를 따로 띄운다.
   // 서버는 그 페이지가 닫히면(연결이 끊기고 10초 뒤) 스스로 꺼진다.
-  async function openPage(...page: Parameters<Dashboard['link']>) {
-    const server = await startDashboard({ root: ROOT, api, awake: () => orca.storage.get('view'), log: orca.log })
+  const notJoined = () => new Error(tr`화면이 열린 것을 ${JOIN_MS / 1000}초 안에 확인하지 못했습니다. 탭이나 창이 없으면 다시 눌러 주세요.`)
+
+  async function startPage(pageApi = api) {
+    const server = await startDashboard({ root: ROOT, api: pageApi, awake: () => orca.storage.get('view'), log: orca.log })
     void server.closed.then(() => orca.log('대시보드 탭이 닫혀 서버를 끔'))
-    await openPageTab(() => server.link(...page))
+    return server
+  }
+
+  async function openPage(...page: Parameters<Dashboard['link']>) {
+    // 한 번만 읽어 함께 쓴다. 읽지 못하면 아래 openPageTab이 기본 브라우저로 넘긴다
+    const viewed = readViewed(runOrca)
+    if (await openAway(viewed, ...page)) return null
+    const server = await startPage()
+    await openPageTab(() => server.link(...page), viewed)
     // 열기 명령은 화면을 띄우지 못해도 성공으로 끝난다. 화면이 서버에 붙은 것까지 본다(0.9.53)
     if (!(await server.joined(JOIN_MS))) {
       orca.log('대시보드 화면이 서버에 붙지 않음')
-      throw new Error(tr`화면이 열린 것을 ${JOIN_MS / 1000}초 안에 확인하지 못했습니다. 탭이나 창이 없으면 다시 눌러 주세요.`)
+      throw notJoined()
     }
     return null
   }
+
+  // 0.9.62 페어링된 컴퓨터의 작업 공간을 보고 있으면 그 컴퓨터에 부탁해 그 작업 공간의 새 탭으로 연다(src/door.ts).
+  // 열지 못하면 거짓이고, 부른 쪽이 이 컴퓨터의 화면 서버를 띄워 기본 브라우저에 연다
+  async function openAway(viewed: Promise<Viewed>, file: AwayPage['file'], { id = null, worker = null, computer }: Record<string, string | null | undefined> = {}): Promise<boolean> {
+    try {
+      const { worktree, environment } = await viewed
+      if (!environment || !door) return false
+      await door.ask(environment, { file, worktree, id, worker, server: computer ? await awayServer(computer, environment) : null })
+    } catch (error) {
+      orca.log(`보고 있는 다른 컴퓨터의 작업 공간에 열지 못함: ${error}`)
+      return false
+    }
+    await openBoard().catch((error) => orca.log(`패널을 다시 보이지 못함: ${error}`))
+    return true
+  }
+
+  type Environment = { id: string; name: string; installationId?: string }
+  const readEnvironments = async () => ((await runOrca(['environment', 'list'])) as { environments: Environment[] }).environments
+
+  /** 서버 대시보드로 볼 컴퓨터. 같은 컴퓨터도 연결마다 이름이 달라 설치 번호로 적는다 */
+  async function awayServer(name: string, environment: string): Promise<AwayPage['server']> {
+    const found = (await readEnvironments()).find((one) => computerName(one.name) === name)
+    if (found?.id === environment) return { name, installation: null }
+    if (!found?.installationId) throw new Error('볼 컴퓨터의 설치 번호를 모름')
+    return { name, installation: found.installationId }
+  }
+
+  // 다른 컴퓨터가 부탁한 화면. 그 컴퓨터에서 보므로 여기서 대화를 열거나 이 컴퓨터의 플러그인을 업데이트하는 단추는 받지 않는다
+  async function showAway({ file, worktree, id, worker, server: shown }: AwayPage) {
+    let computer = shown?.name
+    if (shown?.installation) {
+      const found = (await readEnvironments()).find((one) => one.installationId === shown.installation)
+      if (!found) throw new Error('볼 컴퓨터가 이 컴퓨터에 페어링되어 있지 않음')
+      computer = computerName(found.name)
+    }
+    const { 'chat.open': _chat, 'update.check': _update, ...rest } = api
+    const server = await startPage({ ...rest, 'task.open': (input) => taskOpenAway(idOf(input).id, worktree) })
+    const here = shown && !shown.installation ? '1' : undefined
+    return { link: server.link(file, { away: '1', id: id ?? undefined, worker: worker ?? undefined, computer, here }), joined: server.joined(JOIN_MS) }
+  }
+
+  /** 다른 컴퓨터가 보는 흐름 보기의 「대시보드」 단추. 같은 작업 공간에 새 탭으로 연다 */
+  async function taskOpenAway(id: string, worktree: string) {
+    await finder.check(id)
+    const { link, joined } = await showAway({ file: 'index', worktree, id, worker: null, server: null })
+    // 실패한 까닭에는 한 번짜리 주소가 들어 있어 넘기지 않는다
+    await runOrca(['open-url', '--url', link, '--worktree', worktree]).catch(() => {
+      throw new Error(tr`Orca 탭을 열지 못했습니다.`)
+    })
+    if (!(await joined)) throw notJoined()
+    return null
+  }
+  door?.listen(showAway)
 
   // worker는 카드의 워커 줄에서 고른 워커. 대시보드가 그 막대를 강조한다
   async function taskOpen(id: string, worker?: unknown) {

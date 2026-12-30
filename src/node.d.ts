@@ -147,7 +147,7 @@ declare module 'node:http' {
   export interface IncomingMessage extends AsyncIterable<Uint8Array> {
     method?: string
     url?: string
-    headers: { cookie?: string; origin?: string }
+    headers: { cookie?: string; origin?: string; host?: string; 'sec-fetch-site'?: string }
   }
   export interface ServerResponse {
     readonly headersSent: boolean
